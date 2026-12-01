@@ -1,7 +1,7 @@
 import argparse
 import logging
 import os
-from collections import Counter, defaultdict
+from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -35,7 +35,10 @@ SUMMARY_TOP = 5
 MADRID = ZoneInfo("Europe/Madrid")
 CHANNELS = {"nba": "NBA_VALUE", "football": "FOOTBALL_VALUE"}
 PICK_CHANNELS = {"nba": "PICKS_NBA", "football": "PICKS_FOOTBALL"}
-PICKS_PER_DAY = 10  # por jornada (ver matchday), no por día del calendario; el usuario lo subió de 5 a 10
+# tope de los picks por jornada (ver matchday) sumando NBA y fútbol, en unidades (1 u = 1 % de la banca): hasta el 10 %
+# de la banca; por encima, hasta el 20 %, solo los muy buenos, para no dejar pasar uno así que salga por la tarde (01/12)
+UNITS_PER_DAY, STRONG_UNITS_PER_DAY = 10.0, 20.0
+STRONG_EV = 0.06  # valor prudente (tracking.conservative_prob) de un pick muy bueno
 
 
 def _key(kind: str, item: dict, *extra) -> str:
@@ -108,10 +111,12 @@ def matchday(start: datetime | str) -> date:
     return (start.astimezone(MADRID) - timedelta(hours=8)).date()
 
 
-def _picks_by_matchday(session, sport: str) -> Counter:
-    rows = session.execute(select(Game.start_time).join(PickLog, PickLog.game_id == Game.id)
-                           .where(PickLog.sport == sport, PickLog.withdrawn_at.is_(None)))  # los retirados dejan hueco
-    return Counter(matchday(start) for (start,) in rows)
+def _units_by_matchday(session) -> defaultdict:
+    """Unidades ya enviadas por jornada (todos los deportes). Los retirados cuentan: ya se habrán apostado."""
+    used = defaultdict(float)
+    for start, units in session.execute(select(Game.start_time, PickLog.units).join(PickLog, PickLog.game_id == Game.id)):
+        used[matchday(start)] += units
+    return used
 
 
 def _store(session, channel: str, keys: list[str]) -> None:
@@ -127,14 +132,17 @@ def send_alerts(dry_run: bool = False) -> dict[str, list[str]]:
         seen = set(s.scalars(select(AlertSent.key)))
         for channel, items in candidates(s).items():
             items = sorted((i for i in items if i[0] not in seen), key=lambda i: -i[1])
-            if channel in PICK_CHANNELS.values():  # como mucho PICKS_PER_DAY por jornada, los de más ventaja
-                used = _picks_by_matchday(s, next(sp for sp, ch in PICK_CHANNELS.items() if ch == channel))
+            if channel in PICK_CHANNELS.values():  # los de más ventaja hasta el tope de unidades de la jornada
+                used = _units_by_matchday(s)
                 shown = []
                 for item in items:
-                    day = matchday(item[2]["game"]["start_time"])
-                    if used[day] < PICKS_PER_DAY:
+                    pick = item[2]
+                    pick["units"] = tracking.pick_units(s, pick)  # stake en unidades; los euros, al marcar ✅
+                    day = matchday(pick["game"]["start_time"])
+                    strong = tracking.conservative_prob(pick) * pick["price"] - 1 >= STRONG_EV
+                    if used[day] + pick["units"] <= (STRONG_UNITS_PER_DAY if strong else UNITS_PER_DAY):
                         shown.append(item)
-                        used[day] += 1
+                        used[day] += pick["units"]
                 extra = 0
             else:
                 shown, extra = items[:MAX_PER_CHANNEL], len(items) - MAX_PER_CHANNEL
@@ -146,10 +154,7 @@ def send_alerts(dry_run: bool = False) -> dict[str, list[str]]:
             if not (url := _webhook(channel)):
                 continue
             is_pick = channel in PICK_CHANNELS.values()
-            if is_pick:  # stake en unidades según la confianza; los euros de cada uno se calculan al marcar ✅
-                now = datetime.now(UTC)
-                for _, _, pick in shown:
-                    pick["units"] = tracking.pick_units(s, pick)
+            now = datetime.now(UTC)
             if is_pick:  # un mensaje por pick, con la reacción del bot para que el usuario marque si lo apuesta
                 result[channel] = []
                 for key, _, pick in shown:
@@ -291,6 +296,15 @@ def check_placed() -> int:
     return changed
 
 
+def _c(x: float) -> str:
+    return f"{x:.2f}".replace(".", ",")  # coma solo en la cuota ("Jr." se queda)
+
+
+def _post_name(lg: PickLog) -> str:
+    """El título con que salió la publicación del pick en el foro (sin las unidades)."""
+    return f"{lg.bet or lg.title} · {_c(lg.price)} {lg.bookmaker}"
+
+
 def withdraw_lost(now: datetime | None = None) -> int:
     """Retira los picks cuya cuota ha bajado de la mínima con valor: se tachan y dejan hueco para otro pick."""
     now = now or datetime.now(UTC)
@@ -299,11 +313,9 @@ def withdraw_lost(now: datetime | None = None) -> int:
         for lg, price in tracking.lost_value(s, now):
             if not lg.message_id:
                 continue
-            c = lambda x: f"{x:.2f}".replace(".", ",")  # coma solo en la cuota ("Jr." se queda)
-            title = f"{lg.bet or lg.title} · {c(lg.price)} {lg.bookmaker}"
-            reason = (f"❌ **Retirado: ya no tiene valor.** {lg.bookmaker} paga {c(price)} y por debajo de "
-                      f"{c(lg.min_price)} no compensa. Si ya lo apostaste, sigue contando.")
-            if discord.withdraw_pick(lg.channel_id, lg.message_id, title, reason):
+            reason = (f"❌ **Retirado: ya no tiene valor.** {lg.bookmaker} paga {_c(price)} y por debajo de "
+                      f"{_c(lg.min_price)} no compensa. Si ya lo apostaste, sigue contando.")
+            if discord.note_pick(lg.channel_id, lg.message_id, "❌ " + discord.strike(_post_name(lg)), reason):
                 lg.withdrawn_at = now
                 s.commit()
                 done += 1
@@ -318,20 +330,37 @@ REPORTS_FROM = datetime(2026, 12, 1, 12, tzinfo=UTC)  # lo liquidado antes ya sa
 def settle_and_report() -> int:
     """Liquida los picks cuyo partido ya tiene resultado (se llama en cada pasada en cuanto acaba alguno).
 
-    El foro de picks se queda solo con lo que aún se puede apostar (se borran los ya jugados) y cada persona recibe
-    sus resultados cuando acaba el último partido de la jornada en el que apostó (report_results).
+    Cada publicación del foro pasa a decir su resultado (✅/❌/➖ en el título y un mensaje dentro); se borran por la
+    mañana (clean_forum). Cada persona recibe sus resultados al acabar su último partido de la jornada (report_results).
     """
     with SessionLocal() as s:
         _frozen(s)  # antes de liquidar, las ✅ que el Worker vio justo antes del partido
         done = tracking.settle(s)
-        for sport, channel in PICK_CHANNELS.items():
-            url = _webhook(channel)
-            for lg in done:
-                if url and lg.sport == sport and lg.message_id:
-                    discord.delete_pick(url, lg.channel_id, lg.message_id)
+        for lg in done:
+            if lg.message_id:
+                icon, text = discord.RESULT_ICON[lg.result], discord.RESULT_ES[lg.result]
+                value = "" if lg.value is None else f" ({lg.value:g})"
+                discord.note_pick(lg.channel_id, lg.message_id, f"{icon} {text.upper()} · {_post_name(lg)}",
+                                  f"{icon} **{text}**{value} · {_c(lg.price)} {lg.bookmaker} · {discord.units_text(lg.units)}")
         report_results(s)
     log.info("Settled %d picks", len(done))
     return len(done)
+
+
+def clean_forum(now: datetime | None = None) -> int:
+    """Por la mañana: borra del foro las publicaciones de los picks ya liquidados (el foro queda con lo apostable)."""
+    now = now or datetime.now(UTC)
+    gone = 0
+    with SessionLocal() as s:
+        told = set(s.scalars(select(AlertSent.key).where(AlertSent.key.like("forum-deleted:%"))))
+        rows = s.scalars(select(PickLog).where(PickLog.message_id.is_not(None), PickLog.settled_at < tracking._naive(now),
+                                               PickLog.settled_at > tracking._naive(REPORTS_FROM))).all()  # fmt: skip
+        for lg in rows:
+            url = _webhook(PICK_CHANNELS.get(lg.sport, ""))
+            if f"forum-deleted:{lg.id}" not in told and url and discord.delete_pick(url, lg.channel_id, lg.message_id):
+                _store(s, PICK_CHANNELS[lg.sport], [f"forum-deleted:{lg.id}"])
+                gone += 1
+    return gone
 
 
 def report_results(s) -> int:

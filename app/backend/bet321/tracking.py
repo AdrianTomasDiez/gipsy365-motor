@@ -21,7 +21,7 @@ from bet321.notify.discord import bet_text
 
 UNIT_PCT = 0.01  # 1 u = 1 % de la banca del lunes, lo habitual entre profesionales (antes 2 %)
 MIN_UNITS, MAX_UNITS = 0.5, 3.0
-DAY_CAP = 0.10
+DAY_CAP = 0.20  # tope de euros apuntados al día: el mismo 20 % que el de los picks muy buenos (alerts)
 STOP = 0.70  # por debajo del 70 % de la banca inicial no se recomienda apostar
 NO_STATS_VOID = timedelta(hours=48)  # partido acabado y sin stats del jugador: no jugó, apuesta nula
 MADRID = ZoneInfo("Europe/Madrid")

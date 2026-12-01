@@ -84,6 +84,7 @@ def morning(now: datetime) -> None:
     sch._step(espn_football.sync_recent)
     sch._step(alerts.settle_and_report)
     sch._step(alerts.post_daily_history)
+    sch._step(alerts.clean_forum)  # los picks liquidados salen del foro por la mañana
     if now.astimezone(sch.MADRID).weekday() == 0:
         sch._step(alerts.send_balance)
     sch._step(alerts.send_summary)

@@ -22,7 +22,7 @@ MIN_EDGE = 0.08  # puntos de probabilidad por encima de la casa
 MIN_L5, MIN_L20 = 0.6, 0.55
 # 01/12: con la probabilidad prudente (la del mercado + 1/4 de nuestra diferencia, la misma del stake) la apuesta
 # tiene que seguir dando al menos un +2 %: las estadísticas solas sobreestimaban (70 % esperado, 58 % real)
-MIN_PRUDENT_EV = 0.02
+MIN_PRUDENT_EV = 0.04  # +4 % desde el 01/12 (antes +2 %): pasan menos y queda sitio para los de la tarde
 # si las estadísticas superan por mucho a la probabilidad justa del mercado (consenso sin margen), el mercado
 # suele saber algo (bajas, descansos): en equipos se descarta; en props se avisa como razón en contra
 TEAM_MAX_GAP, PROP_WARN_GAP = 0.15, 0.20  # la racha tiene que seguir viva y no ser solo de 5 partidos

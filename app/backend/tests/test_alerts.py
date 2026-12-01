@@ -242,10 +242,10 @@ def _picks(n, start=1):
 
 
 def test_picks_go_to_their_channel_with_card_stake_and_daily_limit(feed, posts, session, monkeypatch):
-    monkeypatch.setattr(alerts, "PICKS_PER_DAY", 5)  # el test cuenta con un tope de 5
+    monkeypatch.setattr(alerts, "STRONG_EV", 9.0)  # sin picks "muy buenos": tope de 10 u = 5 picks de 2 u
     feed["picks"] = _picks(7)
     sent = alerts.send_alerts()["PICKS_NBA"]
-    assert len(sent) == alerts.PICKS_PER_DAY and sent[0] == "pick:7:7"  # mayor ventaja primero
+    assert len(sent) == 5 and sent[0] == "pick:7:7"  # mayor ventaja primero
     # foro: cada pick es una publicación (con título) y dentro van sus detalles
     threads = [(u, pl) for u, pl in posts if "thread_name" in pl]
     assert len(threads) == 5 and len(posts) == 10 and all("thread_id=" in u for u, pl in posts if "thread_name" not in pl)
@@ -267,6 +267,15 @@ def test_picks_go_to_their_channel_with_card_stake_and_daily_limit(feed, posts, 
     assert "PICKS_NBA" not in alerts.send_alerts()
 
 
+def test_very_good_picks_may_go_up_to_twenty_units(feed, posts, session, monkeypatch):
+    monkeypatch.setattr(alerts, "STRONG_EV", 9.0)
+    feed["picks"] = _picks(7)
+    assert len(alerts.send_alerts()["PICKS_NBA"]) == 5  # 10 u
+    monkeypatch.setattr(alerts, "STRONG_EV", 0.0)  # los que quedan son muy buenos: hasta 20 u
+    feed["picks"] = _picks(7, start=10)
+    assert len(alerts.send_alerts()["PICKS_NBA"]) == 5
+
+
 def test_matchday_counts_the_nba_small_hours_as_the_night_before():
     from datetime import date
 
@@ -276,7 +285,7 @@ def test_matchday_counts_the_nba_small_hours_as_the_night_before():
 
 
 def test_picks_cap_is_per_matchday_not_per_calendar_day(feed, posts, session, monkeypatch):
-    monkeypatch.setattr(alerts, "PICKS_PER_DAY", 5)
+    monkeypatch.setattr(alerts, "STRONG_EV", 9.0)
     feed["picks"] = _picks(5)
     assert len(alerts.send_alerts()["PICKS_NBA"]) == 5
     feed["picks"] = _picks(3, start=10)  # mismos partidos de esta noche (aunque sea otro día del calendario): no

@@ -361,11 +361,11 @@ def strike(text: str) -> str:
     return "".join(c + "̶" if not c.isspace() else c for c in text)
 
 
-def withdraw_pick(channel_id: str, message_id: str, title: str, reason: str) -> bool:
-    """Tacha un pick sin borrarlo: aviso dentro de su publicación y, en un foro, el título tachado."""
-    r = _bot("POST", f"/channels/{channel_id}/messages", {"content": reason})
+def note_pick(channel_id: str, message_id: str, name: str, text: str) -> bool:
+    """Cambia un pick sin borrarlo (retirado, resultado): un mensaje dentro de su publicación y, en un foro, el título."""
+    r = _bot("POST", f"/channels/{channel_id}/messages", {"content": text})
     if channel_id == message_id:  # foro: la publicación es el canal del pick
-        _bot("PATCH", f"/channels/{channel_id}", {"name": ("❌ " + strike(title))[:100]})
+        _bot("PATCH", f"/channels/{channel_id}", {"name": name[:100]})
     return r is not None and r.is_success
 
 

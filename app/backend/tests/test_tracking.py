@@ -43,10 +43,10 @@ def _log(session, key="pick:1:1", bets=(), **over):
 def test_euros_per_person_with_daily_cap_and_units_only_friend(session):
     _setup(session, start=NOW + timedelta(hours=3))
     assert tracking.euros_for(session, ADRI, 1.5, NOW) == 1.5  # 1,5 u x 1 € (1 % de 100 €)
-    _log(session, bets=[(ADRI, 9.0)], sent_at=NOW)
+    _log(session, bets=[(ADRI, 19.0)], sent_at=NOW)
     session.query(PickBet).update({PickBet.placed_at: NOW})
     session.commit()
-    assert tracking.euros_for(session, ADRI, 1.5, NOW) == 1.0  # solo queda 1 € del 10 % de hoy
+    assert tracking.euros_for(session, ADRI, 1.5, NOW) == 1.0  # solo queda 1 € del 20 % de hoy
     assert tracking.euros_for(session, VIC, 1.5, NOW) is None and tracking.bank(session, VIC) is None  # solo unidades
 
 
@@ -100,11 +100,15 @@ def test_settle_and_report_and_weekly_balance_per_person(session, monkeypatch):
     monkeypatch.setenv("DISCORD_WEBHOOK_BALANCE_VICNK0", "https://discord.test/balance-vic")
     _setup(session, score=(110, 100), start=datetime.now(UTC) - timedelta(hours=12))
     session.add(PlayerGameStats(player_id=1, game_id=1, team_id=1, stats={"pts": 5}))
-    deleted = []
+    noted, deleted = [], []
+    monkeypatch.setattr(alerts.discord, "note_pick", lambda cid, mid, name, text: noted.append((mid, name, text)) or True)
     monkeypatch.setattr(alerts.discord, "delete_pick", lambda url, cid, mid: deleted.append((url, mid)) or True)
-    _log(session, bets=[(ADRI, 2.0), (VIC, None)], message_id="m1")
+    _log(session, bets=[(ADRI, 2.0), (VIC, None)], message_id="m1", channel_id="m1", bet="+8,5 puntos P")
     assert alerts.settle_and_report() == 1
-    assert deleted == [("https://discord.test/picks", "m1")]  # el pick ya jugado sale del canal de picks
+    ((mid, name, text),) = noted  # la publicación se queda y dice cómo ha salido
+    assert mid == "m1" and name == "❌ PERDIDO · +8,5 puntos P · 1,92 Winamax" and text.startswith("❌ **Perdido** (5)")
+    assert deleted == [] and alerts.clean_forum() == 1 and deleted == [("https://discord.test/picks", "m1")]
+    assert alerts.clean_forum() == 0  # por la mañana sale del foro, una vez
     (mine, (adri,), _), (vic_url, (vic,), _) = posts  # cada uno, su resultado en su canal
     assert mine.endswith("/balance") and "Perdido" in adri["description"] and "-2,00 €" in adri["title"]
     assert vic_url.endswith("balance-vic") and "-1,00 u" in vic["title"] and "€" not in vic["title"]
@@ -274,7 +278,7 @@ def test_bet_keeps_the_price_seen_when_marked_and_can_be_fixed(session):
     assert bet.price == 1.85 and bet.locked and "1.85" in line
 
 
-def test_pick_that_loses_value_is_struck_and_frees_its_slot(session, monkeypatch):
+def test_pick_that_loses_value_is_struck_and_still_counts(session, monkeypatch):
     calls = []
     monkeypatch.setattr(discord, "_bot", lambda method, path, body=None: calls.append((method, path, body)) or
                         type("R", (), {"is_success": True})())
@@ -284,7 +288,7 @@ def test_pick_that_loses_value_is_struck_and_frees_its_slot(session, monkeypatch
                      price=1.90, fetched_at=datetime.now(UTC).replace(tzinfo=None)))
     session.commit()
     day = alerts.matchday(datetime.now(UTC) + timedelta(hours=3))
-    assert alerts.withdraw_lost() == 0 and alerts._picks_by_matchday(session, "nba")[day] == 1  # 1,90: aún vale
+    assert alerts.withdraw_lost() == 0 and alerts._units_by_matchday(session)[day] == 1.0  # 1,90: aún vale
     session.add(Odds(game_id=1, market="player_points", player_id=1, line=8.5, side="over", bookmaker="Winamax",
                      price=1.75, fetched_at=(datetime.now(UTC) + timedelta(seconds=1)).replace(tzinfo=None)))
     session.commit()
@@ -293,5 +297,5 @@ def test_pick_that_loses_value_is_struck_and_frees_its_slot(session, monkeypatch
     assert "1,75" in msg["content"] and "1,85" in msg["content"] and (method, path) == ("PATCH", "/channels/t1")
     assert rename["name"].startswith("❌ +̶8̶,̶5̶")
     session.expire_all()
-    assert alerts._picks_by_matchday(session, "nba")[day] == 0  # deja hueco para otro pick
+    assert alerts._units_by_matchday(session)[day] == 1.0  # sigue contando para el tope: ya se habrá apostado
     assert alerts.withdraw_lost(datetime.now(UTC) + timedelta(minutes=2)) == 0  # una sola vez
