@@ -5,12 +5,12 @@ from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from bet321.analysis.value import SPANISH_BOOKS
 from bet321.collectors import odds as odds_collector
 from bet321.db import Base, SessionLocal, engine
-from bet321.models import AlertSent, Game, PickLog, Player
+from bet321.models import AlertSent, Game, Odds, PickLog, Player
 from bet321.notify import card, discord, images, worker
 from bet321.odds_api import (
     FOOTBALL_PROP_STATS,
@@ -125,8 +125,9 @@ def _store(session, channel: str, keys: list[str]) -> None:
     session.commit()
 
 
-def send_alerts(dry_run: bool = False) -> dict[str, list[str]]:
-    """Canal -> claves enviadas (o que se enviarían con dry_run). Como mucho MAX_PER_CHANNEL por canal."""
+def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, list[str]]:
+    """Canal -> claves enviadas (o que se enviarían con dry_run). Como mucho MAX_PER_CHANNEL por canal.
+    Con dry_run y `found`, apunta en él clave -> lo que se enviaría."""
     result, sent_picks = {}, []
     with SessionLocal() as s:
         seen = set(s.scalars(select(AlertSent.key)))
@@ -150,6 +151,8 @@ def send_alerts(dry_run: bool = False) -> dict[str, list[str]]:
                 continue
             if dry_run:
                 result[channel] = [k for k, _, _ in shown]
+                if found is not None:
+                    found.update({k: item for k, _, item in shown})
                 continue
             if not (url := _webhook(channel)):
                 continue
@@ -420,6 +423,43 @@ def send_balance(now: datetime | None = None) -> bool:
                 _store(s, who["channel"], [key])
                 sent = True
     return sent
+
+
+CONFIRM_AFTER = timedelta(minutes=30)
+
+
+def confirm_picks(now: datetime | None = None) -> list[str]:
+    """Antes de mandar un pick de una casa de OddsPapi (Bet365, Betway, bwin: solo se descargan antes de cada grupo de
+    partidos), vuelve a pedir esa casa si su última descarga tiene más de 30 min: así el pick sale con la cuota de
+    ahora, o no sale si ya no tiene valor. Una vez por pick y dentro del ritmo del mes. Devuelve las casas pedidas."""
+    from bet321.collectors import oddspapi  # perezoso: solo hace falta aquí
+
+    now = now or datetime.now(UTC)
+    found = {}
+    sent = send_alerts(dry_run=True, found=found)
+    slugs = {book: slug for slug, book in oddspapi.BOOKS.items()}
+    with SessionLocal() as s:
+        seen = set(s.scalars(select(AlertSent.key).where(AlertSent.key.like("confirm:%"))))
+        todo = {}
+        for channel in PICK_CHANNELS.values():
+            for key in sent.get(channel, []):
+                book = found[key]["bookmaker"]
+                if book in slugs and f"confirm:{key}" not in seen:
+                    last = s.scalar(select(func.max(Odds.fetched_at)).where(Odds.bookmaker == book))
+                    if last is None or now - last.replace(tzinfo=UTC) > CONFIRM_AFTER:
+                        todo.setdefault(slugs[book], []).append(key)
+        if not todo or not os.environ.get("ODDSPAPI_KEY"):
+            return []
+        _store(s, "CONFIRM", [f"confirm:{k}" for keys in todo.values() for k in keys])  # antes: un fallo no se repite
+    done = []
+    for slug in todo:
+        try:
+            if oddspapi.budget_ok(*oddspapi.account(), now):
+                oddspapi.sync_book(slug)
+                done.append(slug)
+        except Exception:  # sin confirmar, el pick sale con la cuota que había
+            log.exception("OddsPapi confirm failed for %s", slug)
+    return done
 
 
 def safe_send_alerts() -> dict[str, list[str]]:

@@ -305,3 +305,19 @@ def test_forum_title_keeps_dots_in_names():
     pick = {"game": {}, "player": {"name": "Kelly Oubre Jr."}, "market": "player_points", "side": "over", "line": 13.5,
             "price": 2.6, "bookmaker": "LeoVegas", "units": 1.5}
     assert discord.pick_title(pick) == "+13,5 puntos Kelly Oubre Jr. · 2,60 LeoVegas · 1,5 u"
+
+
+def test_oddspapi_picks_are_confirmed_once_before_sending(feed, posts, session, monkeypatch):
+    from bet321.collectors import oddspapi
+
+    synced = []
+    monkeypatch.setenv("ODDSPAPI_KEY", "test")
+    monkeypatch.setattr(oddspapi, "account", lambda: (0, 250))
+    monkeypatch.setattr(oddspapi, "sync_book", lambda slug: synced.append(slug) or {})
+    feed["picks"] = _picks(2)
+    assert alerts.confirm_picks() == [] and synced == []  # Winamax: se descarga cada 15 min, no hace falta
+    for p in feed["picks"]:
+        p["bookmaker"] = "Bet365"
+    assert alerts.confirm_picks() == ["bet365.es"] and synced == ["bet365.es"]  # una petición para los dos
+    assert alerts.confirm_picks() == []  # cada pick, una sola vez
+    assert posts == []  # confirmar no manda nada
