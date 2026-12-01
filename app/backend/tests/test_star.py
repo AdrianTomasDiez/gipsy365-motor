@@ -25,7 +25,7 @@ def test_tweets_channel_gets_summary_and_threads_of_five(session, monkeypatch):
     monkeypatch.setenv("DISCORD_WEBHOOK_TWEETS", "https://discord.test/tweets")
     monkeypatch.setattr(alerts.discord, "send_files", lambda url, content, images: sent.append((content, len(images))) or True)
     monkeypatch.setattr(alerts, "_image", lambda *a: b"PNG")
-    monkeypatch.setattr(alerts.images, "for_pick", lambda s, p: {"photo": None})
+    monkeypatch.setattr(alerts.images, "for_pick", lambda s, p: {"photo": None, "home_logo": None, "away_logo": None})
     monkeypatch.setattr(alerts.card, "render_pick_list", lambda title, rows: b"LIST")
     picks = [("PICKS_NBA", {**_pick(0.1 + i / 100), "game": {"start_time": "2026-12-02T01:00:00+00:00", "sport": "nba"},
                             "player": {"name": f"J{i}"}, "side": "over", "line": 10.5, "market": "player_points",
