@@ -308,12 +308,15 @@ def render_pick(pick: dict, photo=None, home_logo=None, away_logo=None) -> bytes
     _ntext(img, (m + 56, 50), APP, _nfont(34), ORANGE, ORANGE_CORE, "lm", wide=6, near=2)
 
     # el partido arriba a la derecha, con los escudos: la gente busca primero el partido
-    _panel(img, (560, 22, W - m, 82), EDGE, EDGE_CORE, 14, wide=5, near=2)
-    _paste_logo(img, home_logo, 595, 52, 42)
-    _paste_logo(img, away_logo, W - m - 35, 52, 42)
-    f = _nfont(23, "Bold")
-    vs = f"{game['home']['short_name']} vs {game['away']['short_name']} · {start:%d/%m %H:%M}"
-    _text(img, (560 + (W - m - 560) / 2, 52), _fit(d, _clean(vs), f, 420), f, TXT, "mm")
+    x0 = 400  # grande y en dos líneas (equipos; fecha y hora) para que no se corte
+    _panel(img, (x0, 16, W - m, 104), EDGE, EDGE_CORE, 16, wide=6, near=2)
+    _paste_logo(img, home_logo, x0 + 46, 60, 62)
+    _paste_logo(img, away_logo, W - m - 46, 60, 62)
+    mid = x0 + (W - m - x0) / 2
+    vs = _clean(f"{game['home']['short_name']} vs {game['away']['short_name']}").upper()
+    s, f = _fit_size(d, vs, (32, 28, 24, 20), W - m - x0 - 190)
+    _text(img, (mid, 46), s, f, TXT, "mm")
+    _text(img, (mid, 82), f"{start:%d/%m · %H:%M}", _nfont(21, "SemiBold"), ORANGE, "mm")
 
     # foto, quién y la apuesta
     _circle_photo(img, photo, m + 105, 215, 105)

@@ -73,3 +73,22 @@ def test_render_pick_list():
     rows = [{"photo": None, "bet": "+13,5 puntos Kelly Oubre Jr.", "price": 2.6, "bookmaker": "LeoVegas", "units": 1.5}] * 10
     from bet321.notify.card import render_pick_list
     assert _png(render_pick_list("Picks NBA · 02/12", rows)).size == (1200, 150 + 82 * 10 + 60)
+
+
+def test_sportsdb_photo_prefers_player_team(monkeypatch):
+    from bet321.notify import images
+
+    found = {"player": [{"strSport": "Soccer", "strTeam": "Otro", "strThumb": "otro.jpg"},
+                        {"strSport": "Basketball", "strTeam": "Real Madrid", "strCutout": "basket.png"},
+                        {"strSport": "Soccer", "strTeam": "Real Madrid", "strCutout": "bueno.png"}]}  # fmt: skip
+    seen = {}
+
+    def fake_get(url, params, timeout):
+        seen.update(params)
+        return type("R", (), {"json": lambda self: found})()
+
+    monkeypatch.setattr(images.httpx, "get", fake_get)
+    images._sportsdb_url.cache_clear()
+    assert images._sportsdb_url("Kylian Mbappé", "Real Madrid") == "bueno.png"
+    assert seen["p"] == "Kylian Mbappe"  # sin tildes, que TheSportsDB no siempre las encuentra
+    assert images._sportsdb_url("Kylian Mbappé", "Sin equipo") == "otro.jpg"

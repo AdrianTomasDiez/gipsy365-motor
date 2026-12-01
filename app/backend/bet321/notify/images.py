@@ -2,6 +2,7 @@
 
 import io
 import logging
+import unicodedata
 from functools import lru_cache
 
 import httpx
@@ -12,7 +13,8 @@ from bet321.models import Player, Team
 log = logging.getLogger(__name__)
 
 ESPN = "https://a.espncdn.com/i"
-NBA_ABBR = {"GSW": "gs", "NOP": "no", "NYK": "ny", "SAS": "sa", "UTA": "utah", "WAS": "wsh"}  # NBA.com -> ESPN
+SPORTSDB = "https://www.thesportsdb.com/api/v1/json/123/searchplayers.php"
+NBA_ABBR ={"GSW": "gs", "NOP": "no", "NYK": "ny", "SAS": "sa", "UTA": "utah", "WAS": "wsh"}  # NBA.com -> ESPN
 
 
 @lru_cache(maxsize=256)
@@ -36,20 +38,39 @@ def team_logo(team: Team | None) -> Image.Image | None:
     return _fetch(f"{ESPN}/teamlogos/soccer/500/{espn}.png") if espn else None
 
 
-def player_photo(player: Player | None, sport: str) -> Image.Image | None:
-    espn = player and (player.external_ids or {}).get("espn")
-    if not espn:
+@lru_cache(maxsize=256)
+def _sportsdb_url(name: str, team: str) -> str | None:
+    """Foto de un futbolista en TheSportsDB (gratis, clave pública 123): ESPN casi no tiene fotos de fútbol."""
+    plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    try:
+        r = httpx.get(SPORTSDB, params={"p": plain}, timeout=15)
+        found = [p for p in (r.json().get("player") or []) if p.get("strSport") == "Soccer" and (p.get("strCutout") or p.get("strThumb"))]
+    except (httpx.HTTPError, ValueError) as e:
+        log.warning("TheSportsDB %s: %s", plain, type(e).__name__)
         return None
-    return _fetch(f"{ESPN}/headshots/{'nba' if sport == 'nba' else 'soccer'}/players/full/{espn}.png")
+    best = next((p for p in found if p.get("strTeam") == team), found[0] if found else None)  # tocayos: el de su equipo
+    return best and (best.get("strCutout") or best.get("strThumb"))
+
+
+def player_photo(player: Player | None, sport: str, team: Team | None = None) -> Image.Image | None:
+    if player is None:
+        return None
+    if sport != "nba" and (url := _sportsdb_url(player.name, team.name if team else "")):
+        return _fetch(url)
+    espn = (player.external_ids or {}).get("espn")
+    return espn and _fetch(f"{ESPN}/headshots/{'nba' if sport == 'nba' else 'soccer'}/players/full/{espn}.png") or None
 
 
 def for_pick(session, pick: dict) -> dict:
-    """Fotos para card.render_pick: la del jugador (o el escudo de su equipo, en picks de equipo) y los dos escudos."""
+    """Fotos para card.render_pick: la del jugador (sin foto, el escudo de su equipo; en picks de equipo, el escudo)
+    y los dos escudos."""
     game = pick["game"]
     home, away = session.get(Team, game["home"]["id"]), session.get(Team, game["away"]["id"])
     logos = (team_logo(home), team_logo(away))
     if pick.get("player"):
-        photo = player_photo(session.get(Player, pick["player"]["id"]), game["sport"])
+        player = session.get(Player, pick["player"]["id"])
+        team = player and session.get(Team, player.team_id)
+        photo = player_photo(player, game["sport"], team) or team_logo(team)
     else:
         named = pick.get("chart_team")
         photo = logos[1] if away and named == away.name else logos[0]
