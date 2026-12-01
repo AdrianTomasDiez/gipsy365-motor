@@ -1,0 +1,31 @@
+"""Cliente del Worker de Cloudflare (app/worker): lee las ✅ de los picks aunque el PC esté apagado."""
+
+import logging
+import os
+
+import httpx
+
+log = logging.getLogger(__name__)
+
+
+def _call(method: str, path: str, body=None):
+    url, key = os.environ.get("WORKER_URL"), os.environ.get("WORKER_KEY")
+    if not url or not key:
+        return None
+    try:
+        r = httpx.request(method, url + path, json=body, headers={"Authorization": f"Bearer {key}"}, timeout=15)
+        r.raise_for_status()
+        return r.json()
+    except (httpx.HTTPError, ValueError) as e:
+        log.warning("Worker %s %s failed: %s", method, path, type(e).__name__)
+        return None
+
+
+def register(picks: list[dict]) -> bool:
+    """picks: [{message_id, channel_id, kickoff (ms UTC)}]. El Worker los vigila hasta que empiezan."""
+    return not picks or _call("PUT", "/picks", picks) is not None
+
+
+def placed() -> dict[str, list[str]] | None:
+    """Mensaje -> ids de Discord con ✅ vistos por última vez antes del partido. None si no responde."""
+    return _call("GET", "/placed")

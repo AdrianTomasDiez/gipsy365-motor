@@ -1,0 +1,147 @@
+"""API de la web estilo Outlier: tabla de props, insights, picks del día e historial de la banca."""
+
+import math
+import time
+from datetime import UTC, datetime, timedelta
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException
+from sqlalchemy import select
+
+from bet321 import tracking
+from bet321.models import PickLog
+from bet321.picks import WITHIN, find_team_picks, is_pick, prop_rows
+from bet321.players_api import SessionDep
+
+router = APIRouter(prefix="/api")
+Sport = Literal["nba", "football"]
+TTL = 600  # s: analizar todas las props tarda varios segundos y las cuotas cambian cada pocas horas
+WINDOW = timedelta(days=2)
+_cache: dict[str, tuple[float, list[dict]]] = {}
+
+
+def _key(a: dict) -> str:
+    return f"{a['game']['id']}:{a['player']['id']}:{a['market']}:{a['line']:g}:{a['side']}"
+
+
+def _rows(session, sport: str) -> list[dict]:
+    hit = _cache.get(sport)
+    if hit and time.monotonic() - hit[0] < TTL:
+        return hit[1]
+    rows = []
+    for a, n_games in prop_rows(session, sport, WINDOW):
+        rows.append(a | {"key": _key(a), "is_pick": is_pick(a, n_games)})
+    _cache[sport] = (time.monotonic(), rows)
+    return rows
+
+
+def _game(g: dict) -> dict:
+    return {"id": g["id"], "sport": g["sport"], "league": g["league"], "start_time": g["start_time"],
+            "home": g["home"], "away": g["away"]}  # fmt: skip
+
+
+def _row(a: dict) -> dict:
+    """Fila ligera de la tabla (sin partidos ni frases)."""
+    opp = a["opponent"]
+    return {
+        "key": a["key"], "game": _game(a["game"]), "player": a["player"], "market": a["market"], "stat": a["stat"],
+        "line": a["line"], "side": a["side"], "label": a["label"], "bookmaker": a["bookmaker"], "price": a["price"],
+        "implied": a["implied"], "prob": a["prob"], "edge": a["edge"], "is_pick": a["is_pick"],
+        "opponent": opp and {"name": opp["name"], "rank": opp["rank"], "of": opp["of"]},
+        "rates": {k: [h, n] for k, h, n in a["rates"]}, "average": a["average"], "strip": a["strip"],
+    }  # fmt: skip
+
+
+def _main_lines(rows: list[dict]) -> list[dict]:
+    """Por jugador y mercado, la línea más equilibrada (cuota del over más cerca de 2), como la línea principal."""
+    best = {}
+    for a in rows:
+        k = (a["game"]["id"], a["player"]["id"], a["market"])
+        score = abs(math.log(a["price"] / 2))
+        if a["side"] == "over" and (k not in best or score < best[k][0]):
+            best[k] = (score, a["line"])
+    return [a for a in rows if (a["game"]["id"], a["player"]["id"], a["market"]) in best
+            and a["line"] == best[(a["game"]["id"], a["player"]["id"], a["market"])][1]]  # fmt: skip
+
+
+@router.get("/props")
+def list_props(session: SessionDep, sport: Sport = "nba", alt_lines: bool = False):
+    rows = _rows(session, sport)
+    return [_row(a) for a in (rows if alt_lines else _main_lines(rows))]
+
+
+@router.get("/props/{key}")
+def prop_detail(session: SessionDep, key: str, sport: Sport = "nba"):
+    a = next((r for r in _rows(session, sport) if r["key"] == key), None)
+    if a is None:
+        raise HTTPException(404, "Prop not found")
+    others = [{"line": r["line"], "side": r["side"], "price": r["price"], "bookmaker": r["bookmaker"], "key": r["key"]}
+              for r in _rows(session, sport)
+              if r["game"]["id"] == a["game"]["id"] and r["player"]["id"] == a["player"]["id"] and r["market"] == a["market"]]  # fmt: skip
+    return _row(a) | {
+        "median": a["median"], "insights": a["cards"], "alternatives": a["alternatives"],
+        "pros": a.get("pros", []), "cons": a.get("cons", []),
+        "games": a["games"][:20], "lines": sorted(others, key=lambda o: (o["line"], o["side"])),
+    }  # fmt: skip
+
+
+@router.get("/insights")
+def list_insights(session: SessionDep, sport: Sport = "nba", min_rate: float = 0.7):
+    """Una tarjeta por frase con acierto ≥ min_rate, de las líneas principales; las de más acierto y más partidos primero."""
+    cards = []
+    for a in _main_lines(_rows(session, sport)):
+        for c in a["cards"]:
+            if c["n"] >= 5 and c["hits"] / c["n"] >= min_rate:
+                cards.append({"key": a["key"], "game": _game(a["game"]), "player": a["player"], "market": a["market"],
+                              "label": a["label"], "price": a["price"], "bookmaker": a["bookmaker"], "split": c["split"],
+                              "text": c["text"], "hits": c["hits"], "n": c["n"], "strip": c["strip"]})  # fmt: skip
+    cards.sort(key=lambda c: (-c["hits"] / c["n"], -c["n"]))
+    return cards[:300]
+
+
+@router.get("/picks")
+def todays_picks(session: SessionDep):
+    """Los picks que el bot mandaría ahora, con la apuesta del plan de banca."""
+    now = datetime.now(UTC)
+    out = []
+    # mismos picks que find_picks, pero de la caché de la tabla: no se recalcula todo en cada visita
+    best = {}
+    for sport in ("nba", "football"):
+        for a in _rows(session, sport):
+            k = (a["game"]["id"], a["player"]["id"])
+            soon = datetime.fromisoformat(a["game"]["start_time"]) <= now + WITHIN
+            if a["is_pick"] and soon and (k not in best or a["edge"] > best[k]["edge"]):
+                best[k] = a
+    for p in sorted([*best.values(), *find_team_picks(session)], key=lambda p: -p["edge"])[:10]:
+        units = tracking.pick_units(session, p)
+        stake = tracking.euros_for(session, tracking.OWNER, units, now) or 0.0  # lo que serían tus euros
+        out.append({
+            "game": _game(p["game"]), "player": p["player"], "title": p.get("title"), "market": p["market"],
+            "label": p["label"], "bookmaker": p["bookmaker"], "price": p["price"], "implied": p["implied"],
+            "prob": p["prob"], "edge": p["edge"], "rates": {k: [h, n] for k, h, n in p["rates"]},
+            "insights": p["insights"], "alternatives": p["alternatives"], "strip": p.get("strip"),
+            "pros": p.get("pros", []), "cons": p.get("cons", []),
+            "key": p["player"] and _key(p), "stake": stake, "units": units,
+        })  # fmt: skip
+    return out
+
+
+@router.get("/bankroll")
+def bankroll(session: SessionDep):
+    """Banca, balance y el historial de picks enviados (los más nuevos primero)."""
+    owner = tracking.OWNER  # la web es la del dueño: su banca y sus apuestas
+    logs = list(session.scalars(select(PickLog).order_by(PickLog.sent_at.desc()).limit(200)))
+    mine = {lg.id: bet for bet, lg in session.execute(tracking._bets(session, owner))}
+    bank, series = tracking.START_BANK, [{"date": None, "bank": tracking.START_BANK}]
+    for lg in sorted((lg for lg in logs if lg.settled_at and lg.id in mine), key=lambda lg: lg.settled_at):
+        bank += tracking.euros_profit(mine[lg.id], lg)
+        series.append({"date": lg.settled_at.replace(tzinfo=UTC).isoformat(), "bank": round(bank, 2)})
+    return {
+        "summary": tracking.summary(session, user=owner), "system": tracking.summary(session),
+        "start": tracking.START_BANK, "series": series,
+        "picks": [{"id": lg.id, "sent_at": lg.sent_at.replace(tzinfo=UTC).isoformat(), "sport": lg.sport, "title": lg.bet or lg.title,
+                   "bookmaker": lg.bookmaker, "price": lg.price, "prob": lg.prob, "units": lg.units,
+                   "stake": mine[lg.id].stake if lg.id in mine else 0.0, "result": lg.result, "value": lg.value,
+                   "profit": tracking.euros_profit(mine[lg.id], lg) if lg.id in mine and lg.result else None,
+                   "close_price": lg.close_price, "clv": lg.clv, "placed": lg.id in mine} for lg in logs],  # fmt: skip
+    }

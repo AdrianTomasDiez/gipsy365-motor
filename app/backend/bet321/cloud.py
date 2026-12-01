@@ -1,0 +1,104 @@
+"""Gipsy365 en la nube: lo que hacía el PC, en una pasada que GitHub Actions lanza cada hora.
+
+Uso: python -m bet321.cloud tick
+En cada pasada:
+- la primera después de las 10:00 (hora de Madrid): resultados (ESPN), liquidar, historial, balance de los lunes
+  y resumen del día;
+- si un grupo de partidos empieza en la próxima hora: actualización completa de cuotas (OddsPapi, The Odds API,
+  Winamax) y bajas;
+- si no: Winamax, LeoVegas, Paf y bajas, que son gratis, para ver antes los cambios de cuota;
+- siempre: picks nuevos y las ✅ que guardó el Worker de Cloudflare.
+Las marcas "cloud:..." en alerts_sent evitan repetir una tarea si GitHub lanza dos pasadas seguidas.
+"""
+
+import argparse
+import logging
+from datetime import UTC, datetime, time, timedelta
+
+from sqlalchemy import select
+
+from bet321 import scheduler as sch
+from bet321.collectors import espn, espn_football, espn_nba, kambi, winamax
+from bet321.db import Base, SessionLocal, add_missing_columns, engine
+from bet321.models import AlertSent, Game
+from bet321.notify import alerts
+
+log = logging.getLogger(__name__)
+
+MORNING = time(10, 0)  # hora de Madrid: los partidos de la noche americana ya han terminado
+AHEAD = timedelta(minutes=60)  # GitHub pasa cada hora: se actualiza en la pasada anterior a la franja
+LATE = timedelta(minutes=15)  # o en la primera después, si GitHub se retrasó
+ODDSPAPI_TURNS = ["betway.es", "bwin.es"]  # se turnan la segunda casa de OddsPapi (Bet365 va siempre)
+
+
+# conexiones cortas: Neon corta una conexión que se queda abierta sin hacer nada mientras se sincroniza (1/12)
+def _done(key: str) -> bool:
+    with SessionLocal() as s:
+        return s.scalar(select(AlertSent.id).where(AlertSent.key == key)) is not None
+
+
+def _mark(key: str) -> None:
+    with SessionLocal() as s:
+        alerts._store(s, "CLOUD", [key])
+
+
+def _slots(now: datetime) -> list[tuple[datetime, set[str]]]:
+    """Franjas de actualización del día, igual que las planificaba el PC (scheduler.plan_slots)."""
+    madrid = now.astimezone(sch.MADRID)
+    day = (madrid - timedelta(hours=10, minutes=2)).date()  # antes de las 10:02 sigue la jornada de ayer
+    start = datetime.combine(day, time(12), sch.MADRID)
+    with SessionLocal() as s:
+        games = s.execute(select(Game.league, Game.start_time).where(
+            Game.start_time.between(start.astimezone(UTC).replace(tzinfo=None), (start + timedelta(hours=18)).astimezone(UTC).replace(tzinfo=None))
+        ))  # fmt: skip
+        kickoffs = [(sch.LEAGUE_SPORTS[lg], t.replace(tzinfo=UTC)) for lg, t in games if lg in sch.LEAGUE_SPORTS]
+    return sch.plan_slots(kickoffs, day)
+
+
+def morning(now: datetime) -> None:
+    sch._step(espn_nba.sync_recent)
+    sch._step(espn_football.sync_recent)
+    sch._step(alerts.settle_and_report)
+    if now.astimezone(sch.MADRID).weekday() == 0:
+        sch._step(alerts.send_balance)
+    sch._step(alerts.send_summary)
+
+
+def tick(now: datetime | None = None) -> list[str]:
+    """Una pasada. Devuelve lo que ha hecho (para el log de GitHub)."""
+    now = now or datetime.now(UTC)
+    madrid = now.astimezone(sch.MADRID)
+    did = []
+    key = f"cloud:morning:{madrid.date()}"
+    if madrid.time() >= MORNING and not _done(key):
+        morning(now)
+        _mark(key)
+        did.append("mañana")
+    due = [(at, sports) for at, sports in _slots(now) if now - LATE <= at < now + AHEAD
+           and not _done(f"cloud:slot:{at.isoformat()}")]  # fmt: skip
+    if due:
+        sports = set().union(*(sp for _, sp in due))
+        with SessionLocal() as s:
+            used = s.scalar(select(AlertSent.id).where(AlertSent.key.like("cloud:slot:%")).order_by(AlertSent.id.desc()))
+        sch._step(sch.oddspapi.run_scheduled, ["bet365.es", ODDSPAPI_TURNS[(used or 0) % 2]])
+        for sport in sorted(sports):
+            sch._step(sch.odds.run_scheduled, sport)
+        for at, _ in due:
+            _mark(f"cloud:slot:{at.isoformat()}")
+        did.append(f"franja {', '.join(f'{at.astimezone(sch.MADRID):%H:%M}' for at, _ in due)}")
+    sch._step(winamax.sync, True)
+    sch._step(kambi.sync)  # LeoVegas y Paf: gratis y sin límite
+    sch._step(espn.sync_injuries)
+    sch._step(alerts.safe_send_alerts)  # picks nuevos (y los registra en el Worker)
+    sch._step(alerts.check_placed)  # ✅ en vivo y las que guardó el Worker con el PC apagado
+    return did + ["Winamax", "LeoVegas y Paf", "bajas", "picks", "✅"]
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("command", choices=["tick"])
+    parser.parse_args()
+    Base.metadata.create_all(engine)
+    add_missing_columns()
+    print("Hecho:", ", ".join(tick()))

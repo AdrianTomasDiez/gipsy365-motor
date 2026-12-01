@@ -1,0 +1,44 @@
+name: Gipsy365
+# Cada hora de 9:20 a 0:20 (hora de Madrid en invierno; en verano, una hora más tarde): ver bet321/cloud.py.
+# Si GitHub deja de lanzarlo solo (pasó el 01/12 tras desactivarlo y activarlo), un commit que toque este archivo lo reactiva.
+on:
+  schedule:
+    - cron: "20 8-23 * * *"
+  workflow_dispatch:
+concurrency:
+  group: gipsy365  # nunca dos pasadas a la vez
+  cancel-in-progress: false
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      GIPSY_BETTORS: ${{ secrets.GIPSY_BETTORS }}  # quién apuesta (ids de Discord y bancas): fuera del código
+      WORKER_URL: ${{ secrets.WORKER_URL }}
+      WORKER_KEY: ${{ secrets.WORKER_KEY }}
+      WINAMAX_VIA_WORKER: "1"  # Winamax solo da cuotas desde España: se pide a través del Worker (Madrid)
+      DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+      ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+      ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
+      DISCORD_WEBHOOK_PICKS_NBA: ${{ secrets.DISCORD_WEBHOOK_PICKS_NBA }}
+      DISCORD_WEBHOOK_PICKS_FOOTBALL: ${{ secrets.DISCORD_WEBHOOK_PICKS_FOOTBALL }}
+      DISCORD_WEBHOOK_NBA_VALUE: ${{ secrets.DISCORD_WEBHOOK_NBA_VALUE }}
+      DISCORD_WEBHOOK_FOOTBALL_VALUE: ${{ secrets.DISCORD_WEBHOOK_FOOTBALL_VALUE }}
+      DISCORD_WEBHOOK_SUREBETS: ${{ secrets.DISCORD_WEBHOOK_SUREBETS }}
+      DISCORD_WEBHOOK_ODDS_ERRORS: ${{ secrets.DISCORD_WEBHOOK_ODDS_ERRORS }}
+      DISCORD_WEBHOOK_DAILY_SUMMARY: ${{ secrets.DISCORD_WEBHOOK_DAILY_SUMMARY }}
+      DISCORD_WEBHOOK_HISTORY: ${{ secrets.DISCORD_WEBHOOK_HISTORY }}
+      DISCORD_WEBHOOK_BALANCE: ${{ secrets.DISCORD_WEBHOOK_BALANCE }}
+      DISCORD_WEBHOOK_BALANCE_VICNK0: ${{ secrets.DISCORD_WEBHOOK_BALANCE_VICNK0 }}
+      DISCORD_WEBHOOK_STAR: ${{ secrets.DISCORD_WEBHOOK_STAR }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Pasada de Gipsy365
+        working-directory: app/backend
+        run: |
+          uv sync --quiet
+          uv run python -m bet321.cloud tick

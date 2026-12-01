@@ -1,0 +1,150 @@
+import pytest
+
+from bet321 import picks
+from bet321.analysis import insights
+from bet321.notify import card
+
+
+def test_sentences():
+    assert insights.sentence("pts", "over", 8.5, 10, 10, 11.94) == "10 partidos seguidos superando 8,5 puntos (11,9 de media)."
+    assert insights.sentence("reb", "under", 4.5, 9, 10, 3.5, " fuera de casa") == (
+        "Se ha quedado por debajo de 4,5 rebotes en 9 de sus últimos 10 partidos fuera de casa (3,5 de media).")
+
+
+def test_probability_shrinks_to_the_bookmaker_and_ignores_tiny_h2h():
+    perfect = {"L5": (5, 5), "L10": (10, 10), "L20": (20, 20), "Temporada": (20, 20), "H2H": (0, 1)}
+    assert insights.probability(perfect, 0.5, 20) == pytest.approx((20 + 10 * 0.5) / 30)
+    # con pocos partidos pesa más la casa
+    assert insights.probability(perfect, 0.5, 10) < insights.probability(perfect, 0.5, 20)
+
+
+def test_build_starts_with_l10_and_skips_weak_or_short_splits():
+    splits = {"L10": [10] * 8 + [5] * 2, "venue": [10] * 6, "H2H": [10], "defense": [5] * 6}
+    out = insights.build("pts", "over", 8.5, splits, {"venue": " en casa", "defense": " contra x"})
+    assert out[0].startswith("Ha superado 8,5 puntos en 8 de sus últimos 10")
+    assert len(out) == 2 and "en casa" in out[1]  # H2H con 1 partido y defensa al 0 % fuera
+
+
+def _games(values, opp=2):
+    return [{"date": "2026-11-20T00:00:00+00:00", "season": "2025-26", "home": i % 2 == 0,
+             "opponent": {"id": opp, "short_name": "X"}, "stats": {"pts": v}} for i, v in enumerate(values)]
+
+
+GAME = {"id": 9, "sport": "nba", "home": {"id": 1, "name": "A"}, "away": {"id": 2, "name": "B"},
+        "start_time": "2026-11-30T00:00:00+00:00"}
+MARKET = {"market": "player_points", "player": {"id": 5, "name": "P"}, "line": 8.5}
+
+
+def _side(price, side="over"):
+    return {"side": side, "label": "Más de 8.5", "best": {"bookmaker": "Bet365", "price": price}}
+
+
+def test_evaluate_picks_a_hot_streak_at_a_fair_price():
+    pick = picks.evaluate(GAME, MARKET, _side(1.90), _games([12] * 18 + [5] * 2), 1, "pts", "2025-26", {})
+    assert pick["prob"] > 0.7 and pick["edge"] == pytest.approx(pick["prob"] - 1 / 1.90)
+    assert [r[0] for r in pick["rates"]] == ["L5", "L10", "L20", "H2H", "Temporada"]
+    assert pick["insights"][0].startswith("10 partidos seguidos")
+
+
+@pytest.mark.parametrize("price,values,team", [
+    (1.30, [12] * 20, 1),           # cuota demasiado baja
+    (3.50, [12] * 20, 1),           # demasiado alta
+    (1.90, [12] * 9, 1),            # pocos partidos
+    (1.90, [5] * 5 + [12] * 15, 1), # racha cortada en los últimos 5
+    (1.90, [12] * 20, 7),           # el jugador no es de ninguno de los dos equipos
+])
+def test_evaluate_rejects(price, values, team):
+    assert picks.evaluate(GAME, MARKET, _side(price), _games(values), team, "pts", "2025-26", {}) is None
+
+
+def _team_games(results, home=True, opp=50):
+    """results: [(goles a favor, en contra)] del más nuevo al más antiguo."""
+    return [{"date": "2026-11-20T00:00:00+00:00", "season": "2025-26", "home": home, "opponent": {"id": opp},
+             "gf": gf, "ga": ga} for gf, ga in results]
+
+
+FGAME = {"id": 3, "sport": "football", "league": "laliga", "home": {"id": 1, "name": "Local", "short_name": "LOC"},
+         "away": {"id": 2, "name": "Visitante", "short_name": "VIS"},
+         "start_time": "2026-11-30T20:00:00+00:00"}
+NAMES = {1: "Local", 2: "Visitante", 50: "Otro"}
+
+
+def test_team_pick_win_when_home_wins_and_away_loses():
+    games = {1: _team_games([(2, 0)] * 18 + [(0, 1)] * 2), 2: _team_games([(0, 2)] * 17 + [(1, 0)] * 3, home=False)}
+    market = {"market": "h2h", "player": None, "line": None}
+    side = {"side": "home", "label": "Local", "best": {"bookmaker": "Bet365", "price": 1.80}}
+    pick = picks.team_pick(FGAME, market, side, games, NAMES, NAMES, "2025-26")
+    assert pick["title"] == "Local – Visitante" and pick["player"] is None and pick["edge"] > 0.08
+    assert pick["insights"][0] == "Local ha ganado sus 10 últimos partidos."
+    assert card.render_pick(pick)[1:4] == b"PNG"  # la tarjeta sirve sin jugador
+    assert any(s.startswith("Visitante ha perdido") for s in pick["insights"])
+    # el empate y los hándicaps positivos no se eligen
+    assert picks.team_pick(FGAME, market, {**side, "side": "draw"}, games, NAMES, NAMES, "2025-26") is None
+
+
+def test_team_pick_totals_needs_both_teams():
+    games = {1: _team_games([(3, 1)] * 20), 2: _team_games([(1, 0)] * 20, home=False)}  # 4 goles frente a 1
+    market = {"market": "totals", "player": None, "line": 2.5}
+    side = {"side": "over", "label": "Más de 2.5", "best": {"bookmaker": "Bet365", "price": 1.90}}
+    assert picks.team_pick(FGAME, market, side, games, NAMES, NAMES, "2025-26") is None
+
+
+def test_absent_teammate_split_counts_and_is_explained():
+    from datetime import UTC, datetime
+
+    games = _games([20] * 4 + [6] * 16)  # sin la estrella (los 4 últimos) mete 20; con ella, 6
+    for i, g in enumerate(games):
+        g["game_id"] = 100 + i
+    mate = {"id": 99, "name": "Zion Williamson", "played": {100 + i for i in range(4, 20)},
+            "first": datetime(2025, 1, 1, tzinfo=UTC)}
+    with_mate = picks.analyze(GAME, MARKET, _side(1.90), games, 1, "pts", "2025-26", {}, [mate])
+    without = picks.analyze(GAME, MARKET, _side(1.90), games, 1, "pts", "2025-26", {})
+    assert ["Sin Williamson", 4, 4] in with_mate["rates"] and with_mate["absent"] == "Zion Williamson"
+    assert with_mate["prob"] > without["prob"]  # 4 de 4 sin él pesa en la probabilidad
+    assert "sin Zion Williamson" in with_mate["insights"][1]
+
+
+def test_reasons_for_and_against():
+    from datetime import UTC, datetime, timedelta
+
+    from bet321.analysis.reasons import reasons
+
+    start = datetime(2026, 12, 1, 1, tzinfo=UTC)
+    pros, cons = reasons(
+        stat_es="puntos", side="over", line=8.5,
+        splits={"L5": [15] * 5, "L10": [15] * 5 + [9] * 5, "L20": [15] * 5 + [9] * 15, "venue": [12] * 6},
+        rates={"L20": (18, 20), "H2H": (0, 3)}, minutes=[34] * 5 + [26] * 15,
+        opponent={"name": "Rival", "rank": 28, "of": 30}, mate=None, venue=" fuera de casa", sport="nba",
+        last_game=start - timedelta(hours=24), start=start, n_games=20,
+    )  # fmt: skip
+    assert len(pros) == 3 and len(cons) == 3
+    assert any(p.startswith("Viene en alza") for p in pros)
+    assert any(c.startswith("Rival difícil") for c in cons) and any("back-to-back" in c for c in cons)
+    assert any(c.startswith("Contra este rival solo cumple en 0 de 3") for c in cons)
+
+
+def test_nba_underdog_spread_and_market_guard():
+    nba = {**FGAME, "sport": "nba", "league": "nba"}
+    # el visitante pierde por poco (1-3 puntos) casi siempre; el local gana por poco
+    games = {1: _team_games([(101, 99)] * 20), 2: _team_games([(100, 102)] * 20, home=False)}
+    market = {"market": "spreads", "player": None, "line": -4.5}  # línea del local: visitante +4,5
+    side = {"side": "away", "label": "VIS +4.5", "best": {"bookmaker": "Betway", "price": 2.0}}
+    pick = picks.team_pick(nba, market, side, games, NAMES, NAMES, "2025-26")
+    assert pick and pick["insights"][0] == "Visitante habría cubierto el +4,5 en sus 10 últimos partidos."
+    assert pick["bet_line"] == -4.5 and pick["bet_side"] == "away"
+    # el mercado entero da un 45 %: demasiada diferencia, no se manda
+    assert picks.team_pick(nba, market, {**side, "fair_prob": 0.45}, games, NAMES, NAMES, "2025-26") is None
+
+
+def test_team_goals_pick_and_settlement():
+    from bet321 import tracking
+
+    # el local marca 2 casi siempre en casa y el visitante encaja 2 casi siempre fuera
+    games = {1: _team_games([(2, 0)] * 20), 2: _team_games([(0, 2)] * 20, home=False)}
+    market = {"market": "team_totals_home", "player": None, "line": 1.5}
+    side = {"side": "over", "label": "LOC más de 1.5", "best": {"bookmaker": "Bet365", "price": 1.80}}
+    pick = picks.team_pick(FGAME, market, side, games, NAMES, NAMES, "2025-26")
+    assert pick["insights"][0] == "Local ha marcado más de 1,5 goles en sus 10 últimos partidos (2 de media)."
+    assert any(s.startswith("Visitante ha encajado más de 1,5 goles") for s in pick["insights"])
+    assert tracking.outcome("team_totals_home", "over", 1.5, 2, 3) == ("win", 2)
+    assert tracking.outcome("team_totals_away", "over", 1.5, 2, 1) == ("loss", 1)

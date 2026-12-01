@@ -1,0 +1,385 @@
+"""Picks: props de tus casas con cuota 1,50-3,00 que según las estadísticas del jugador salen más de lo que dice la casa."""
+
+from collections import defaultdict
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from bet321.analysis import insights
+from bet321.analysis.reasons import reasons
+from bet321.analysis.value import SPANISH_BOOKS
+from bet321.injuries_api import list_injuries
+from bet321.models import Game, PlayerGameStats, Team
+from bet321.notify.card import stat_value
+from bet321.odds_api import FOOTBALL_PROP_STATS, PROP_STATS, _upcoming_markets
+from bet321.players_api import _season, player_games
+
+MIN_PRICE, MAX_PRICE = 1.50, 3.00  # 1,50 desde el 30/11: se eligen por ventaja, así que las muy bajas solo salen si son muy claras; el usuario: algo de riesgo para que pague, pero que salga a menudo
+MIN_GAMES = 10
+MIN_PROB = 0.58
+MIN_EDGE = 0.08  # puntos de probabilidad por encima de la casa
+MIN_L5, MIN_L20 = 0.6, 0.55
+# 01/12: con la probabilidad prudente (la del mercado + 1/4 de nuestra diferencia, la misma del stake) la apuesta
+# tiene que seguir dando al menos un +2 %: las estadísticas solas sobreestimaban (70 % esperado, 58 % real)
+MIN_PRUDENT_EV = 0.02
+# si las estadísticas superan por mucho a la probabilidad justa del mercado (consenso sin margen), el mercado
+# suele saber algo (bajas, descansos): en equipos se descarta; en props se avisa como razón en contra
+TEAM_MAX_GAP, PROP_WARN_GAP = 0.15, 0.20  # la racha tiene que seguir viva y no ser solo de 5 partidos
+WITHIN = timedelta(hours=36)
+STALE = timedelta(days=21)  # sin jugar en 3 semanas: lesión larga o traspaso que no sabemos
+SKIP_STATUS = ("Out", "Doubtful")
+BUCKET = 10  # "las 10 defensas que más/menos conceden"
+
+
+def _alternatives(side: dict, prob: float) -> list[dict]:
+    """Otras casas españolas para el mismo pick, por si en la mejor no hay saldo: cuota en rango y ventaja clara."""
+    return [{"bookmaker": p["bookmaker"], "price": p["price"]} for p in side.get("prices", [])
+            if p["bookmaker"] != side["best"]["bookmaker"] and p["bookmaker"] in SPANISH_BOOKS
+            and MIN_PRICE <= p["price"] <= MAX_PRICE and prob - 1 / p["price"] >= MIN_EDGE / 2][:3]  # fmt: skip
+
+
+def defense(session: Session, sport: str, season: str, stat: str) -> dict[int, float]:
+    """Equipo -> media por partido de `stat` que conceden sus rivales esta temporada."""
+    rows = session.execute(
+        select(PlayerGameStats.stats, PlayerGameStats.team_id, Game)
+        .join(Game, Game.id == PlayerGameStats.game_id)
+        .where(Game.sport == sport, Game.home_score.is_not(None))
+    )
+    per_game = defaultdict(float)  # (partido, equipo que concede) -> total
+    for stats, team_id, game in rows:
+        if _season(sport, game.start_time.date()) != season:
+            continue
+        conceding = game.away_team_id if team_id == game.home_team_id else game.home_team_id
+        per_game[(game.id, conceding)] += stat_value(stats, stat)
+    totals = defaultdict(list)
+    for (_, team), value in per_game.items():
+        totals[team].append(value)
+    # shortcut: en fútbol mezcla LaLiga y Champions en un solo ranking; separar por liga si se nota raro
+    return {team: sum(v) / len(v) for team, v in totals.items() if len(v) >= 5}
+
+
+def _ranks(allowed: dict[int, float]) -> dict[int, int]:
+    """1 = la defensa que más concede (la mejor para un over)."""
+    return {team: i + 1 for i, (team, _) in enumerate(sorted(allowed.items(), key=lambda t: -t[1]))}
+
+
+def analyze(game: dict, market: dict, side: dict, games: list[dict], team_id: int | None, stat: str, season: str,
+            allowed: dict[int, float], absent: list[dict] | None = None) -> dict | None:
+    """Análisis completo de un lado de una prop, sin filtros de pick (la web enseña todas).
+
+    None solo si no hay cuota española, rival conocido o al menos 5 partidos.
+    games: del jugador, del más nuevo al más antiguo (como player_games); team_id: su equipo.
+    """
+    best = side["best"]
+    if not best or len(games) < 5:
+        return None
+    if team_id not in (game["home"]["id"], game["away"]["id"]):  # traspasado o sin equipo: no sabemos el rival
+        return None
+    home_next = game["home"]["id"] == team_id
+    opp_id = game["away"]["id"] if home_next else game["home"]["id"]
+    opp_name = (game["away"] if home_next else game["home"])["name"]
+    value = lambda gs: [stat_value(g["stats"], stat) for g in gs]  # noqa: E731
+    line, way = market["line"], side["side"]
+    this_season = [g for g in games if g["season"] == season]
+    splits = {
+        "L5": value(games[:5]), "L10": value(games[:10]), "L20": value(games[:20]),
+        "Temporada": value(this_season),
+        "H2H": value([g for g in games if g["opponent"]["id"] == opp_id][:10]),
+        "venue": value([g for g in games if g["home"] == home_next][:10]),
+    }  # fmt: skip
+    contexts = {"venue": " en casa" if home_next else " fuera de casa", "H2H": f" contra {opp_name}"}
+    mate = next((m for m in absent or [] if m["id"] != market["player"]["id"]), None)
+    if mate:  # el compañero que más juega de los que hoy están de baja
+        since = mate["first"]
+        splits["Sin"] = value([g for g in this_season
+                               if g["game_id"] not in mate["played"] and datetime.fromisoformat(g["date"]) >= since])
+        contexts["Sin"] = f" sin {mate['name']}"
+    ranks, opponent = _ranks(allowed), None
+    stat_es = insights.STAT_ES.get(stat, stat)
+    if opp_id in ranks:
+        rank, total = ranks[opp_id], len(ranks)
+        opponent = {"name": opp_name, "rank": rank, "of": total, "allowed": allowed[opp_id]}
+        if rank <= BUCKET or rank > total - BUCKET:
+            most = rank <= BUCKET
+            similar = {t for t, r in ranks.items() if (r <= BUCKET if most else r > total - BUCKET)}
+            splits["defense"] = value([g for g in games if g["opponent"]["id"] in similar][:10])
+            contexts["defense"] = f" contra las {BUCKET} defensas que {'más' if most else 'menos'} {stat_es} conceden"
+    keys = ["L5", "L10", "L20", "H2H", "Temporada"] + (["Sin"] if len(splits.get("Sin", [])) >= 2 else [])
+    rates = {k: insights.rate(insights.hits(splits[k], way, line)) for k in keys}
+    implied = 1 / best["price"]
+    prob = insights.probability(rates, implied, len(games))
+    avg, med = insights.summary(splits["L10"])
+    market_prob = side.get("fair_prob")
+    pros, cons = reasons(
+        stat_es=stat_es, side=way, line=line, splits=splits, rates=rates, minutes=[g.get("minutes") for g in games],
+        opponent=opponent, mate=mate and mate["name"], venue=contexts["venue"], sport=game["sport"],
+        last_game=datetime.fromisoformat(games[0]["date"]), start=datetime.fromisoformat(game["start_time"]),
+        n_games=len(games),
+    )  # fmt: skip
+    if market_prob and prob - market_prob > PROP_WARN_GAP:
+        cons = [f"Las casas le dan un {market_prob:.0%}: puede que sepan algo (bajas, minutos, rotaciones)."] + cons[:2]
+    return {
+        "game": game, "market": market["market"], "player": market["player"], "line": line, "side": way,
+        "pros": pros, "cons": cons, "market_prob": market_prob,
+        "bet_side": way, "bet_line": line, "alternatives": _alternatives(side, prob),
+        "label": side["label"], "bookmaker": best["bookmaker"], "price": best["price"],
+        "implied": implied, "prob": prob, "edge": prob - implied,
+        "rates": [[f"Sin {mate['name'].split()[-1]}" if k == "Sin" else k, *rates[k]] for k in keys],
+        "absent": mate and mate["name"],
+        "average": avg, "median": med, "stat": stat, "opponent": opponent,
+        "insights": insights.build(stat, way, line, shown := {k: v for k, v in splits.items() if k not in ("L5", "L20", "Temporada")}, contexts),
+        "cards": insights.cards(stat, way, line, shown, contexts),
+        "games": games, "strip": insights.hits(splits["L10"], way, line),
+    }  # fmt: skip
+
+
+def prudent_ev(prob: float, price: float, market_prob: float | None) -> float:
+    from bet321.tracking import conservative_prob  # perezoso: tracking importa módulos que importan este
+
+    return conservative_prob({"prob": prob, "price": price, "market_prob": market_prob}) * price - 1
+
+
+def is_pick(a: dict, n_games: int) -> bool:
+    pct = {k: h / n if n else 0 for k, h, n in a["rates"]}
+    return (MIN_PRICE <= a["price"] <= MAX_PRICE and n_games >= MIN_GAMES and a["prob"] >= MIN_PROB
+            and a["edge"] >= MIN_EDGE and pct["L5"] >= MIN_L5 and pct["L20"] >= MIN_L20
+            and prudent_ev(a["prob"], a["price"], a.get("market_prob")) >= MIN_PRUDENT_EV)  # fmt: skip
+
+
+def evaluate(game: dict, market: dict, side: dict, games: list[dict], team_id: int | None, stat: str, season: str,
+             allowed: dict[int, float]) -> dict | None:
+    """Pick o None: el análisis de `analyze` con los filtros de pick."""
+    a = analyze(game, market, side, games, team_id, stat, season, allowed)
+    return a if a and is_pick(a, len(games)) else None
+
+
+def absent_teammates(session: Session) -> dict[int, list[dict]]:
+    """Equipo NBA -> compañeros de baja hoy que juegan de verdad (3 de los últimos 5 partidos de su equipo).
+
+    Si ya llevaba tiempo fuera, su ausencia está en las rachas recientes y en las cuotas: no se cuenta aparte.
+    Ordenados por partidos jugados (el más importante primero).
+    """
+    out = defaultdict(list)
+    for inj in list_injuries(session, "nba"):
+        if inj["status"] not in SKIP_STATUS or not inj["team"]:
+            continue
+        team = inj["team"]["id"]
+        recent = list(session.scalars(
+            select(Game.id).where(Game.home_score.is_not(None), (Game.home_team_id == team) | (Game.away_team_id == team))
+            .order_by(Game.start_time.desc()).limit(5)))  # fmt: skip
+        rows = session.execute(
+            select(PlayerGameStats.game_id, Game.start_time).join(Game, Game.id == PlayerGameStats.game_id)
+            .where(PlayerGameStats.player_id == inj["player"]["id"], PlayerGameStats.team_id == team,
+                   (PlayerGameStats.minutes.is_(None)) | (PlayerGameStats.minutes > 0))
+        ).all()  # fmt: skip
+        played = {gid for gid, _ in rows}
+        if sum(g in played for g in recent) >= 3:
+            first = min(t for _, t in rows).replace(tzinfo=UTC)  # antes de llegar al equipo no cuenta como "sin él"
+            out[team].append({"id": inj["player"]["id"], "name": inj["player"]["name"], "played": played, "first": first})
+    for mates in out.values():
+        mates.sort(key=lambda m: -len(m["played"]))
+    return out
+
+
+def prop_rows(session: Session, sport: str | None = None, within: timedelta = WITHIN):
+    """Análisis de cada lado de cada prop de jugador de partidos que empiezan dentro de `within`."""
+    now = datetime.now(UTC)
+    out_players = {i["player"]["id"] for s in ("nba", "football") for i in list_injuries(session, s)
+                   if i["status"] in SKIP_STATUS}  # fmt: skip
+    cache, tables, absent = {}, {}, absent_teammates(session)
+    for game, market in _upcoming_markets(session, sport):
+        start = datetime.fromisoformat(game["start_time"])
+        stat = (FOOTBALL_PROP_STATS if game["sport"] == "football" else PROP_STATS).get(market["market"])
+        player = market["player"]
+        if not player or not stat or start > now + within or player["id"] in out_players:
+            continue
+        if player["id"] not in cache:
+            data = player_games(session, player["id"], 100)
+            cache[player["id"]] = data["games"], data["player"]["team"] and data["player"]["team"]["id"]
+        games, team_id = cache[player["id"]]
+        if not games or now - datetime.fromisoformat(games[0]["date"]) > STALE:
+            continue
+        season = _season(game["sport"], start.date())
+        if (game["sport"], stat) not in tables:
+            tables[(game["sport"], stat)] = defense(session, game["sport"], season, stat)
+        for side in market["sides"]:
+            mates = absent.get(team_id) if game["sport"] == "nba" else None
+            if a := analyze(game, market, side, games, team_id, stat, season, tables[(game["sport"], stat)], mates):
+                yield a, len(games)
+
+
+def find_picks(session: Session, sport: str | None = None) -> list[dict]:
+    """Picks de partidos que empiezan en las próximas 36 h, mejor primero; uno por jugador y partido."""
+    best = {}
+    for a, n_games in prop_rows(session, sport):
+        key = (a["game"]["id"], a["player"]["id"])
+        if is_pick(a, n_games) and (key not in best or a["edge"] > best[key]["edge"]):
+            best[key] = a
+    found = list(best.values())
+    found += find_team_picks(session, sport)
+    return sorted(found, key=lambda p: -p["edge"])
+
+
+TEAM_MARKETS = ("h2h", "totals", "spreads", "team_totals_home", "team_totals_away")
+
+
+def team_games(session: Session, team_id: int, limit: int = 40) -> list[dict]:
+    """Partidos jugados del equipo, del más nuevo al más antiguo, con goles a favor y en contra."""
+    rows = session.execute(
+        select(Game).where(Game.home_score.is_not(None), (Game.home_team_id == team_id) | (Game.away_team_id == team_id))
+        .order_by(Game.start_time.desc()).limit(limit)
+    ).scalars()  # fmt: skip
+    out = []
+    for g in rows:
+        home = g.home_team_id == team_id
+        out.append({"date": g.start_time.replace(tzinfo=UTC).isoformat(), "season": _season(g.sport, g.start_time.date()),
+                    "home": home, "opponent": {"id": g.away_team_id if home else g.home_team_id},
+                    "gf": g.home_score if home else g.away_score, "ga": g.away_score if home else g.home_score})  # fmt: skip
+    return out
+
+
+def _team_splits(games: list[dict], value, home_next: bool, opp_id: int, season: str) -> dict[str, list[float]]:
+    return {
+        "L5": [value(g) for g in games[:5]], "L10": [value(g) for g in games[:10]], "L20": [value(g) for g in games[:20]],
+        "Temporada": [value(g) for g in games if g["season"] == season],
+        "H2H": [value(g) for g in games if g["opponent"]["id"] == opp_id][:10],
+        "venue": [value(g) for g in games if g["home"] == home_next][:10],
+    }  # fmt: skip
+
+
+def _team_reasons(sport: str, backed: int | None, rates: dict[int, dict], venue: dict[int, tuple[int, int]],
+                  names: dict[int, str], absent: dict[int, list[dict]], last: dict[int, datetime | None],
+                  start: datetime, totals_way: str | None) -> tuple[list[str], list[str]]:
+    """Razones de equipo: estrellas de baja, back-to-back, regularidad, casa/fuera y H2H (las 3 más fuertes)."""
+    pros, cons = [], []
+    both = totals_way is not None  # en más/menos los dos equipos "empujan" igual
+    for team, r in rates.items():
+        mine = not both and team == backed
+        h, n = r["L20"]
+        if n >= 15 and h / n >= 0.65 and (mine or both):
+            pros.append((h / n, f"{names[team]} cumple en {h} de sus últimos {n} partidos."))
+        vh, vn = venue[team]
+        if vn >= 5 and vh / vn >= 0.7 and (mine or both):
+            where = "en casa" if r["home"] else "fuera de casa"
+            pros.append((vh / vn - 0.1, f"{names[team]} cumple en {vh} de sus últimos {vn} partidos {where}."))
+        for m in absent.get(team, [])[:1]:  # la baja más importante de cada equipo
+            text = f"{names[team]} juega sin {m['name']} (baja hoy)."
+            if both:
+                (cons if totals_way == "over" else pros).append((0.6, text))
+            else:
+                (cons if mine else pros).append((0.75, text))
+        if not both and sport == "nba" and last.get(team) and start - last[team] <= timedelta(hours=30):
+            (cons if mine else pros).append((0.65, f"{names[team]} juega el segundo de dos días seguidos (back-to-back)."))
+    h, n = next(iter(rates.values()))["H2H"] if rates else (0, 0)
+    if n >= 2:
+        if h / n >= 0.7:
+            pros.append((h / n - 0.1, f"En los enfrentamientos entre ellos cumple en {h} de {n}."))
+        elif h / n <= 0.4:
+            cons.append((0.6 - h / n, f"En los enfrentamientos entre ellos solo cumple en {h} de {n}."))
+    best = lambda xs: [t for _, t in sorted(xs, key=lambda x: -x[0])[:3]]  # noqa: E731
+    return best(pros), best(cons)
+
+
+def team_pick(game: dict, market: dict, side: dict, games: dict[int, list[dict]], names: dict[int, str],
+              shorts: dict[int, str], season: str, absent: dict[int, list[dict]] | None = None) -> dict | None:
+    """Pick de equipo (NBA o fútbol): más/menos, ganador o hándicap, con los partidos de los dos equipos.
+
+    Cada equipo da su probabilidad (sus partidos, en su condición de local o visitante) y se hace la media.
+    """
+    best, way, kind, sport = side["best"], side["side"], market["market"], game["sport"]
+    if not best or not MIN_PRICE <= best["price"] <= MAX_PRICE or way == "draw":
+        return None
+    home, away = game["home"]["id"], game["away"]["id"]
+    if len(games.get(home, [])) < MIN_GAMES or len(games.get(away, [])) < MIN_GAMES:
+        return None
+    unit = "puntos" if sport == "nba" else "goles"
+    backed = None
+    total = lambda g: g["gf"] + g["ga"]  # noqa: E731
+    margin = lambda g: g["gf"] - g["ga"]  # noqa: E731
+    if kind == "totals":
+        line = market["line"]
+        teams = [(home, way, line, way, total), (away, way, line, way, total)]  # (equipo, lado, línea, frase, valor)
+    elif kind in ("team_totals_home", "team_totals_away"):  # goles de un equipo: los que marca y los que encaja el rival
+        line = market["line"]
+        scorer = home if kind == "team_totals_home" else away
+        rival = away if scorer == home else home
+        teams = [(scorer, way, line, f"scored_{way}", lambda g: g["gf"]),
+                 (rival, way, line, f"conceded_{way}", lambda g: g["ga"])]  # fmt: skip
+    else:
+        backed = home if way == "home" else away
+        other = away if backed == home else home
+        hcap = 0 if kind == "h2h" else (market["line"] if way == "home" else -market["line"])
+        if hcap > 0 and sport != "nba":  # en fútbol un hándicap positivo casi nunca cae en 1,50-3,00
+            return None
+        if kind == "h2h":
+            teams = [(backed, "over", 0.5, "win", margin), (other, "under", -0.5, "loss", margin)]
+        else:  # margen + hándicap > 0; el rival, con el hándicap contrario, no debe cubrir
+            teams = [(backed, "over", -hcap, "cover", margin), (other, "under", hcap, "nocover", margin)]
+    implied = 1 / best["price"]
+    start = datetime.fromisoformat(game["start_time"])
+    probs, sentences, chart, all_rates, venue, last = [], [], None, {}, {}, {}
+    for team, team_way, team_line, phrase, value in teams:
+        at_home = team == home
+        opp = away if at_home else home
+        splits = _team_splits(games[team], value, at_home, opp, season)
+        rates = {k: insights.rate(insights.hits(splits[k], team_way, team_line)) for k in ("L5", "L10", "L20", "H2H", "Temporada")}
+        pct = lambda k: rates[k][0] / rates[k][1] if rates[k][1] else 0  # noqa: E731
+        if pct("L5") < MIN_L5 or pct("L20") < MIN_L20:
+            return None
+        probs.append(insights.probability(rates, implied, len(games[team])))
+        all_rates[team] = rates | {"home": at_home}
+        venue[team] = insights.rate(insights.hits(splits["venue"], team_way, team_line))
+        last[team] = datetime.fromisoformat(games[team][0]["date"])
+        ctx = " en casa" if at_home else " fuera de casa"
+        shown_line = {"cover": -team_line, "nocover": -team_line, "win": 0.5, "loss": 0.5}.get(phrase, team_line)
+        for name, c in (("L10", ""), ("venue", ctx)):
+            h, n = insights.rate(insights.hits(splits[name], team_way, team_line))
+            if n >= 5 and (name == "L10" or h / n >= 0.6):
+                sentences.append(insights.team_sentence(phrase, names[team], shown_line, h, n, sum(splits[name]) / n, c, unit))
+        if chart is None:  # la imagen enseña el primer equipo: el apostado (o el local en más/menos)
+            chart = (team, splits, team_way, team_line, rates, value)
+    prob = sum(probs) / len(probs)
+    if prob < MIN_PROB or prob - implied < MIN_EDGE or prudent_ev(prob, best["price"], side.get("fair_prob")) < MIN_PRUDENT_EV:
+        return None
+    if side.get("fair_prob") and prob - side["fair_prob"] > TEAM_MAX_GAP:
+        return None  # los mercados de equipo son muy eficientes: tanta diferencia es información que no vemos
+    pros, cons = _team_reasons(sport, backed, all_rates, venue, names, absent or {}, last, start,
+                               way if kind not in ("h2h", "spreads") else None)  # fmt: skip
+    team, splits, chart_way, chart_line, rates_out, value = chart
+    shown = [{**g, "opponent": {"id": g["opponent"]["id"], "short_name": shorts.get(g["opponent"]["id"], "?")},
+              "stats": {"v": value(g)}} for g in games[team][:10]]  # fmt: skip
+    avg, med = insights.summary(splits["L10"])
+    return {
+        "game": game, "market": kind, "player": None, "title": f"{game['home']['name']} – {game['away']['name']}",
+        "chart_team": names[team], "line": chart_line, "side": chart_way, "label": side["label"],
+        "bet_side": way, "bet_line": market["line"], "alternatives": _alternatives(side, prob),
+        "bookmaker": best["bookmaker"], "price": best["price"], "implied": implied, "prob": prob, "edge": prob - implied,
+        "rates": [[k, *rates_out[k]] for k in ("L5", "L10", "L20", "H2H", "Temporada")],
+        "average": avg, "median": med, "stat": "v", "opponent": None, "insights": sentences[:3], "games": shown,
+        "pros": pros, "cons": cons, "market_prob": side.get("fair_prob"),
+    }  # fmt: skip
+
+
+def find_team_picks(session: Session, sport: str | None = None) -> list[dict]:
+    """Picks de equipo (NBA y fútbol) en las próximas 36 h; uno por partido (el de más ventaja)."""
+    now = datetime.now(UTC)
+    absent = absent_teammates(session)
+    best = {}
+    for sp in (sport,) if sport else ("nba", "football"):
+        teams = list(session.scalars(select(Team).where(Team.sport == sp)))
+        names, shorts = {t.id: t.name for t in teams}, {t.id: t.short_name or t.name for t in teams}
+        cache = {}
+        for game, market in _upcoming_markets(session, sp):
+            start = datetime.fromisoformat(game["start_time"])
+            if market["player"] or market["market"] not in TEAM_MARKETS or start > now + WITHIN:
+                continue
+            for t in (game["home"]["id"], game["away"]["id"]):
+                if t not in cache:
+                    cache[t] = team_games(session, t)
+            season = _season(sp, start.date())
+            for side in market["sides"]:
+                pick = team_pick(game, market, side, cache, names, shorts, season, absent if sp == "nba" else None)
+                if pick and (game["id"] not in best or pick["edge"] > best[game["id"]]["edge"]):
+                    best[game["id"]] = pick
+    return sorted(best.values(), key=lambda p: -p["edge"])

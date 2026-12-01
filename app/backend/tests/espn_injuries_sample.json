@@ -1,0 +1,70 @@
+{
+ "injuries": [
+  {
+   "id": "1",
+   "displayName": "Atlanta Hawks",
+   "injuries": [
+    {
+     "id": "541412",
+     "status": "Out",
+     "shortComment": "Landale (toe) has been ruled out for Sunday's game against the Knicks.",
+     "date": "2026-11-29T02:13Z",
+     "athlete": {
+      "displayName": "Jock Landale"
+     }
+    },
+    {
+     "id": "539622",
+     "status": "Out",
+     "shortComment": "Newell underwent surgery Tuesday for a plantar plate tear in his left great toe, and he will be re-evaluated in approximately four months, Brad Rowland of the Locked On Podcast Network reports.",
+     "date": "2026-11-17T21:16Z",
+     "athlete": {
+      "displayName": "Asa Newell"
+     }
+    },
+    {
+     "id": "539621",
+     "status": "Out",
+     "shortComment": "McCollum (calf) will miss at least four weeks, per Brad Rowland of the Locked On Podcast Network.",
+     "date": "2026-11-17T21:08Z",
+     "athlete": {
+      "displayName": "CJ McCollum"
+     }
+    }
+   ]
+  },
+  {
+   "id": "30",
+   "displayName": "Charlotte Hornets",
+   "injuries": [
+    {
+     "id": "541417",
+     "status": "Day-To-Day",
+     "shortComment": "Diabate (illness) did not play in Saturday's 118-116 loss to Brooklyn.",
+     "date": "2026-11-29T03:02Z",
+     "athlete": {
+      "displayName": "Moussa Diabate"
+     }
+    },
+    {
+     "id": "-61507",
+     "status": "Day-To-Day",
+     "shortComment": "Charlotte transferred Ajayi to the G League on Tuesday.",
+     "date": "2026-11-28T15:46Z",
+     "athlete": {
+      "displayName": "Michael Ajayi"
+     }
+    },
+    {
+     "id": "540867",
+     "status": "Out",
+     "shortComment": "Schroder (hamstring) is out for Wednesday's game the Bulls.",
+     "date": "2026-11-24T22:32Z",
+     "athlete": {
+      "displayName": "Dennis Schroder"
+     }
+    }
+   ]
+  }
+ ]
+}

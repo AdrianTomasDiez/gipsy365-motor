@@ -1,0 +1,538 @@
+{
+ "nba": {
+  "matches": {
+   "73719768": {
+    "matchId": 73719768,
+    "title": "Washington Wizards - Orlando Magic",
+    "status": "PREMATCH",
+    "sportId": 2,
+    "tournamentId": 177,
+    "srTournamentId": "sr:tournament:132",
+    "matchStart": 1795903800,
+    "mainBetId": 753504118,
+    "competitor1Name": "Washington Wizards",
+    "competitor2Name": "Orlando Magic"
+   }
+  },
+  "bets": {
+   "753504118": {
+    "betId": 753504118,
+    "matchId": 73719768,
+    "marketId": 219,
+    "betTitle": "Ganador",
+    "specialBetValue": "type=prematch",
+    "template": "2way",
+    "outcomes": [
+     2331742443,
+     2331742444
+    ]
+   },
+   "753504119": {
+    "betId": 753504119,
+    "matchId": 73719768,
+    "marketId": 223,
+    "betTitle": "Hándicap de puntos (handicap)",
+    "specialBetValue": "hcp=9.5",
+    "template": "asian_handicap",
+    "outcomes": [
+     2331742445,
+     2331742446
+    ]
+   },
+   "753504120": {
+    "betId": 753504120,
+    "matchId": 73719768,
+    "marketId": 223,
+    "betTitle": "Hándicap de puntos (handicap)",
+    "specialBetValue": "hcp=-7.5",
+    "template": "asian_handicap",
+    "outcomes": [
+     2331742447,
+     2331742448
+    ]
+   },
+   "753504145": {
+    "betId": 753504145,
+    "matchId": 73719768,
+    "marketId": 1,
+    "betTitle": "Resultado",
+    "specialBetValue": null,
+    "template": "3way",
+    "outcomes": [
+     2331742497,
+     2331742498,
+     2331742499
+    ]
+   },
+   "753505739": {
+    "betId": 753505739,
+    "matchId": 73719768,
+    "marketId": 225,
+    "betTitle": "Número total de puntos",
+    "specialBetValue": "total=217.5",
+    "template": "OverUnder",
+    "outcomes": [
+     2331747060,
+     2331747061
+    ]
+   },
+   "753634079": {
+    "betId": 753634079,
+    "matchId": 73719768,
+    "marketId": 68,
+    "betTitle": "1ª mitad - Número total de puntos",
+    "specialBetValue": "total=112.5",
+    "template": "OverUnder",
+    "outcomes": [
+     2332138932,
+     2332138933
+    ]
+   },
+   "753634359": {
+    "betId": 753634359,
+    "matchId": 73719768,
+    "marketId": 236,
+    "betTitle": "1er cuarto - Número total de puntos",
+    "specialBetValue": "quarternr=1|total=56.5",
+    "template": "OverUnder",
+    "outcomes": [
+     2332139601,
+     2332139602
+    ]
+   },
+   "753690971": {
+    "betId": 753690971,
+    "matchId": 73719768,
+    "marketId": 921,
+    "betTitle": "Número de puntos del jugador - Desmond Bane",
+    "specialBetValue": "player=sr:player:1168552|total=19.5",
+    "template": "OverUnder",
+    "outcomes": [
+     2332294446,
+     2332294447
+    ]
+   },
+   "753690972": {
+    "betId": 753690972,
+    "matchId": 73719768,
+    "marketId": 9060,
+    "betTitle": "Número de puntos del jugador (logros) - Desmond Bane",
+    "specialBetValue": "player=sr:player:1168552|total=9.5",
+    "template": "dynamic",
+    "outcomes": [
+     2332294448
+    ]
+   }
+  },
+  "outcomes": {
+   "2331742443": {
+    "betId": 753504118,
+    "label": "Washington Wizards",
+    "code": "1",
+    "available": true
+   },
+   "2331742444": {
+    "betId": 753504118,
+    "label": "Orlando Magic",
+    "code": "2",
+    "available": true
+   },
+   "2331742445": {
+    "betId": 753504119,
+    "label": "Washington Wizards +9.5",
+    "code": "no",
+    "available": true
+   },
+   "2331742446": {
+    "betId": 753504119,
+    "label": "Orlando Magic -9.5",
+    "code": "yes",
+    "available": true
+   },
+   "2331742447": {
+    "betId": 753504120,
+    "label": "Washington Wizards -7.5",
+    "code": "yes",
+    "available": true
+   },
+   "2331742448": {
+    "betId": 753504120,
+    "label": "Orlando Magic +7.5",
+    "code": "no",
+    "available": true
+   },
+   "2331742497": {
+    "betId": 753504145,
+    "label": "Washington Wizards",
+    "code": "1",
+    "available": true
+   },
+   "2331742498": {
+    "betId": 753504145,
+    "label": "Empate",
+    "code": "x",
+    "available": true
+   },
+   "2331742499": {
+    "betId": 753504145,
+    "label": "Orlando Magic",
+    "code": "2",
+    "available": true
+   },
+   "2331747060": {
+    "betId": 753505739,
+    "label": "Más de 217,5",
+    "code": "over",
+    "available": true
+   },
+   "2331747061": {
+    "betId": 753505739,
+    "label": "Menos de 217,5",
+    "code": "under",
+    "available": true
+   },
+   "2332138932": {
+    "betId": 753634079,
+    "label": "Más de 112,5",
+    "code": "over",
+    "available": true
+   },
+   "2332138933": {
+    "betId": 753634079,
+    "label": "Menos de 112,5",
+    "code": "under",
+    "available": true
+   },
+   "2332139601": {
+    "betId": 753634359,
+    "label": "Más de 56,5",
+    "code": "over",
+    "available": true
+   },
+   "2332139602": {
+    "betId": 753634359,
+    "label": "Menos de 56,5",
+    "code": "under",
+    "available": true
+   },
+   "2332294446": {
+    "betId": 753690971,
+    "label": "Más de 19,5",
+    "code": "over",
+    "available": true
+   },
+   "2332294447": {
+    "betId": 753690971,
+    "label": "Menos de 19,5",
+    "code": "under",
+    "available": true
+   },
+   "2332294448": {
+    "betId": 753690972,
+    "label": "Más de 9,5",
+    "code": "over",
+    "available": true
+   }
+  },
+  "odds": {
+   "2331742443": 2.9,
+   "2331742444": 1.45,
+   "2331742445": 1.56,
+   "2331742446": 2.35,
+   "2331742447": 5.2,
+   "2331742448": 1.15,
+   "2331742497": 3,
+   "2331742498": 18,
+   "2331742499": 1.48,
+   "2331747060": 1.88,
+   "2331747061": 1.88,
+   "2332138932": 1.84,
+   "2332138933": 1.74,
+   "2332139601": 1.8,
+   "2332139602": 1.8,
+   "2332294446": 1.78,
+   "2332294447": 1.86,
+   "2332294448": 1.02
+  }
+ },
+ "football": {
+  "matches": {
+   "72478728": {
+    "matchId": 72478728,
+    "title": "Celta Vigo - Villarreal",
+    "status": "PREMATCH",
+    "sportId": 1,
+    "tournamentId": 36,
+    "srTournamentId": "sr:tournament:8",
+    "matchStart": 1795973400,
+    "mainBetId": 739158305,
+    "competitor1Name": "Celta Vigo",
+    "competitor2Name": "Villarreal"
+   }
+  },
+  "bets": {
+   "739158305": {
+    "betId": 739158305,
+    "matchId": 72478728,
+    "marketId": 1,
+    "betTitle": "Resultado",
+    "specialBetValue": "type=prematch",
+    "template": "3way",
+    "outcomes": [
+     2290199679,
+     2290199680,
+     2290199681
+    ]
+   },
+   "739158931": {
+    "betId": 739158931,
+    "matchId": 72478728,
+    "marketId": 66,
+    "betTitle": "1ª mitad - Hándicap asiático (handicap)",
+    "specialBetValue": "hcp=0",
+    "template": "asian_handicap",
+    "outcomes": [
+     2290201668,
+     2290201669
+    ]
+   },
+   "739158934": {
+    "betId": 739158934,
+    "matchId": 72478728,
+    "marketId": 68,
+    "betTitle": "1ª mitad - Número total de goles",
+    "specialBetValue": "total=1",
+    "template": "OverUnder",
+    "outcomes": [
+     2290201674,
+     2290201675
+    ]
+   },
+   "739160866": {
+    "betId": 739160866,
+    "matchId": 72478728,
+    "marketId": 7016,
+    "betTitle": "Hándicap asiático (handicap)",
+    "specialBetValue": "hcp=1.5",
+    "template": "asian_handicap",
+    "outcomes": [
+     2290207702,
+     2290207703
+    ]
+   },
+   "748896777": {
+    "betId": 748896777,
+    "matchId": 72478728,
+    "marketId": 166,
+    "betTitle": "Número total córneres",
+    "specialBetValue": "total=9.5",
+    "template": "OverUnder",
+    "outcomes": [
+     2317875035,
+     2317875036
+    ]
+   },
+   "748896782": {
+    "betId": 748896782,
+    "matchId": 72478728,
+    "marketId": 177,
+    "betTitle": "1ª mitad - Número total córneres",
+    "specialBetValue": "total=3.5",
+    "template": "OverUnder",
+    "outcomes": [
+     2317875045,
+     2317875046
+    ]
+   },
+   "750015147": {
+    "betId": 750015147,
+    "matchId": 72478728,
+    "marketId": 40,
+    "betTitle": "Goleador",
+    "specialBetValue": "type=prematch",
+    "template": "ListOdd",
+    "outcomes": [
+     2321201214,
+     2321201221,
+     2321201241
+    ]
+   },
+   "750667472": {
+    "betId": 750667472,
+    "matchId": 72478728,
+    "marketId": 1678,
+    "betTitle": "Realiza 1 o más remates a puerta",
+    "specialBetValue": "count=1",
+    "template": "ListOdd",
+    "outcomes": [
+     2323361472,
+     2323361461,
+     2323361485
+    ]
+   },
+   "753527758": {
+    "betId": 753527758,
+    "matchId": 72478728,
+    "marketId": 139,
+    "betTitle": "Número total de tarjetas",
+    "specialBetValue": "total=2.5",
+    "template": "OverUnder",
+    "outcomes": [
+     2331814144,
+     2331814145
+    ]
+   }
+  },
+  "outcomes": {
+   "2290199679": {
+    "betId": 739158305,
+    "label": "Celta Vigo",
+    "code": "1",
+    "available": true
+   },
+   "2290199680": {
+    "betId": 739158305,
+    "label": "Empate",
+    "code": "x",
+    "available": true
+   },
+   "2290199681": {
+    "betId": 739158305,
+    "label": "Villarreal",
+    "code": "2",
+    "available": true
+   },
+   "2290201668": {
+    "betId": 739158931,
+    "label": "Celta Vigo 0",
+    "code": "1714",
+    "available": true
+   },
+   "2290201669": {
+    "betId": 739158931,
+    "label": "Villarreal 0",
+    "code": "1715",
+    "available": true
+   },
+   "2290201674": {
+    "betId": 739158934,
+    "label": "Más de 1",
+    "code": "over",
+    "available": true
+   },
+   "2290201675": {
+    "betId": 739158934,
+    "label": "Menos de 1",
+    "code": "under",
+    "available": true
+   },
+   "2290207702": {
+    "betId": 739160866,
+    "label": "Celta Vigo +1.5",
+    "code": "no",
+    "available": true
+   },
+   "2290207703": {
+    "betId": 739160866,
+    "label": "Villarreal -1.5",
+    "code": "yes",
+    "available": true
+   },
+   "2317875035": {
+    "betId": 748896777,
+    "label": "Más de 9,5",
+    "code": "over",
+    "available": true
+   },
+   "2317875036": {
+    "betId": 748896777,
+    "label": "Menos de 9,5",
+    "code": "under",
+    "available": true
+   },
+   "2317875045": {
+    "betId": 748896782,
+    "label": "Más de 3,5",
+    "code": "over",
+    "available": true
+   },
+   "2317875046": {
+    "betId": 748896782,
+    "label": "Menos de 3,5",
+    "code": "under",
+    "available": true
+   },
+   "2321201214": {
+    "betId": 750015147,
+    "label": "Borja Iglesias",
+    "code": "sr:player:790605",
+    "available": true
+   },
+   "2321201221": {
+    "betId": 750015147,
+    "label": "Ferran Jutglà",
+    "code": "sr:player:1587552",
+    "available": true
+   },
+   "2321201241": {
+    "betId": 750015147,
+    "label": "Pablo Durán",
+    "code": "sr:player:2461423",
+    "available": true
+   },
+   "2323361472": {
+    "betId": 750667472,
+    "label": "Georges Mikautadze",
+    "code": "sr:player:1981109",
+    "available": true
+   },
+   "2323361461": {
+    "betId": 750667472,
+    "label": "Pablo Durán",
+    "code": "sr:player:2461423",
+    "available": true
+   },
+   "2323361485": {
+    "betId": 750667472,
+    "label": "Ferran Jutglà",
+    "code": "sr:player:1587552",
+    "available": true
+   },
+   "2331814144": {
+    "betId": 753527758,
+    "label": "Más de 2,5",
+    "code": "over",
+    "available": true
+   },
+   "2331814145": {
+    "betId": 753527758,
+    "label": "Menos de 2,5",
+    "code": "under",
+    "available": true
+   }
+  },
+  "odds": {
+   "2290199679": 2.6,
+   "2290199680": 3.45,
+   "2290199681": 2.45,
+   "2290201668": 1.9,
+   "2290201669": 1.82,
+   "2290201674": 1.7,
+   "2290201675": 2.05,
+   "2290207702": 1.18,
+   "2290207703": 4.9,
+   "2317875035": 2.1,
+   "2317875036": 1.58,
+   "2317875045": 1.48,
+   "2317875046": 2.2,
+   "2321201214": 2.5,
+   "2321201221": 2.75,
+   "2321201241": 2.75,
+   "2323361472": 1.33,
+   "2323361461": 1.35,
+   "2323361485": 1.4,
+   "2331814144": 1.08,
+   "2331814145": 4.9
+  }
+ }
+}

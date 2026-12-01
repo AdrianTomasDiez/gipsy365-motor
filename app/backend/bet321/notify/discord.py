@@ -1,0 +1,387 @@
+import json
+import logging
+import os
+import time
+from datetime import UTC, datetime
+from urllib.parse import quote
+from zoneinfo import ZoneInfo
+
+import httpx
+
+log = logging.getLogger(__name__)
+logging.getLogger("httpx").setLevel(logging.WARNING)  # httpx registra la URL, y la del webhook lleva el token
+
+VALUE, SUREBET, ERROR, SUMMARY = 0x22C55E, 0x3B82F6, 0xEF4444, 0x737373
+FOOTER = {"text": "+18 · No es una recomendación de apuesta · jugarbien.es"}
+GAME_URL = "http://localhost:5173/?view=games&game={}"
+BATCH = 10  # máximo de embeds por mensaje de Discord
+LEAGUES = {"nba": "NBA", "laliga": "LaLiga", "ucl": "Champions League"}
+MARKETS = {"h2h": "Ganador", "h2h_2up": "Ganador 2Up (pago anticipado)", "spreads": "Hándicap", "totals": "Más/menos",
+           "team_totals_home": "Goles del local", "team_totals_away": "Goles del visitante"}
+PROPS = {
+    "player_points": "Puntos", "player_rebounds": "Rebotes", "player_assists": "Asistencias",
+    "player_threes": "Triples", "player_points_rebounds_assists": "Puntos+rebotes+asistencias",
+    "player_steals": "Robos", "player_blocks": "Tapones",
+    "player_goals": "Goles", "player_shots_on_target": "Tiros a puerta", "player_fouls": "Faltas",
+    "player_cards": "Tarjetas",
+}  # fmt: skip
+
+
+def market_label(market: str, player: dict | None) -> str:
+    if player:
+        return f"{PROPS.get(market, market)} de {player['name']}"
+    return MARKETS.get(market, market)
+
+
+def match(game: dict) -> str:
+    return f"{game['home']['name']} – {game['away']['name']}"
+
+
+def _base(title: str, color: int, item: dict) -> dict:
+    game = item["game"]
+    ts = int(datetime.fromisoformat(game["start_time"]).timestamp())
+    return {
+        "title": title, "color": color, "url": GAME_URL.format(game["id"]), "footer": FOOTER,
+        "fields": [
+            {"name": "Partido", "value": f"{match(game)} · {LEAGUES.get(game['league'], game['league'])}"},
+            {"name": "Inicio", "value": f"<t:{ts}:f> (<t:{ts}:R>)"},
+            {"name": "Mercado", "value": market_label(item["market"], item["player"])},
+        ],
+    }  # fmt: skip
+
+
+def bet_embed(bet: dict, error: bool = False) -> dict:
+    title = "Posible error de cuota" if error else "Apuesta de valor"
+    embed = _base(title, ERROR if error else VALUE, bet)
+    embed["description"] = (
+        f"**{bet['label']}** ({market_label(bet['market'], bet['player'])}) a **{bet['price']:.2f}** en {bet['bookmaker']}. "
+        f"La cuota justa es {bet['fair_price']:.2f} ({1 / bet['fair_price']:.0%} de acierto): ventaja de **{bet['ev']:+.1%}**."
+    )
+    if error:
+        embed["description"] += "\nCuota anómala: la casa puede anularla como «error palpable»."
+    elif bet["market"] == "h2h_2up":
+        embed["description"] += "\n2Up: también cobras si tu equipo se pone 2 goles arriba. El EV es un mínimo: el real es mayor."
+    embed["fields"] += [
+        {"name": "Selección", "value": bet["label"], "inline": True},
+        {"name": "Casa", "value": bet["bookmaker"], "inline": True},
+        {"name": "Cuota", "value": f"{bet['price']:.2f}", "inline": True},
+        {"name": "Cuota justa", "value": f"{bet['fair_price']:.2f}", "inline": True},
+        {"name": "EV", "value": f"{bet['ev']:+.1%}", "inline": True},
+        {"name": "Casas", "value": str(bet["n_books"]), "inline": True},
+    ]  # fmt: skip
+    return embed
+
+
+PICK = 0x8B5CF6
+# colores de cada casa para la tarjeta (fondo, texto): solo el nombre, sin logos
+BOOK_COLORS = {
+    "Bet365": ((2, 123, 91), (255, 223, 27)), "Winamax": ((227, 0, 27), (255, 255, 255)),
+    "Betway": ((0, 0, 0), (0, 168, 38)), "bwin": ((0, 0, 0), (255, 204, 0)),
+    "Betfair Sportsbook": ((255, 184, 12), (0, 0, 0)), "LeoVegas": ((255, 102, 0), (255, 255, 255)),
+}  # fmt: skip
+STAT_SHORT = {
+    "player_points": "puntos", "player_rebounds": "rebotes", "player_assists": "asistencias", "player_threes": "triples",
+    "player_points_rebounds_assists": "PRA", "player_steals": "robos", "player_blocks": "tapones",
+    "player_goals": "goles", "player_shots_on_target": "tiros a puerta", "player_fouls": "faltas", "player_cards": "tarjetas",
+}  # fmt: skip
+
+
+def _n(x: float) -> str:
+    return f"{x:g}".replace(".", ",")
+
+
+def bet_text(pick: dict) -> str:
+    """La apuesta en una línea corta: "−3,5 rebotes Kris Murray", "Hawks +4,5", "+203,5 puntos DET–ORL"."""
+    game, side, line, market = pick["game"], pick.get("bet_side", pick["side"]), pick.get("bet_line", pick["line"]), pick["market"]
+    sign = "+" if side == "over" else "−"
+    if pick["player"]:
+        return f"{sign}{_n(line)} {STAT_SHORT.get(market, market)} {pick['player']['name']}"
+    home, away = game["home"], game["away"]
+    if market == "h2h":
+        return f"Gana {(home if side == 'home' else away)['name']}"
+    if market == "spreads":
+        hcap = line if side == "home" else -line
+        return f"{(home if side == 'home' else away)['name']} {'+' if hcap > 0 else '−'}{_n(abs(hcap))}"
+    if market in ("team_totals_home", "team_totals_away"):
+        team = home if market == "team_totals_home" else away
+        return f"{sign}{_n(line)} goles {team['name']}"
+    unit = "puntos" if game["sport"] == "nba" else "goles"
+    return f"{sign}{_n(line)} {unit} {home['short_name']}–{away['short_name']}"
+
+
+def units_text(units: float) -> str:
+    return f"{_n(units)} u"
+
+
+def copy_line(pick: dict) -> str:
+    """Lista para copiar y pegar (Twitter, un amigo): "−3,5 rebotes Kris Murray @ 2,05 (Betway) · 1 u"."""
+    units = f" · {units_text(pick['units'])}" if pick.get("units") else ""
+    return f"{bet_text(pick)} @ {pick['price']:.2f}".replace(".", ",") + f" ({pick['bookmaker']}){units}"
+
+
+def pick_title(pick: dict) -> str:
+    """Título de la publicación del foro: "+13,5 puntos Kelly Oubre Jr. · 2,60 LeoVegas · 1,5 u"."""
+    units = f" · {units_text(pick['units'])}" if pick.get("units") else ""
+    price = f"{pick['price']:.2f}".replace(".", ",")  # la coma solo en la cuota: "Jr." se queda como está
+    return f"{bet_text(pick)} · {price} {pick['bookmaker']}{units}"
+
+
+def pick_embed(pick: dict) -> dict:
+    """Lo sencillo del pick (la publicación): apuesta, probabilidades, partido, stake y otras casas."""
+    embed = _base(f"Pick · {pick['player']['name'] if pick['player'] else pick['title']}", PICK, pick)
+    embed["description"] = (  # la primera línea es la apuesta lista para copiar y pegar
+        f"**{copy_line(pick)}**\n\n"
+        f"La cuota le da un {pick['implied']:.0%}; sus estadísticas, un **{pick['prob']:.0%}**."
+    )
+    if pick.get("units"):  # solo unidades: cada uno tiene su banca (sus euros, en su canal de balance)
+        embed["fields"].append({"name": "Stake recomendado", "value": f"**{units_text(pick['units'])}**", "inline": True})
+    if pick.get("alternatives"):
+        alt = " · ".join(f"{a['price']:.2f} en {a['bookmaker']}" for a in pick["alternatives"])
+        embed["fields"].append({"name": "También en", "value": alt, "inline": True})
+    embed["fields"].append({"name": "¿La apuestas?", "value": f"Reacciona con {PLACED} antes de que empiece el partido y la apunto en tu banca."})
+    return embed
+
+
+def pick_details_embed(pick: dict) -> dict:
+    """Los detalles, dentro de la publicación: estadísticas, rival y por qué puede salir o fallar."""
+    lines = [f"• {s}" for s in pick["insights"]]
+    if (opp := pick["opponent"]) is not None:
+        lines.append(f"• {opp['name']} es el {opp['rank']}.º de {opp['of']} que más {PROPS.get(pick['market'], '').lower()} concede.")
+    fields = [{"name": name, "value": "\n".join(f"• {r}" for r in pick[key])}
+              for name, key in (("Por qué puede salir", "pros"), ("Por qué puede fallar", "cons")) if pick.get(key)]  # fmt: skip
+    return {"title": "Detalles del pick", "color": PICK, "description": "\n".join(lines) or None, "fields": fields, "footer": FOOTER}
+
+
+RESULT_ES = {"win": "Ganado", "loss": "Perdido", "push": "Devuelto", "void": "Nulo (no jugó)"}
+
+
+def _eur(x: float, sign: bool = False) -> str:
+    return (f"{x:+.2f}" if sign else f"{x:.2f}").replace(".", ",") + " €"
+
+
+def results_embed(pairs: list, bank: float | None, name: str) -> dict:
+    """Resultados de las apuestas de una persona: [(PickBet, PickLog)]. En euros si los lleva; si no, en unidades."""
+    from bet321.tracking import euros_profit, units_profit  # perezoso: tracking importa este módulo
+
+    euros = bank is not None
+    lines = []
+    for bet, lg in pairs:
+        value = "" if lg.value is None else f" ({lg.value:g})"
+        money = _eur(euros_profit(bet, lg), True) if euros else _u(units_profit(lg))
+        lines.append(f"**{RESULT_ES[lg.result]}** · {lg.bet or lg.title}{value} · {_n(lg.units)} u · {money}")
+    total = sum(euros_profit(b, lg) for b, lg in pairs) if euros else sum(units_profit(lg) for _, lg in pairs)
+    color = VALUE if total > 0 else ERROR if total < 0 else SUMMARY
+    footer = f"Banca de {name}: {_eur(bank)}" if euros else f"{name}: seguimiento en unidades"
+    return {"title": f"Tus apuestas · {_eur(total, True) if euros else _u(total)}", "color": color,
+            "description": "\n".join(lines)[:4000], "footer": {"text": f"{footer} · " + FOOTER["text"]}}
+
+
+RESULT_ICON = {"win": "✅", "loss": "❌", "push": "➖", "void": "➖"}
+
+
+def _u(x: float) -> str:
+    return f"{x:+.2f} u".replace(".", ",")
+
+
+EUR_PER_UNIT = 10  # euros de ejemplo en el historial público: bank de 1.000 €, 1 u = 1 % (cada uno tiene la suya)
+
+
+def eur10(x: float) -> str:
+    """Unidades a euros del historial: +4,2 u -> "+42 €"."""
+    return f"{round(x * EUR_PER_UNIT, 1):+g}".replace(".", ",") + " €"
+
+
+def _ue(x: float) -> str:
+    return f"{_u(x)} ({eur10(x)})"
+
+
+TWEET_MAX = 280
+
+
+def tweet_len(text: str) -> int:
+    """Longitud como la cuenta X/Twitter: los emojis y caracteres fuera de lo latino básico valen 2."""
+    return sum(1 if ord(ch) <= 0x10FF or 0x2000 <= ord(ch) <= 0x200D or 0x2010 <= ord(ch) <= 0x201F
+               or 0x2032 <= ord(ch) <= 0x2037 else 2 for ch in text)  # fmt: skip
+
+
+def tweet_text(logs: list, month: dict, month_name: str, day_label: str) -> str:
+    """Texto para publicar en X con la imagen del resumen: el día, el mejor pick y el mes; cabe en 280."""
+    from bet321.tracking import units_profit  # perezoso: tracking importa este módulo (card)
+
+    won, lost = sum(lg.result == "win" for lg in logs), sum(lg.result == "loss" for lg in logs)
+    day = sum(units_profit(lg) for lg in logs)
+    lines = [f"📊 Resumen Gipsy365 · {day_label}", "", f"✅ {won} aciertos · ❌ {lost} fallos", f"💰 {_ue(day)} hoy"]
+    if best := max((lg for lg in logs if lg.result == "win"), key=units_profit, default=None):
+        price = f"{best.price:.2f}".replace(".", ",")
+        lines.append(f"🔥 {best.bet or best.title} @{price} ({_u(units_profit(best))})")
+    hit = f" ({month['hit']:.0%})".replace("%", " %") if month["hit"] is not None else ""
+    lines += [f"📅 {month_name}: {month['won']}-{month['lost']}{hit} · {_ue(month['units'])}", "", "#NBA #apuestas"]
+    text = "\n".join(lines)
+    while tweet_len(text) > TWEET_MAX and len(lines) > 4:  # sobra: fuera primero los hashtags y luego el mejor pick
+        lines.pop(-1 if lines[-1].startswith("#") else 4)
+        text = "\n".join(lines).rstrip()
+    return text
+
+
+def balance_embed(mine: dict, system: dict, title: str) -> dict:
+    """mine: las apuestas de una persona (euros si los lleva; si no, unidades); system: todos los picks (unidades)."""
+    decided = system["won"] + system["lost"]
+    hit = f"{system['won'] / decided:.0%}" if decided else "—"
+    expected = f"{system['expected'] / decided:.0%}" if decided else "—"
+    phase = f"Kelly 1/4 sobre la prob. encogida al mercado: 0,5–3 u (1 u = 1 % de la banca) · {system['settled_total']} picks liquidados"
+    result = (f"{_eur(mine['profit'], True)} ({_u(mine['units'])}) · ROI {mine['roi']:+.1%}" if mine["euros"]
+              else f"{_u(mine['units'])} · ROI {mine['roi']:+.1%}")
+    fields = [
+        {"name": f"Apuestas de {mine['name']}", "value": f"{mine['picks']} apostadas · {mine['won']} ganadas · {mine['lost']} perdidas",
+         "inline": False},
+        {"name": "Resultado", "value": result, "inline": True},
+    ]
+    if mine["euros"]:
+        fields += [{"name": "Banca", "value": f"{_eur(mine['bank'])} (empezó en {_eur(mine['start'])})", "inline": True},
+                   {"name": "Unidad esta semana", "value": _eur(mine["unit"]), "inline": True}]
+    fields += [
+        {"name": "Todos los picks (el sistema)", "value": (
+            f"{system['won']}-{system['lost']} · acierto {hit} (esperado {expected}) · {_u(system['units'])} si los hubieras apostado todos"),
+         "inline": False},
+        {"name": "Línea de cierre (CLV)", "value": (
+            f"{system['clv']:+.1%} de media · {system['clv_beat']} de {system['clv_n']} picks batieron al cierre"
+            if system["clv_n"] else "Aún sin datos"), "inline": False},
+        {"name": "Plan", "value": phase, "inline": True},
+        {"name": "Pendientes", "value": f"{mine['pending']} tuyas · {system['pending']} en total", "inline": True},
+    ]
+    color = VALUE if (mine["profit"] if mine["euros"] else mine["units"]) >= 0 else ERROR
+    return {"title": title, "color": color, "footer": FOOTER, "fields": fields}  # fmt: skip
+
+
+def surebet_embed(arb: dict) -> dict:
+    embed = _base(f"Surebet {arb['profit']:+.2%}", SUREBET, arb)
+    embed["fields"] += [
+        {"name": leg["label"], "value": f"{leg['bookmaker']} @ {leg['price']:.2f}\nApostar {100 * leg['stake_pct']:.2f} €",
+         "inline": True}
+        for leg in arb["legs"]
+    ]  # fmt: skip
+    embed["fields"].append({"name": "Retorno garantizado (100 €)", "value": f"{100 * (1 + arb['profit']):.2f} €"})
+    return embed
+
+
+def _post_raw(url: str, payload: dict, files: dict | None = None) -> httpx.Response | None:
+    # con imágenes, Discord pide multipart: el JSON va en payload_json y cada archivo en files[n]
+    kwargs = {"data": {"payload_json": json.dumps(payload)}, "files": files} if files else {"json": payload}
+    try:
+        r = httpx.post(url, timeout=15, **kwargs)
+        if r.status_code == 429:  # rate limit: Discord dice cuánto esperar
+            time.sleep(float(r.json().get("retry_after", 1)))
+            r = httpx.post(url, timeout=15, **kwargs)
+    except httpx.HTTPError as e:
+        log.warning("Discord webhook failed: %s", type(e).__name__)  # sin el mensaje: puede llevar la URL
+        return None
+    if r.is_error:
+        log.warning("Discord webhook HTTP %s", r.status_code)
+    return r
+
+
+def _post(url: str, payload: dict, files: dict | None = None) -> bool:
+    r = _post_raw(url, payload, files)
+    return r is not None and r.is_success
+
+
+MADRID = ZoneInfo("Europe/Madrid")
+PLACED = "✅"  # la reacción con la que el usuario marca que ha apostado un pick
+BOT_API = "https://discord.com/api/v10"
+
+
+def send_files(url: str, content: str, images: list[tuple[str, bytes]]) -> bool:
+    """Un mensaje de texto (copiable) con imágenes adjuntas, sin embed."""
+    files = {f"files[{i}]": (name, data, "image/png") for i, (name, data) in enumerate(images)}
+    return _post(url, {"content": content}, files or None)
+
+
+def send_one(url: str, embed: dict, image: bytes | None = None, thread_name: str | None = None,
+             thread_id: str | None = None) -> tuple[str, str] | None:
+    """Un mensaje con un solo embed (las reacciones son por mensaje). Devuelve (canal, mensaje) o None.
+
+    En un foro: thread_name crea una publicación (el canal devuelto es la publicación); thread_id escribe dentro.
+    """
+    files = {"files[0]": ("card0.png", image, "image/png")} if image else None
+    if image:
+        embed = {**embed, "image": {"url": "attachment://card0.png"}}
+    payload = {"embeds": [embed]} | ({"thread_name": thread_name[:100]} if thread_name else {})
+    query = "?wait=true" + (f"&thread_id={thread_id}" if thread_id else "")  # wait: Discord devuelve el mensaje creado
+    r = _post_raw(url + query, payload, files)
+    if r is None or not r.is_success:
+        return None
+    data = r.json()
+    return str(data["channel_id"]), str(data["id"])
+
+
+def _bot(method: str, path: str) -> httpx.Response | None:
+    """Llamada a la API de Discord con el bot (reacciones). Sin token o con error de red devuelve None."""
+    token = os.environ.get("DISCORD_BOT_TOKEN")
+    if not token:
+        return None
+    try:
+        r = httpx.request(method, BOT_API + path, headers={"Authorization": f"Bot {token}"}, timeout=15)
+        if r.status_code == 429:
+            time.sleep(float(r.json().get("retry_after", 1)))
+            r = httpx.request(method, BOT_API + path, headers={"Authorization": f"Bot {token}"}, timeout=15)
+    except httpx.HTTPError as e:
+        log.warning("Discord bot call failed: %s", type(e).__name__)
+        return None
+    if r.is_error:
+        log.warning("Discord bot HTTP %s on %s", r.status_code, method)
+    return r
+
+
+def delete_pick(url: str, channel_id: str, message_id: str) -> bool:
+    """Quita un pick ya jugado: en el foro, su publicación entera (el bot); si no, el mensaje del canal."""
+    if channel_id == message_id:  # en un foro la publicación y su primer mensaje tienen el mismo id
+        r = _bot("DELETE", f"/channels/{channel_id}")
+        if r is not None and r.status_code in (200, 204, 404):
+            return True
+        return delete_message(url, message_id, thread_id=channel_id)  # sin permiso de hilos: al menos su mensaje
+    return delete_message(url, message_id)
+
+
+def delete_message(url: str, message_id: str, thread_id: str | None = None) -> bool:
+    """Borra un mensaje enviado con ese webhook (los picks ya jugados salen del canal de picks)."""
+    try:
+        r = httpx.delete(f"{url}/messages/{message_id}", params={"thread_id": thread_id} if thread_id else None, timeout=15)
+    except httpx.HTTPError as e:
+        log.warning("Discord delete failed: %s", type(e).__name__)
+        return False
+    return r.status_code in (204, 404)  # 404: ya no estaba
+
+
+def react(channel_id: str, message_id: str) -> None:
+    _bot("PUT", f"/channels/{channel_id}/messages/{message_id}/reactions/{quote(PLACED)}/@me")
+
+
+def reactors(channel_id: str, message_id: str) -> set[str] | None:
+    """Ids de las personas (no bots) que han puesto la reacción. None si no se pudo saber."""
+    r = _bot("GET", f"/channels/{channel_id}/messages/{message_id}/reactions/{quote(PLACED)}?limit=100")
+    if r is None or r.is_error:
+        return None
+    return {str(u["id"]) for u in r.json() if not u.get("bot")}
+
+
+def send(url: str, embeds: list[dict], content: str | None = None, images: list[bytes | None] | None = None) -> int:
+    """Envía en mensajes de hasta 10 embeds; `content` va en el último. Devuelve cuántos embeds aceptó Discord.
+    images: PNG opcional por embed (misma posición); se muestra como imagen grande del embed."""
+    images = images or [None] * len(embeds)
+    batches = [embeds[i : i + BATCH] for i in range(0, len(embeds), BATCH)]
+    sent = 0
+    for i, batch in enumerate(batches):
+        if i:
+            time.sleep(1)
+        files = {}
+        for j, png in enumerate(images[i * BATCH : (i + 1) * BATCH]):
+            if png:
+                files[f"files[{j}]"] = (f"card{j}.png", png, "image/png")
+                batch[j] = {**batch[j], "image": {"url": f"attachment://card{j}.png"}}
+        payload = {"embeds": batch}
+        if content and i == len(batches) - 1:
+            payload["content"] = content
+        if not _post(url, payload, files):
+            break  # el resto no se marca como enviado y se reintenta en la próxima ejecución
+        sent += len(batch)
+    return sent

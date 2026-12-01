@@ -1,0 +1,237 @@
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import select
+
+from bet321 import tracking
+from bet321.models import Game, PickBet, PickLog, Player, PlayerGameStats, Team
+from bet321.notify import alerts, discord
+
+NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)  # miércoles
+
+
+def _setup(session, score=None, start=NOW - timedelta(hours=12)):
+    session.add_all([Team(id=1, sport="nba", league="nba", name="A", short_name="A"),
+                     Team(id=2, sport="nba", league="nba", name="B", short_name="B")])
+    session.flush()
+    session.add(Game(id=1, sport="nba", league="nba", start_time=start, home_team_id=1, away_team_id=2,
+                     status="final" if score else "scheduled", home_score=score and score[0],
+                     away_score=score and score[1]))
+    session.add(Player(id=1, name="P", team_id=1))
+    session.commit()
+
+
+ADRI, VIC = tracking.OWNER, "222"
+
+
+def _log(session, key="pick:1:1", bets=(), **over):
+    """bets: [(user_id, euros o None)] = quién apostó el pick; placed=True equivale a que lo apostó el dueño con 2 €."""
+    if over.pop("placed", False):
+        bets = [(ADRI, 2.0)]
+    fields = {"key": key, "sent_at": NOW - timedelta(hours=14), "game_id": 1, "sport": "nba",
+              "market": "player_points", "player_id": 1, "stat": "pts", "side": "over", "line": 8.5,
+              "title": "P · Más de 8.5", "bookmaker": "Winamax", "price": 1.92, "prob": 0.79, "units": 1.0,
+              "stake": 0.0} | over
+    lg = PickLog(**fields)
+    session.add(lg)
+    session.flush()
+    session.add_all(PickBet(pick_id=lg.id, user_id=u, stake=e, placed_at=lg.sent_at) for u, e in bets)
+    session.commit()
+    return lg
+
+
+def test_euros_per_person_with_daily_cap_and_units_only_friend(session):
+    _setup(session, start=NOW + timedelta(hours=3))
+    assert tracking.euros_for(session, ADRI, 1.5, NOW) == 1.5  # 1,5 u x 1 € (1 % de 100 €)
+    _log(session, bets=[(ADRI, 9.0)], sent_at=NOW)
+    session.query(PickBet).update({PickBet.placed_at: NOW})
+    session.commit()
+    assert tracking.euros_for(session, ADRI, 1.5, NOW) == 1.0  # solo queda 1 € del 10 % de hoy
+    assert tracking.euros_for(session, VIC, 1.5, NOW) is None and tracking.bank(session, VIC) is None  # solo unidades
+
+
+def test_units_quarter_kelly_on_probability_shrunk_to_market():
+    # stats 80 % y mercado 52 %: se queda en 59 %, Kelly completo 14 % -> 1/4 = 3,6 u -> tope de 3
+    assert tracking.units_for({"prob": 0.80, "market_prob": 0.52, "price": 1.92}) == 3.0
+    # stats 70 % y mercado 50 %: 55 % -> 1,8 u -> 2
+    pick = {"prob": 0.70, "market_prob": 0.50, "price": 1.94}
+    assert tracking.conservative_prob(pick) == pytest.approx(0.55) and tracking.units_for(pick) == 2.0
+    assert tracking.units_for(pick | {"cons": ["Juega el segundo de dos días seguidos (back-to-back)."]}) == 1.5
+    # sin consenso de casas: el mercado es la cuota menos el margen típico, y casi no queda ventaja -> mínimo
+    assert tracking.units_for({"prob": 0.70, "price": 1.70}) == 0.5
+
+
+def test_settle_player_prop_win_and_bank(session):
+    _setup(session, score=(110, 100))
+    session.add(PlayerGameStats(player_id=1, game_id=1, team_id=1, stats={"pts": 12}))
+    _log(session, placed=True)
+    (done,) = tracking.settle(session, NOW)
+    assert (done.result, done.value) == ("win", 12)
+    assert tracking.bank(session) == pytest.approx(101.84)  # 2 € a 1,92: solo cuenta porque lo apostaste
+    assert tracking.settle(session, NOW) == []  # ya liquidado
+
+
+def test_player_without_stats_waits_then_is_void(session):
+    _setup(session, score=(110, 100))
+    _log(session)
+    assert tracking.settle(session, NOW) == []
+    (done,) = tracking.settle(session, NOW + timedelta(days=2))
+    assert done.result == "void" and done.profit == 0
+
+
+@pytest.mark.parametrize("market,side,line,score,result", [
+    ("totals", "over", 2.5, (2, 1), "win"),
+    ("totals", "under", 2.5, (2, 1), "loss"),
+    ("h2h", "home", None, (1, 1), "loss"),
+    ("h2h", "away", None, (0, 2), "win"),
+    ("spreads", "home", -1.5, (2, 1), "loss"),
+    ("spreads", "home", -1.0, (2, 1), "push"),
+    ("spreads", "away", 1.5, (0, 3), "win"),  # la línea guardada es la del local: local +1.5 = visitante -1.5
+])
+def test_team_outcomes(market, side, line, score, result):
+    assert tracking.outcome(market, side, line, *score)[0] == result
+
+
+def test_settle_and_report_and_weekly_balance_per_person(session, monkeypatch):
+    posts = []
+    monkeypatch.setattr(alerts.discord, "send", lambda url, embeds, *a, images=None: posts.append((url, embeds, images)) or len(embeds))
+    monkeypatch.setenv("DISCORD_WEBHOOK_PICKS_NBA", "https://discord.test/picks")
+    monkeypatch.setenv("DISCORD_WEBHOOK_BALANCE", "https://discord.test/balance")
+    monkeypatch.setenv("DISCORD_WEBHOOK_BALANCE_VICNK0", "https://discord.test/balance-vic")
+    _setup(session, score=(110, 100), start=datetime.now(UTC) - timedelta(hours=12))
+    session.add(PlayerGameStats(player_id=1, game_id=1, team_id=1, stats={"pts": 5}))
+    deleted = []
+    monkeypatch.setattr(alerts.discord, "delete_pick", lambda url, cid, mid: deleted.append((url, mid)) or True)
+    _log(session, bets=[(ADRI, 2.0), (VIC, None)], message_id="m1")
+    assert alerts.settle_and_report() == 1
+    assert deleted == [("https://discord.test/picks", "m1")]  # el pick ya jugado sale del canal de picks
+    (mine, (adri,), _), (vic_url, (vic,), _) = posts  # cada uno, su resultado en su canal
+    assert mine.endswith("/balance") and "Perdido" in adri["description"] and "-2,00 €" in adri["title"]
+    assert vic_url.endswith("balance-vic") and "-1,00 u" in vic["title"] and "€" not in vic["title"]
+    posts.clear()
+    assert alerts.send_balance() is True
+    assert alerts.send_balance() is False  # una vez por semana
+    adri_week = {f["name"]: f["value"] for f in posts[0][1][0]["fields"]}
+    vic_week = {f["name"]: f["value"] for f in posts[1][1][0]["fields"]}
+    assert adri_week["Banca"].startswith("98,00 €") and adri_week["Apuestas de dueño"].startswith("1 apostadas")
+    assert "Banca" not in vic_week and vic_week["Resultado"].startswith("-1,00 u")
+    assert posts[0][2][0].startswith(b"\x89PNG") and posts[0][2][1] is None  # la imagen va con el balance de la semana
+
+
+def test_closing_line_value_uses_the_last_odds_before_kickoff(session):
+    from bet321.models import Odds
+
+    start = NOW - timedelta(hours=12)
+    _setup(session, score=(110, 100), start=start)
+    session.add(PlayerGameStats(player_id=1, game_id=1, team_id=1, stats={"pts": 12}))
+
+    def odds(book, over, under, hours_before):
+        at = start - timedelta(hours=hours_before)
+        for side, price in (("over", over), ("under", under)):
+            session.add(Odds(game_id=1, market="player_points", player_id=1, line=8.5, side=side, bookmaker=book,
+                             price=price, fetched_at=at))
+
+    odds("Winamax", 1.92, 1.88, 10)  # cuando se mandó el pick
+    odds("Winamax", 1.75, 2.05, 1)   # cierre: el mercado se movió a nuestro favor
+    odds("Bet365", 1.72, 2.08, 1)
+    odds("Bet365", 1.50, 2.60, -1)   # ya empezado: no cuenta
+    session.commit()
+    _log(session)
+    (done,) = tracking.settle(session, NOW)
+    assert done.close_price == 1.75
+    assert 0.53 < done.close_prob < 0.56 and done.clv == pytest.approx(1.92 * done.close_prob - 1, abs=1e-4)
+    s = tracking.summary(session)
+    assert s["clv_n"] == 1 and s["clv_beat"] == 1
+
+
+def test_each_person_reaction_counts_only_for_them_and_freezes_at_kickoff(session):
+    _setup(session, start=NOW + timedelta(hours=3))
+    _log(session, channel_id="c", message_id="m", units=1.5)
+    stranger = "999"
+    assert tracking.update_placed(session, lambda c, m: {VIC, stranger}, NOW) == 1  # el desconocido no cuenta
+    bets = {b.user_id: b.stake for b in session.scalars(select(PickBet))}
+    assert bets == {VIC: None}  # tu amigo: solo unidades
+    assert tracking.update_placed(session, lambda c, m: {VIC, ADRI}, NOW) == 1
+    assert {b.user_id: b.stake for b in session.scalars(select(PickBet))} == {VIC: None, ADRI: 1.5}
+    assert tracking.update_placed(session, lambda c, m: None, NOW) == 0  # Discord no responde: no se toca
+    assert tracking.update_placed(session, lambda c, m: {ADRI}, NOW) == 1  # tu amigo quitó la reacción
+    # empezado el partido ya no se puede marcar
+    assert tracking.update_placed(session, lambda c, m: set(), NOW + timedelta(hours=4)) == 0
+    assert tracking.bank(session) == 100.0
+
+
+def test_tool_record_in_units(session):
+    _setup(session, score=(110, 100))
+    session.add(PlayerGameStats(player_id=1, game_id=1, team_id=1, stats={"pts": 12}))
+    _log(session, units=2.0)                    # gana: +2 · 0,92
+    _log(session, key="pick:1:2", units=1.0, line=20.5)  # pierde: −1
+    tracking.settle(session, NOW)
+    r = tracking.record(session)
+    assert (r["won"], r["lost"], r["hit"]) == (1, 1, 0.5)
+    assert r["units"] == pytest.approx(2 * 0.92 - 1) and r["roi"] == pytest.approx((2 * 0.92 - 1) / 3)
+    assert r["avg_price"] == pytest.approx(1.92) and r["breakeven"] == pytest.approx(1 / 1.92)
+    assert list(r["days"].values()) == [pytest.approx(0.84)]
+
+
+def test_history_channel_after_settlement(session, monkeypatch):
+    sent = []
+    monkeypatch.setattr(alerts.discord, "send", lambda *a, **k: 1)
+    monkeypatch.setattr(alerts.discord, "send_one", lambda *a, **k: ("c", "m"))
+    monkeypatch.setattr(alerts.discord, "send_files", lambda url, content, images: sent.append((url, content, images)) or True)
+    monkeypatch.setattr(alerts.card, "render_calendar", lambda *a: b"CAL")
+    monkeypatch.setattr(alerts.card, "render_summary", lambda *a: b"SUM")
+    monkeypatch.setenv("DISCORD_WEBHOOK_HISTORY", "https://discord.test/history")
+    start = datetime.now(UTC) - timedelta(hours=12)
+    _setup(session, score=(110, 100), start=start)
+    session.add(PlayerGameStats(player_id=1, game_id=1, team_id=1, stats={"pts": 12}))
+    _log(session, units=1.5, sent_at=datetime.now(UTC) - timedelta(hours=14), bet="−8,5 puntos P")  # no apostado: cuenta igual
+    assert alerts.settle_and_report() == 1
+    ((url, content, images),) = sent
+    assert url.endswith("history") and [name for name, _ in images] == ["resumen.png", "calendario.png"]
+    assert content.startswith("```\n📊 Resumen Gipsy365 · ") and content.endswith("\n```")
+    assert "✅ 1 aciertos · ❌ 0 fallos" in content and "💰 +1,38 u (+13,8 €) hoy" in content
+    assert discord.tweet_len(content) <= discord.TWEET_MAX + 8  # + las comillas del bloque de código
+
+
+def test_pick_counts_for_the_day_its_game_ends():
+    late = datetime(2026, 11, 29, 21, 30, tzinfo=UTC)  # 22:30 en Madrid: acaba pasada la medianoche
+    assert str(tracking.end_day("nba", late)) == "2026-11-30"
+    assert str(tracking.end_day("football", late)) == "2026-11-30"
+    assert str(tracking.end_day("football", datetime(2026, 11, 29, 19, 0, tzinfo=UTC))) == "2026-11-29"
+
+
+def test_reactions_frozen_by_the_worker_count_after_kickoff(session):
+    _setup(session, start=NOW - timedelta(hours=2))  # ya empezado; el PC dormía cuando se marcó
+    _log(session, channel_id="c", message_id="m", units=1.5)
+    _log(session, key="pick:1:2", channel_id="c", message_id="other", units=1.0)
+    frozen = {"m": [ADRI, VIC, "999"], "unknown": [ADRI]}
+    assert tracking.add_frozen(session, frozen, NOW) == 2  # el desconocido y el mensaje ajeno no cuentan
+    assert {b.user_id: b.stake for b in session.scalars(select(PickBet))} == {ADRI: 1.5, VIC: None}
+    assert tracking.add_frozen(session, frozen, NOW) == 0  # repetir no duplica
+
+
+def test_player_who_did_not_play_is_void_once_the_box_score_is_in(session):
+    _setup(session, score=(110, 100), start=NOW - timedelta(hours=10))  # dentro de las 48 h
+    _log(session, bets=[(ADRI, 2.0)])
+    assert tracking.settle(session, NOW) == []  # sin ninguna stat del partido: se espera
+    session.add(Player(id=2, name="Q", team_id=2))
+    session.add(PlayerGameStats(player_id=2, game_id=1, team_id=2, stats={"pts": 20}))
+    session.commit()
+    (done,) = tracking.settle(session, NOW)  # el partido ya está cargado y él no sale: no jugó
+    assert done.result == "void" and done.clv is None  # sin descargas después del pick: CLV sin dato, no 0
+
+
+def test_euros_use_the_real_price_of_the_bet_when_known():
+    lg = PickLog(price=2.45, result="win")
+    assert tracking.euros_profit(PickBet(stake=2.5, price=2.15), lg) == 2.88  # 2,50 € a 2,15 (no a 2,45)
+    assert tracking.euros_profit(PickBet(stake=2.0, price=None), lg) == 2.9
+
+
+def test_locked_bet_is_not_removed_when_the_reaction_is_missing(session):
+    _setup(session, start=NOW + timedelta(hours=3))
+    _log(session, channel_id="c", message_id="m", units=1.0)
+    lg = session.scalar(select(PickLog))
+    session.add(PickBet(pick_id=lg.id, user_id=ADRI, stake=2.0, placed_at=NOW, locked=True))  # pick trasladado al foro
+    session.commit()
+    assert tracking.update_placed(session, lambda c, m: set(), NOW) == 0  # en el mensaje nuevo no está su ✅: se queda
+    assert session.scalar(select(PickBet)).stake == 2.0

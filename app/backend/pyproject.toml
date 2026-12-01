@@ -1,0 +1,26 @@
+[project]
+name = "bet321"
+version = "0.1.0"
+requires-python = ">=3.14"
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "sqlalchemy>=2,<3",
+    "nba-api>=1.12.0",
+    "apscheduler>=3.11.3",
+    "python-dotenv>=1.2.4",
+    "httpx>=0.29.0",
+    "pillow>=13.0.0",
+    "psycopg[binary]>=3",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

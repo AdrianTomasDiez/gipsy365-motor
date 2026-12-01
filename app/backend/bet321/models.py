@@ -1,0 +1,158 @@
+from datetime import datetime
+
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from bet321.db import Base
+
+
+class Team(Base):
+    __tablename__ = "teams"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sport: Mapped[str]  # "nba" / "football"
+    league: Mapped[str]  # "nba", "laliga", "ucl"...
+    name: Mapped[str]
+    short_name: Mapped[str]
+    external_ids: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class Player(Base):
+    __tablename__ = "players"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"))
+    name: Mapped[str]
+    position: Mapped[str | None]
+    external_ids: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class Game(Base):
+    __tablename__ = "games"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sport: Mapped[str]
+    league: Mapped[str]
+    start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    home_team_id: Mapped[int] = mapped_column(ForeignKey("teams.id"))
+    away_team_id: Mapped[int] = mapped_column(ForeignKey("teams.id"))
+    status: Mapped[str]
+    home_score: Mapped[int | None]
+    away_score: Mapped[int | None]
+    external_ids: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class PlayerGameStats(Base):
+    __tablename__ = "player_game_stats"
+    __table_args__ = (UniqueConstraint("player_id", "game_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id"))
+    game_id: Mapped[int] = mapped_column(ForeignKey("games.id"))
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id"))
+    minutes: Mapped[float | None]
+    stats: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class Odds(Base):
+    __tablename__ = "odds"
+    __table_args__ = (Index("ix_odds_game_market", "game_id", "market"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    game_id: Mapped[int] = mapped_column(ForeignKey("games.id"))
+    market: Mapped[str]  # "h2h", "totals", "player_threes"...
+    player_id: Mapped[int | None] = mapped_column(ForeignKey("players.id"))
+    line: Mapped[float | None]
+    side: Mapped[str]  # "over"/"under"/"yes"/"home"/"draw"/"away"...
+    bookmaker: Mapped[str]
+    price: Mapped[float]  # cuota decimal
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class News(Base):
+    __tablename__ = "news"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[str]
+    title: Mapped[str]
+    url: Mapped[str] = mapped_column(unique=True)
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    kind: Mapped[str]  # "injury" / "lineup" / "news"
+    sport: Mapped[str]
+    entities: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class Injury(Base):
+    """Estado actual de cada lesionado: cada sincronización sustituye las filas de su deporte."""
+
+    __tablename__ = "injuries"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sport: Mapped[str]
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id"))
+    team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"))
+    status: Mapped[str]  # tal cual la fuente: "Out", "Day-To-Day"...
+    comment: Mapped[str | None]
+    reported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    source: Mapped[str]
+
+
+class AlertSent(Base):
+    __tablename__ = "alerts_sent"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(unique=True)
+    channel: Mapped[str]
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class PickLog(Base):
+    """Cada pick enviado a Discord, con la apuesta recomendada y, al acabar el partido, su resultado."""
+
+    __tablename__ = "pick_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(unique=True)  # la misma que en alerts_sent
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    game_id: Mapped[int] = mapped_column(ForeignKey("games.id"))
+    sport: Mapped[str]
+    market: Mapped[str]
+    player_id: Mapped[int | None] = mapped_column(ForeignKey("players.id"))
+    stat: Mapped[str | None]  # clave del stat en props de jugador
+    side: Mapped[str]  # lado del mercado: over/under/home/away
+    line: Mapped[float | None]  # línea del mercado (en hándicap, la del local)
+    title: Mapped[str]  # "Derik Queen · Más de 8.5 Puntos", para los mensajes de resultados
+    bookmaker: Mapped[str]
+    price: Mapped[float]
+    prob: Mapped[float]
+    units: Mapped[float]
+    stake: Mapped[float]  # euros
+    result: Mapped[str | None]  # win / loss / push / void; None = pendiente
+    value: Mapped[float | None]  # lo que hizo el jugador o los goles, para el mensaje
+    profit: Mapped[float | None]
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # línea de cierre: última cuota antes del inicio en la misma casa y probabilidad justa (consenso sin margen)
+    close_price: Mapped[float | None]
+    close_prob: Mapped[float | None]
+    clv: Mapped[float | None]  # EV de nuestra cuota con la probabilidad del cierre: > 0 = batimos al mercado
+    min_price: Mapped[float | None]  # por debajo de esta cuota el pick ya no tiene valor (EV < 0 con la prob. conservadora)
+    # mensaje de Discord del pick: el usuario reacciona con ✅ si lo apuesta (antes del inicio)
+    channel_id: Mapped[str | None]
+    message_id: Mapped[str | None]
+    placed: Mapped[bool | None]  # None/False = no apostado; solo los apostados cuentan para la banca
+    bet: Mapped[str | None]  # la apuesta en una línea ("−3,5 rebotes Kris Murray"), para el registro
+
+
+class PickBet(Base):
+    """Quién ha apostado cada pick (su reacción ✅ en Discord) y con cuánto: cada persona lleva su banca."""
+
+    __tablename__ = "pick_bet"
+    __table_args__ = (UniqueConstraint("pick_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pick_id: Mapped[int] = mapped_column(ForeignKey("pick_log.id"))
+    user_id: Mapped[str]  # id de Discord de una persona de tracking.BETTORS
+    stake: Mapped[float | None]  # euros; None = esa persona lleva solo unidades
+    price: Mapped[float | None]  # la cuota a la que apostó de verdad; None = la del pick
+    locked: Mapped[bool | None]  # apuesta confirmada fuera de la ✅ (pick trasladado, corrección a mano): no se quita sola
+    placed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

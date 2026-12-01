@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Sample</title>
+    <item>
+      <title><![CDATA[Celtics' Jayson Tatum ruled out vs. Lakers]]></title>
+      <description><![CDATA[Boston will be without its star on <b>Friday</b>.]]></description>
+      <link><![CDATA[https://example.com/tatum-out]]></link>
+      <pubDate>Sun, 29 Nov 2026 00:56:03 EST</pubDate>
+    </item>
+    <item>
+      <title>Alineación confirmada de los Celtics</title>
+      <description>&lt;b&gt;Mazzulla&lt;/b&gt; repite quinteto.</description>
+      <pubDate>29 Nov 2026 10:14:39 +0100</pubDate>
+      <link>https://example.com/alineacion</link>
+    </item>
+    <item>
+      <title>Los Lakers ganan en Portland</title>
+      <description>Victoria por la mínima.</description>
+      <link>https://example.com/lakers-ganan</link>
+      <pubDate>Sat, 28 Nov 2026 22:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Sin fecha: baja de última hora</title>
+      <link>https://example.com/sin-fecha</link>
+    </item>
+  </channel>
+</rss>

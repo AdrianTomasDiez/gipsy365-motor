@@ -1,0 +1,69 @@
+import io
+
+from PIL import Image
+
+from bet321.notify.card import render_calendar, render_pick, render_summary
+
+
+def _games(n: int, stats: dict) -> list[dict]:
+    return [{"date": f"2026-11-{28 - i:02d}T02:00:00+00:00", "home": i % 2 == 0,
+             "opponent": {"short_name": f"Rival{i}"}, "stats": {k: v + i % 4 for k, v in stats.items()}}
+            for i in range(n)]  # fmt: skip
+
+
+def _pick(**over) -> dict:
+    team = lambda i, name: {"id": i, "name": name, "short_name": name[:3].upper()}  # noqa: E731
+    pick = {
+        "game": {"id": 1, "sport": "nba", "league": "nba", "start_time": "2026-11-30T01:00:00+00:00",
+                 "home": team(1, "New Orleans Pelicans"), "away": team(2, "Portland Trail Blazers")},
+        "market": "player_points", "player": {"id": 1, "name": "Derik Queen"}, "line": 8.5, "side": "over",
+        "bet_side": "over", "bet_line": 8.5,
+        "label": "Más de 8.5", "bookmaker": "Winamax", "price": 1.92, "implied": 0.52, "prob": 0.79, "edge": 0.27,
+        "rates": [["L5", 5, 5], ["L10", 10, 10], ["L20", 17, 20], ["H2H", 2, 3], ["Temporada", 15, 18]],
+        "average": 12.3, "median": 11.0, "stat": "pts", "units": 1.5,
+        "opponent": {"name": "Portland Trail Blazers", "rank": 7, "of": 30, "allowed": 26.1},
+        "insights": ["Ha superado 8,5 puntos en 10 de sus últimos 10 partidos (11,9 de media). " * 3],
+        "pros": ["Ha superado 8,5 puntos en 10 de sus últimos 10 partidos (11,9 de media). " * 2,
+                 "Portland es el 7.º equipo que más puntos concede.", "Tercero que no se pinta."],
+        "cons": ["Juega el segundo de dos días seguidos (back-to-back)."],
+        "games": _games(12, {"pts": 9}),
+    }  # fmt: skip
+    return pick | over
+
+
+def _png(data: bytes) -> Image.Image:
+    img = Image.open(io.BytesIO(data))
+    assert img.format == "PNG"
+    return img
+
+
+def test_render_pick_player():
+    rates = [["L5", 5, 5], ["L10", 10, 10], ["L20", 17, 20], ["H2H", 2, 3], ["Temporada", 15, 18], ["Sin Edey", 4, 6]]
+    assert _png(render_pick(_pick(rates=rates))).size == (1200, 675)
+
+
+def test_render_pick_team():
+    pick = _pick(player=None, market="spreads", title="New Orleans Pelicans – Portland Trail Blazers",
+                 chart_team="Portland Trail Blazers", bet_side="away", bet_line=-4.5, side="over", line=-4.5,
+                 stat="v", opponent=None, bookmaker="Casa Desconocida", games=_games(10, {"v": -3}))
+    assert _png(render_pick(pick)).size == (1200, 675)
+
+
+def test_render_pick_minimal():
+    pick = _pick(rates=[["L5", 1, 5], ["H2H", 0, 0]], opponent=None, insights=[], market="player_cards",
+                 stat="cards", line=0.5, bet_line=0.5, label="Más de 0.5", games=_games(12, {"yellow": 0, "red": 0}))
+    pick["game"] = pick["game"] | {"league": "ucl", "sport": "football"}
+    for key in ("units", "pros", "cons"):
+        del pick[key]
+    assert _png(render_pick(pick)).size == (1200, 675)
+
+
+def test_render_calendar():
+    img = _png(render_calendar(2026, 12, {1: 1.8, 3: -1, 4: 0, 15: 2.45}, 3.25, "Historial Gipsy365"))
+    assert img.size == (800, 700)
+
+
+def test_render_summary_for_x():
+    rows = [("win", "−23,5 PRA Terrence Shannon Jr", 1.98, 1.5, 1.47), ("loss", "−2,5 rebotes Bones Hyland", 1.84, 1.5, -1.5)] * 4
+    month = {"won": 7, "lost": 3, "hit": 0.7, "roi": 0.35, "units": 4.2}
+    assert _png(render_summary("30/11", rows, "Noviembre", month)).size == (1200, 675)  # 16:9, lo que X enseña entero

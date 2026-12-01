@@ -1,0 +1,339 @@
+"""Seguimiento de los picks: apuesta recomendada según la banca, liquidación con los resultados y balance.
+
+Plan de banca (decidido con el usuario el 29/11/2026; unidades revisadas el 30/11): banca inicial de 200 € (1 u = 2 €), unidad = 1 % de la banca
+del lunes; cada pick lleva de 0,5 a 3 u con Kelly a 1/4 sobre nuestra probabilidad encogida hacia la del mercado;
+como mucho un 10 % de la banca apostado al día.
+"""
+
+import json
+import os
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from bet321.analysis.insights import hits
+from bet321.analysis.value import fair_probs, net_price, sides_for
+from bet321.models import Game, Odds, PickBet, PickLog, PlayerGameStats
+from bet321.notify.card import stat_value
+from bet321.notify.discord import bet_text
+
+UNIT_PCT = 0.01  # 1 u = 1 % de la banca del lunes, lo habitual entre profesionales (antes 2 %)
+MIN_UNITS, MAX_UNITS = 0.5, 3.0
+DAY_CAP = 0.10
+STOP = 0.70  # por debajo del 70 % de la banca inicial no se recomienda apostar
+NO_STATS_VOID = timedelta(hours=48)  # partido acabado y sin stats del jugador: no jugó, apuesta nula
+MADRID = ZoneInfo("Europe/Madrid")
+
+
+def _naive(dt: datetime) -> datetime:
+    # SQLite guarda sin zona horaria; todo lo que se escribe es UTC
+    return dt.astimezone(UTC).replace(tzinfo=None)
+
+
+# personas que apuestan los picks (id de Discord): solo cuentan sus reacciones ✅; cada una con su banca y su
+# canal de balance privado. bank None = lleva solo unidades (sin euros). Van en el secreto GIPSY_BETTORS (JSON)
+# para no publicar ids ni bancas en el repositorio público; el primero es el dueño (la web enseña su banca).
+BETTORS: dict[str, dict] = json.loads(os.environ.get("GIPSY_BETTORS") or "{}")
+OWNER = next(iter(BETTORS), "")
+START_BANK = float((BETTORS.get(OWNER) or {}).get("bank") or 100.0)
+
+
+def _bets(session: Session, user: str):
+    return select(PickBet, PickLog).join(PickLog, PickLog.id == PickBet.pick_id).where(PickBet.user_id == user)
+
+
+def euros_profit(bet: PickBet, lg: PickLog) -> float:
+    if bet.stake is None or lg.result is None:
+        return 0.0
+    price = bet.price or lg.price  # su cuota real si la sabemos (puede no ser la del aviso)
+    return round(bet.stake * (price - 1), 2) if lg.result == "win" else (-bet.stake if lg.result == "loss" else 0.0)
+
+
+def bank(session: Session, user: str = OWNER, before: datetime | None = None) -> float | None:
+    """Banca de una persona: la inicial más lo ganado o perdido en los picks que marcó. None si va sin euros."""
+    start = BETTORS[user]["bank"]
+    if start is None:
+        return None
+    query = _bets(session, user).where(PickLog.result.is_not(None))
+    if before is not None:
+        query = query.where(PickLog.settled_at < _naive(before))
+    return start + sum(euros_profit(b, lg) for b, lg in session.execute(query))
+
+
+def week_start(now: datetime) -> datetime:
+    local = now.astimezone(MADRID)
+    return (local - timedelta(days=local.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def unit(session: Session, now: datetime, user: str = OWNER) -> float | None:
+    """1 % de la banca que había el lunes: así la apuesta no cambia en mitad de la semana."""
+    start = bank(session, user, week_start(now))
+    return None if start is None else round(start * UNIT_PCT, 2)
+
+
+def staked_today(session: Session, now: datetime, user: str = OWNER) -> float:
+    midnight = now.astimezone(MADRID).replace(hour=0, minute=0, second=0, microsecond=0)
+    query = select(func.coalesce(func.sum(PickBet.stake), 0.0)).where(PickBet.user_id == user,
+                                                                     PickBet.placed_at >= _naive(midnight))  # fmt: skip
+    return session.scalar(query)
+
+
+def euros_for(session: Session, user: str, units: float, now: datetime) -> float | None:
+    """Euros de una apuesta de `units` unidades para esa persona, con el tope del 10 % de su banca al día."""
+    current, u = bank(session, user), unit(session, now, user)
+    if current is None or u is None:
+        return None
+    room = max(0.0, round(current * DAY_CAP - staked_today(session, now, user), 1))
+    return min(round(units * u, 1), room)
+
+
+TRUST = 0.25  # cuánto nos fiamos de nuestra probabilidad frente a la del mercado (recalibrar con el CLV a los 100 picks)
+KELLY_STAKE = 1 / 4  # Kelly a 1/4: lo habitual entre profesionales; Kelly completo arruina si la ventaja está inflada
+VIG = 0.045  # margen típico: si no hay consenso de casas, la probabilidad justa es la implícita menos esto
+WARNINGS = ("back-to-back",)  # razones en contra que restan media unidad
+
+
+def conservative_prob(pick: dict) -> float:
+    """Nuestra probabilidad encogida hacia la del mercado (Baker y McHale, 2013): las estadísticas sobreestiman la
+    ventaja y el mercado sabe cosas que no vemos (bajas, minutos). Con TRUST = 0,25 manda sobre todo el mercado."""
+    market = pick.get("market_prob") or (1 / pick["price"]) * (1 - VIG)
+    return market + TRUST * (pick["prob"] - market)
+
+
+def units_for(pick: dict, settled: int = 0) -> float:
+    """Unidades con Kelly a 1/4 sobre la probabilidad conservadora, en pasos de 0,5 entre 0,5 y 3 (1 u = 1 % de la
+    banca). Sustituye a los escalones del 29/11, que con probabilidades infladas daban casi siempre 1,5 u."""
+    p, price = conservative_prob(pick), pick["price"]
+    kelly = (p * price - 1) / (price - 1)  # fracción de la banca que diría Kelly completo
+    units = round(kelly * KELLY_STAKE / UNIT_PCT * 2) / 2
+    if any(w in c for c in pick.get("cons") or [] for w in WARNINGS):
+        units -= 0.5
+    return min(MAX_UNITS, max(MIN_UNITS, units))
+
+
+def pick_units(session: Session, pick: dict) -> float:
+    """Unidades del pick según la confianza (lo que sale en el mensaje y mide el historial)."""
+    return units_for(pick, session.scalar(select(func.count()).where(PickLog.result.is_not(None))))
+
+
+def log(session: Session, key: str, pick: dict, now: datetime, where: tuple[str, str] | None = None) -> None:
+    player = pick["player"]
+    title = f"{player['name']} · {pick['label']}" if player else f"{pick['title']} · {pick['label']}"
+    session.add(PickLog(
+        key=key, sent_at=now, game_id=pick["game"]["id"], sport=pick["game"]["sport"], market=pick["market"],
+        player_id=player and player["id"], stat=pick["stat"] if player else None, side=pick["bet_side"],
+        line=pick["bet_line"], title=title, bookmaker=pick["bookmaker"], price=pick["price"], prob=pick["prob"],
+        units=pick["units"], stake=0.0, channel_id=where and where[0], message_id=where and where[1],
+        bet=bet_text(pick), min_price=round(1 / conservative_prob(pick), 2),
+    ))  # fmt: skip
+
+
+def update_placed(session: Session, reactors, now: datetime | None = None) -> int:
+    """Apunta quién ha apostado cada pick según sus reacciones ✅; solo hasta que empieza el partido.
+
+    reactors(canal, mensaje) -> ids de Discord que reaccionaron, o None si no se pudo saber (no se toca nada).
+    Solo cuentan las personas de BETTORS. Devuelve cuántas apuestas se añaden o quitan.
+    """
+    now = now or datetime.now(UTC)
+    rows = session.execute(
+        select(PickLog).join(Game, Game.id == PickLog.game_id)
+        .where(PickLog.message_id.is_not(None), PickLog.result.is_(None), Game.start_time > _naive(now))
+    ).scalars().all()  # fmt: skip
+    changed = 0
+    for lg in rows:
+        who = reactors(lg.channel_id, lg.message_id)
+        if who is None:
+            continue
+        have = {b.user_id: b for b in session.scalars(select(PickBet).where(PickBet.pick_id == lg.id))}
+        for user in BETTORS:
+            if user in who and user not in have:
+                session.add(PickBet(pick_id=lg.id, user_id=user, stake=euros_for(session, user, lg.units, now), placed_at=now))
+                session.flush()  # para que el tope del día cuente esta apuesta en la siguiente
+                changed += 1
+            elif user not in who and user in have and not have[user].locked:
+                session.delete(have[user])
+                changed += 1
+        lg.placed = OWNER in who  # compatibilidad: la columna antigua sigue reflejando al dueño
+    session.commit()
+    return changed
+
+
+def add_frozen(session: Session, frozen: dict[str, list[str]], now: datetime | None = None) -> int:
+    """Apuestas marcadas con ✅ mientras el PC dormía: el Worker de Cloudflare guardó quién reaccionó antes del partido.
+
+    shortcut: solo añade; quitar la ✅ con el PC apagado no se ve. Si molesta, que el Worker guarde también las bajas.
+    """
+    now = now or datetime.now(UTC)
+    rows = session.execute(
+        select(PickLog, Game.start_time).join(Game, Game.id == PickLog.game_id)
+        .where(PickLog.message_id.in_(list(frozen)), PickLog.result.is_(None), Game.start_time <= _naive(now))
+    ).all()  # fmt: skip
+    added = 0
+    for lg, start in rows:
+        who = set(frozen[lg.message_id])
+        have = set(session.scalars(select(PickBet.user_id).where(PickBet.pick_id == lg.id)))
+        at = start.replace(tzinfo=UTC)  # cuenta para el tope del día del partido, no del de hoy
+        for user in BETTORS:
+            if user in who and user not in have:
+                session.add(PickBet(pick_id=lg.id, user_id=user, stake=euros_for(session, user, lg.units, at), placed_at=at))
+                session.flush()
+                added += 1
+        lg.placed = bool(lg.placed) or OWNER in who
+    session.commit()
+    return added
+
+
+def outcome(market: str, side: str, line: float | None, home: int, away: int) -> tuple[str, float]:
+    """(resultado, valor) de un mercado de equipo con el marcador final."""
+    if market in ("totals", "team_totals_home", "team_totals_away"):
+        total = {"totals": home + away, "team_totals_home": home, "team_totals_away": away}[market]
+        return ("push" if total == line else "win" if (total > line) == (side == "over") else "loss"), total
+    margin = (home - away) if side == "home" else (away - home)
+    if market == "h2h":
+        return ("win" if margin > 0 else "loss"), margin
+    hcap = line if side == "home" else -line  # spreads: la línea guardada es la del local
+    return ("push" if margin + hcap == 0 else "win" if margin + hcap > 0 else "loss"), margin
+
+
+def closing(session: Session, log_: PickLog, start: datetime) -> tuple[float | None, float | None]:
+    """(cuota de cierre en la casa del pick, probabilidad justa de nuestro lado al cierre) con la última
+    descarga de cada casa entre el envío del pick y el inicio (antes contaba la misma foto del pick: CLV 0). shortcut: "cierre" = última actualización antes del partido,
+    que puede ser de 1-3 h antes (6 actualizaciones al día)."""
+    rows = session.scalars(select(Odds).where(
+        Odds.game_id == log_.game_id, Odds.market == log_.market,
+        Odds.player_id.is_(None) if log_.player_id is None else Odds.player_id == log_.player_id,
+        Odds.line.is_(None) if log_.line is None else Odds.line == log_.line,
+        Odds.fetched_at < _naive(start),
+        Odds.fetched_at > _naive(log_.sent_at),  # el cierre es una descarga posterior al pick; si no hay, sin dato
+    )).all()  # fmt: skip
+    last = {}
+    for o in rows:
+        last[o.bookmaker] = max(last.get(o.bookmaker, o.fetched_at), o.fetched_at)
+    books = {}
+    for o in rows:
+        if o.fetched_at == last[o.bookmaker]:
+            books.setdefault(o.bookmaker, {})[o.side] = net_price(o.bookmaker, o.price)
+    fair, _ = fair_probs(books, sides_for(log_.market, books))
+    return books.get(log_.bookmaker, {}).get(log_.side), fair and fair.get(log_.side)
+
+
+def settle(session: Session, now: datetime | None = None) -> list[PickLog]:
+    """Liquida los picks pendientes cuyo partido ya tiene marcador. Devuelve los liquidados ahora."""
+    now = now or datetime.now(UTC)
+    done = []
+    pending = session.execute(
+        select(PickLog, Game).join(Game, Game.id == PickLog.game_id)
+        .where(PickLog.result.is_(None), Game.home_score.is_not(None))
+    ).all()  # fmt: skip
+    for log_, game in pending:
+        if log_.clv is None:
+            log_.close_price, log_.close_prob = closing(session, log_, game.start_time.replace(tzinfo=UTC))
+            if log_.close_prob:
+                log_.clv = round(log_.price * log_.close_prob - 1, 4)
+            elif log_.close_price:  # sin consenso: comparar con la cuota de cierre de la misma casa
+                log_.clv = round(log_.price / log_.close_price - 1, 4)
+        if log_.player_id is not None:
+            stats = session.scalar(select(PlayerGameStats.stats).where(
+                PlayerGameStats.player_id == log_.player_id, PlayerGameStats.game_id == game.id))  # fmt: skip
+            if stats is None:
+                box_loaded = session.scalar(select(PlayerGameStats.id).where(PlayerGameStats.game_id == game.id).limit(1))
+                # con las stats del partido ya cargadas y él fuera, no jugó: nula ya; si faltan todas, esperar
+                if not box_loaded and now - game.start_time.replace(tzinfo=UTC) < NO_STATS_VOID:
+                    continue  # las stats llegan con la sincronización de la mañana
+                log_.result, log_.value = "void", None
+            else:
+                log_.value = stat_value(stats, log_.stat)
+                won = hits([log_.value], log_.side, log_.line)[0]
+                log_.result = "push" if log_.value == log_.line else "win" if won else "loss"
+        else:
+            log_.result, log_.value = outcome(log_.market, log_.side, log_.line, game.home_score, game.away_score)
+        log_.profit = round(log_.stake * (log_.price - 1), 2) if log_.result == "win" else (
+            -log_.stake if log_.result == "loss" else 0.0)  # fmt: skip
+        log_.settled_at = now
+        done.append(log_)
+    session.commit()
+    return done
+
+
+def summary(session: Session, since: datetime | None = None, user: str | None = None) -> dict:
+    """Balance de los picks liquidados (desde `since`, o todos).
+
+    Con `user`: solo los que esa persona apostó, con sus euros (si los lleva) y sus unidades. Sin `user`: todos los
+    picks (el sistema), en unidades. ROI en euros si la persona lleva euros; si no, en unidades.
+    """
+    if user:
+        query = _bets(session, user).where(PickLog.result.is_not(None))
+        if since is not None:
+            query = query.where(PickLog.settled_at >= _naive(since))
+        pairs = list(session.execute(query))
+        logs = [lg for _, lg in pairs]
+        euros = BETTORS[user]["bank"] is not None
+        profit_eur = sum(euros_profit(b, lg) for b, lg in pairs) if euros else None
+        staked_eur = sum(b.stake or 0 for b, lg in pairs if lg.result in ("win", "loss"))
+        pending = session.scalar(select(func.count()).select_from(PickBet).join(PickLog, PickLog.id == PickBet.pick_id)
+                                 .where(PickBet.user_id == user, PickLog.result.is_(None)))  # fmt: skip
+    else:
+        query = select(PickLog).where(PickLog.result.is_not(None))
+        if since is not None:
+            query = query.where(PickLog.settled_at >= _naive(since))
+        logs, euros, profit_eur, staked_eur = list(session.scalars(query)), False, None, 0.0
+        pending = session.scalar(select(func.count()).where(PickLog.result.is_(None)))
+    decided = [lg for lg in logs if lg.result in ("win", "loss")]
+    units = sum(units_profit(lg) for lg in logs)
+    staked_u = sum(lg.units for lg in decided)
+    clvs = [lg.clv for lg in logs if lg.clv is not None]
+    roi = (profit_eur / staked_eur if staked_eur else 0.0) if euros else (units / staked_u if staked_u else 0.0)
+    return {
+        "user": user, "name": BETTORS[user]["name"] if user else None, "euros": euros,
+        "picks": len(logs), "won": sum(lg.result == "win" for lg in decided), "lost": sum(lg.result == "loss" for lg in decided),
+        "expected": sum(lg.prob for lg in decided), "profit": profit_eur, "units": units, "roi": roi,
+        "bank": bank(session, user) if user else None, "start": BETTORS[user]["bank"] if user else None, "unit": unit(session, datetime.now(UTC), user) if user else None,
+        "settled_total": session.scalar(select(func.count()).where(PickLog.result.is_not(None))), "pending": pending,
+        "clv": sum(clvs) / len(clvs) if clvs else None, "clv_n": len(clvs), "clv_beat": sum(c > 0 for c in clvs),
+    }  # fmt: skip
+
+
+def units_profit(lg: PickLog) -> float:
+    """Ganancia en unidades (lo que publica un tipster): +u·(cuota−1) si gana, −u si pierde, 0 si nulo o devuelto."""
+    if lg.result == "win":
+        return lg.units * (lg.price - 1)
+    return -lg.units if lg.result == "loss" else 0.0
+
+
+GAME_LENGTH = {"nba": timedelta(hours=2, minutes=30), "football": timedelta(hours=1, minutes=55)}  # inicio -> final, aprox.
+
+
+def end_day(sport: str, start: datetime):
+    """Día (hora de Madrid) en que acaba el partido: un NBA de las 22:00 cuenta para el día siguiente."""
+    return (start.replace(tzinfo=UTC) + GAME_LENGTH.get(sport, timedelta(hours=2))).astimezone(MADRID).date()
+
+
+def record(session: Session, since: datetime | None = None) -> dict:
+    """Historial de la herramienta con TODOS los picks (apostados o no), en unidades.
+
+    acierto, cuota media y el acierto necesario para no perder con ella, ROI en unidades, % de picks que
+    batieron al cierre (CLV) y unidades por día (hora de Madrid) para el calendario.
+    """
+    query = select(PickLog, Game.start_time).join(Game, Game.id == PickLog.game_id).where(PickLog.result.is_not(None))
+    if since is not None:
+        query = query.where(PickLog.settled_at >= _naive(since))
+    rows = session.execute(query).all()
+    logs = [lg for lg, _ in rows]
+    decided = [lg for lg in logs if lg.result in ("win", "loss")]
+    won = sum(lg.result == "win" for lg in decided)
+    staked = sum(lg.units for lg in decided)
+    profit = sum(units_profit(lg) for lg in logs)
+    avg_price = sum(lg.price for lg in decided) / len(decided) if decided else None
+    clvs = [lg.clv for lg in logs if lg.clv is not None]
+    days: dict = {}
+    for lg, start in rows:
+        day = end_day(lg.sport, start)
+        days[day] = days.get(day, 0.0) + units_profit(lg)
+    return {
+        "picks": len(logs), "won": won, "lost": len(decided) - won, "hit": won / len(decided) if decided else None,
+        "avg_price": avg_price, "breakeven": 1 / avg_price if avg_price else None, "units": profit,
+        "roi": profit / staked if staked else None, "clv_beat": sum(c > 0 for c in clvs) / len(clvs) if clvs else None,
+        "days": days,
+    }  # fmt: skip

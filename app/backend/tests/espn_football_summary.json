@@ -1,0 +1,455 @@
+{
+ "header": {
+  "competitions": [
+   {
+    "status": {
+     "type": {
+      "name": "STATUS_FULL_TIME"
+     }
+    }
+   }
+  ]
+ },
+ "rosters": [
+  {
+   "homeAway": "home",
+   "team": {
+    "id": "83",
+    "displayName": "Barcelona"
+   },
+   "roster": [
+    {
+     "starter": true,
+     "subbedIn": false,
+     "subbedOut": false,
+     "position": {
+      "name": "Goalkeeper",
+      "displayName": "Goalkeeper",
+      "abbreviation": "G"
+     },
+     "athlete": {
+      "id": "297362",
+      "displayName": "Joan García"
+     },
+     "stats": [
+      {
+       "name": "appearances",
+       "value": 1.0
+      },
+      {
+       "name": "foulsCommitted",
+       "value": 0.0
+      },
+      {
+       "name": "foulsSuffered",
+       "value": 0.0
+      },
+      {
+       "name": "ownGoals",
+       "value": 0.0
+      },
+      {
+       "name": "redCards",
+       "value": 0.0
+      },
+      {
+       "name": "subIns",
+       "value": 0.0
+      },
+      {
+       "name": "yellowCards",
+       "value": 0.0
+      },
+      {
+       "name": "goalsConceded",
+       "value": 2.0
+      },
+      {
+       "name": "saves",
+       "value": 0.0
+      },
+      {
+       "name": "shotsFaced",
+       "value": 0.0
+      },
+      {
+       "name": "goalAssists",
+       "value": 0.0
+      },
+      {
+       "name": "shotsOnTarget",
+       "value": 0.0
+      },
+      {
+       "name": "totalGoals",
+       "value": 0.0
+      },
+      {
+       "name": "totalShots",
+       "value": 0.0
+      }
+     ]
+    },
+    {
+     "starter": true,
+     "subbedIn": false,
+     "subbedOut": false,
+     "position": {
+      "name": "Left Midfielder",
+      "displayName": "Left Midfielder",
+      "abbreviation": "LM"
+     },
+     "athlete": {
+      "id": "250465",
+      "displayName": "Pedri"
+     },
+     "stats": [
+      {
+       "name": "appearances",
+       "value": 1.0
+      },
+      {
+       "name": "foulsCommitted",
+       "value": 0.0
+      },
+      {
+       "name": "foulsSuffered",
+       "value": 4.0
+      },
+      {
+       "name": "ownGoals",
+       "value": 0.0
+      },
+      {
+       "name": "redCards",
+       "value": 0.0
+      },
+      {
+       "name": "subIns",
+       "value": 0.0
+      },
+      {
+       "name": "yellowCards",
+       "value": 0.0
+      },
+      {
+       "name": "goalsConceded",
+       "value": 2.0
+      },
+      {
+       "name": "shotsFaced",
+       "value": 0.0
+      },
+      {
+       "name": "goalAssists",
+       "value": 1.0
+      },
+      {
+       "name": "offsides",
+       "value": 0.0
+      },
+      {
+       "name": "shotsOnTarget",
+       "value": 0.0
+      },
+      {
+       "name": "totalGoals",
+       "value": 0.0
+      },
+      {
+       "name": "totalShots",
+       "value": 1.0
+      }
+     ],
+     "plays": [
+      {
+       "clock": {
+        "displayValue": "57'"
+       },
+       "scoringPlay": true,
+       "substitution": false,
+       "redCard": false,
+       "yellowCard": false,
+       "penaltyKick": false,
+       "ownGoal": false,
+       "didAssist": true
+      }
+     ]
+    },
+    {
+     "starter": true,
+     "subbedIn": false,
+     "subbedOut": true,
+     "position": {
+      "name": "Right Midfielder",
+      "displayName": "Right Midfielder",
+      "abbreviation": "RM"
+     },
+     "athlete": {
+      "id": "354334",
+      "displayName": "Fermín López"
+     },
+     "stats": [
+      {
+       "name": "appearances",
+       "value": 1.0
+      },
+      {
+       "name": "foulsCommitted",
+       "value": 3.0
+      },
+      {
+       "name": "foulsSuffered",
+       "value": 2.0
+      },
+      {
+       "name": "ownGoals",
+       "value": 0.0
+      },
+      {
+       "name": "redCards",
+       "value": 1.0
+      },
+      {
+       "name": "subIns",
+       "value": 0.0
+      },
+      {
+       "name": "yellowCards",
+       "value": 0.0
+      },
+      {
+       "name": "goalsConceded",
+       "value": 2.0
+      },
+      {
+       "name": "shotsFaced",
+       "value": 0.0
+      },
+      {
+       "name": "goalAssists",
+       "value": 0.0
+      },
+      {
+       "name": "offsides",
+       "value": 0.0
+      },
+      {
+       "name": "shotsOnTarget",
+       "value": 2.0
+      },
+      {
+       "name": "totalGoals",
+       "value": 1.0
+      },
+      {
+       "name": "totalShots",
+       "value": 3.0
+      }
+     ],
+     "plays": [
+      {
+       "clock": {
+        "displayValue": "61'"
+       },
+       "scoringPlay": true,
+       "substitution": false,
+       "redCard": false,
+       "yellowCard": false,
+       "penaltyKick": false,
+       "ownGoal": false,
+       "didScore": true
+      },
+      {
+       "clock": {
+        "displayValue": "68'"
+       },
+       "scoringPlay": false,
+       "substitution": true,
+       "redCard": false,
+       "yellowCard": false,
+       "penaltyKick": false,
+       "ownGoal": false
+      },
+      {
+       "clock": {
+        "displayValue": "75'"
+       },
+       "scoringPlay": false,
+       "substitution": false,
+       "redCard": true,
+       "yellowCard": false,
+       "penaltyKick": false,
+       "ownGoal": false
+      }
+     ]
+    },
+    {
+     "starter": false,
+     "subbedIn": true,
+     "subbedOut": false,
+     "position": {
+      "name": "Substitute",
+      "displayName": "Substitute",
+      "abbreviation": "SUB"
+     },
+     "athlete": {
+      "id": "227765",
+      "displayName": "Dani Olmo"
+     },
+     "stats": [
+      {
+       "name": "appearances",
+       "value": 1.0
+      },
+      {
+       "name": "foulsCommitted",
+       "value": 1.0
+      },
+      {
+       "name": "foulsSuffered",
+       "value": 1.0
+      },
+      {
+       "name": "ownGoals",
+       "value": 0.0
+      },
+      {
+       "name": "redCards",
+       "value": 0.0
+      },
+      {
+       "name": "subIns",
+       "value": 1.0
+      },
+      {
+       "name": "yellowCards",
+       "value": 0.0
+      },
+      {
+       "name": "goalsConceded",
+       "value": 0.0
+      },
+      {
+       "name": "shotsFaced",
+       "value": 0.0
+      },
+      {
+       "name": "goalAssists",
+       "value": 0.0
+      },
+      {
+       "name": "offsides",
+       "value": 0.0
+      },
+      {
+       "name": "shotsOnTarget",
+       "value": 1.0
+      },
+      {
+       "name": "totalGoals",
+       "value": 0.0
+      },
+      {
+       "name": "totalShots",
+       "value": 2.0
+      }
+     ],
+     "plays": [
+      {
+       "clock": {
+        "displayValue": "68'"
+       },
+       "scoringPlay": false,
+       "substitution": true,
+       "redCard": false,
+       "yellowCard": false,
+       "penaltyKick": false,
+       "ownGoal": false
+      }
+     ]
+    },
+    {
+     "starter": false,
+     "subbedIn": false,
+     "subbedOut": false,
+     "position": {
+      "name": "Substitute",
+      "displayName": "Substitute",
+      "abbreviation": "SUB"
+     },
+     "athlete": {
+      "id": "368992",
+      "displayName": "Pau Cubarsí"
+     },
+     "stats": [
+      {
+       "name": "appearances",
+       "value": 0.0
+      },
+      {
+       "name": "foulsCommitted",
+       "value": 0.0
+      },
+      {
+       "name": "foulsSuffered",
+       "value": 0.0
+      },
+      {
+       "name": "ownGoals",
+       "value": 0.0
+      },
+      {
+       "name": "redCards",
+       "value": 0.0
+      },
+      {
+       "name": "subIns",
+       "value": 0.0
+      },
+      {
+       "name": "yellowCards",
+       "value": 0.0
+      },
+      {
+       "name": "goalsConceded",
+       "value": 0.0
+      },
+      {
+       "name": "shotsFaced",
+       "value": 0.0
+      },
+      {
+       "name": "goalAssists",
+       "value": 0.0
+      },
+      {
+       "name": "offsides",
+       "value": 0.0
+      },
+      {
+       "name": "shotsOnTarget",
+       "value": 0.0
+      },
+      {
+       "name": "totalGoals",
+       "value": 0.0
+      },
+      {
+       "name": "totalShots",
+       "value": 0.0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "homeAway": "away",
+   "team": {
+    "id": "102",
+    "displayName": "Villarreal"
+   },
+   "roster": []
+  }
+ ]
+}
