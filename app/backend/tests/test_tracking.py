@@ -168,7 +168,8 @@ def test_tool_record_in_units(session):
     _setup(session, score=(110, 100))
     session.add(PlayerGameStats(player_id=1, game_id=1, team_id=1, stats={"pts": 12}))
     _log(session, units=2.0)                    # gana: +2 · 0,92
-    _log(session, key="pick:1:2", units=1.0, line=20.5)  # pierde: −1
+    # pierde: −1. Retirado (bajó la cuota) y aun así cuenta: desde que lo descubrimos, el pick es de la herramienta
+    _log(session, key="pick:1:2", units=1.0, line=20.5, withdrawn_at=NOW)
     tracking.settle(session, NOW)
     r = tracking.record(session)
     assert (r["won"], r["lost"], r["hit"]) == (1, 1, 0.5)
