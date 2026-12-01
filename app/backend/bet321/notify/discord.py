@@ -196,6 +196,30 @@ def _ue(x: float) -> str:
 
 
 TWEET_MAX = 280
+TWEET_STAT = {  # abreviaturas de los tweets de picks, como los publica el usuario
+    "player_points": "pts", "player_rebounds": "reb", "player_assists": "ast", "player_threes": "triples",
+    "player_points_rebounds_assists": "PRA", "player_steals": "robos", "player_blocks": "tapones",
+    "player_goals": "goles", "player_shots_on_target": "tiros a puerta", "player_fouls": "faltas", "player_cards": "tarjetas",
+}  # fmt: skip
+PICKS_PER_TWEET = 5  # con 5 líneas cabe en 280; con 10 no
+
+
+def tweet_pick_line(pick: dict) -> str:
+    """ "🎯 Ausar Thompson -25.5 PRA @ 1.96 (1U)": nombre, línea, estadística, cuota y unidades (con punto)."""
+    units = f"{pick['units']:g}U" if pick.get("units") else ""
+    if pick.get("player"):
+        sign = "-" if pick["side"] == "under" else "+"
+        what = f"{pick['player']['name']} {sign}{pick['line']:g} {TWEET_STAT.get(pick['market'], pick['market'])}"
+    else:
+        what = bet_text(pick).replace("−", "-")
+    return f"🎯 {what} @ {pick['price']:.2f}" + (f" ({units})" if units else "")
+
+
+def pick_tweets(title: str, picks: list[dict]) -> list[str]:
+    """Hilo de tweets de 5 picks: "🚨 PICKS NBA (01/12) 🚨 (1/2) 👇" y una línea por pick."""
+    groups = [picks[i : i + PICKS_PER_TWEET] for i in range(0, len(picks), PICKS_PER_TWEET)]
+    return [f"🚨 {title} 🚨 ({i}/{len(groups)}) 👇\n\n" + "\n".join(tweet_pick_line(p) for p in g)
+            for i, g in enumerate(groups, 1)]  # fmt: skip
 
 
 def tweet_len(text: str) -> int:

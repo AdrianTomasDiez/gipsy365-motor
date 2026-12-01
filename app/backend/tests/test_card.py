@@ -67,3 +67,9 @@ def test_render_summary_for_x():
     rows = [("win", "−23,5 PRA Terrence Shannon Jr", 1.98, 1.5, 1.47), ("loss", "−2,5 rebotes Bones Hyland", 1.84, 1.5, -1.5)] * 4
     month = {"won": 7, "lost": 3, "hit": 0.7, "roi": 0.35, "units": 4.2}
     assert _png(render_summary("30/11", rows, "Noviembre", month)).size == (1200, 675)  # 16:9, lo que X enseña entero
+
+
+def test_render_pick_list():
+    rows = [{"photo": None, "bet": "+13,5 puntos Kelly Oubre Jr.", "price": 2.6, "bookmaker": "LeoVegas", "units": 1.5}] * 10
+    from bet321.notify.card import render_pick_list
+    assert _png(render_pick_list("Picks NBA · 02/12", rows)).size == (1200, 150 + 82 * 10 + 60)

@@ -169,27 +169,53 @@ def send_alerts(dry_run: bool = False) -> dict[str, list[str]]:
             n = discord.send(url, embeds, content, [_image(s, channel, item) for _, _, item in shown])
             result[channel] = [k for k, _, _ in shown[:n]]
             _store(s, channel, result[channel])
-        if not dry_run:
+        if not dry_run and sent_picks:
             _post_star(s, sent_picks)
+            post_tweets(s, sent_picks)
     return result
 
 
+def post_tweets(session, sent: list[tuple[str, dict]]) -> None:
+    """#tweets (solo el dueño): para publicar en X los picks recién enviados. Por deporte, una imagen resumen y un
+    mensaje por tweet (texto para copiar y las tarjetas de sus 5 picks)."""
+    if not (url := _webhook("TWEETS")):
+        return
+    for sport, label in (("nba", "NBA"), ("football", "FÚTBOL")):
+        items = sorted(((c, p) for c, p in sent if p["game"]["sport"] == sport), key=lambda i: -i[1]["edge"])
+        if not items:
+            continue
+        day = datetime.fromisoformat(items[0][1]["game"]["start_time"]).astimezone(MADRID)
+        title = f"PICKS {label} ({day:%d/%m})"
+        try:
+            rows = [{"photo": images.for_pick(session, p)["photo"], "bet": discord.bet_text(p), "price": p["price"],
+                     "bookmaker": p["bookmaker"], "units": p.get("units")} for _, p in items]  # fmt: skip
+            discord.send_files(url, f"**{title}** · imagen resumen", [("resumen.png", card.render_pick_list(title, rows))])
+        except Exception:  # sin resumen, los tweets salen igual
+            log.exception("Pick list image failed")
+        for i, text in enumerate(discord.pick_tweets(title, [p for _, p in items])):
+            group = items[i * discord.PICKS_PER_TWEET : (i + 1) * discord.PICKS_PER_TWEET]
+            cards = [(f"pick{j + 1}.png", png) for j, (c, p) in enumerate(group) if (png := _image(session, c, p))]
+            discord.send_files(url, f"```\n{text}\n```", cards)
+
+
 def _post_star(session, sent: list[tuple[str, dict]]) -> None:
-    """⭐ El mejor pick de cada jornada (el de más ventaja entre los enviados), solo, en #pick-estrella; uno por jornada.
+    """⭐ El mejor pick de cada jornada y deporte (el de más ventaja entre los enviados), solo, en #estrella-nba o
+    #estrella-futbol; uno por jornada y deporte.
 
     shortcut: elige entre los picks de la primera tanda de la jornada; si luego sale uno mejor, no lo cambia.
     """
     by_day = defaultdict(list)
     for channel, pick in sent:
-        by_day[matchday(pick["game"]["start_time"])].append((channel, pick))
-    for day, items in by_day.items():
-        key = f"star:{day}"
-        if session.scalar(select(AlertSent.id).where(AlertSent.key == key)) or not (url := _webhook("STAR")):
+        by_day[(pick["game"]["sport"], matchday(pick["game"]["start_time"]))].append((channel, pick))
+    for (sport, day), items in by_day.items():
+        key = f"star:{sport}:{day}"
+        star = "STAR_NBA" if sport == "nba" else "STAR_FOOTBALL"
+        if session.scalar(select(AlertSent.id).where(AlertSent.key == key)) or not (url := _webhook(star)):
             continue
         channel, pick = max(items, key=lambda i: i[1]["edge"])
         embed = discord.pick_embed(pick) | {"title": f"⭐ PICK ESTRELLA · {discord.bet_text(pick)}"}
         if discord.send_one(url, embed, _image(session, channel, pick)):
-            _store(session, "STAR", [key])
+            _store(session, star, [key])
 
 
 def post_history(session, done: list, now: datetime | None = None) -> bool:
