@@ -2,6 +2,7 @@
 
 import calendar
 import io
+import math
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -99,9 +100,7 @@ def render(bet: dict, games: list[dict] | None = None, stat: str | None = None) 
         d.text((W - 40, H_BASE + 6), f"{hits}/{len(values)} cumplen la apuesta", font=_font(18, True),
                fill=GREEN if hits * 2 > len(values) else RED, anchor="ra")
         _chart(d, H_BASE + 40, values, bet["side"], bet["line"])
-    buf = io.BytesIO()
-    img.save(buf, "PNG")
-    return buf.getvalue()
+    return _png(img)
 
 
 
@@ -242,9 +241,32 @@ def _rate_colors(p: float | None):
     return (N_GREEN, N_GREEN_CORE) if p >= 0.6 else (N_AMBER, N_AMBER_CORE) if p >= 0.5 else (N_RED, N_RED_CORE)
 
 
+WATERMARK_ALPHA = 30  # de 255: se nota si alguien copia la imagen, pero se lee todo
+
+
+def _watermark(img: Image.Image) -> Image.Image:
+    """Logo y GIPSY365 semitransparentes en diagonal (de abajo a la izquierda a arriba a la derecha), en el centro."""
+    W, H = img.size
+    size = max(40, int(min(W, H) * 0.17))
+    font = _nfont(int(size / 0.78))  # Orbitron a `size` px
+    side = int((W**2 + H**2) ** 0.5)
+    layer = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    text_w = d.textlength(APP, font=font)
+    r = int(size * 0.55)
+    x0 = (side - (text_w + 2 * r + size * 0.4)) / 2
+    _logo(layer, int(x0 + r), side // 2, r, alpha=WATERMARK_ALPHA + 20)
+    d.text((x0 + 2 * r + size * 0.4, side / 2), APP, font=font, fill=(255, 255, 255, WATERMARK_ALPHA), anchor="lm")
+    layer = layer.rotate(math.degrees(math.atan2(H, W)), resample=Image.BICUBIC)
+    out = img.convert("RGBA")
+    out.alpha_composite(layer.crop(((side - W) // 2, (side - H) // 2, (side - W) // 2 + W, (side - H) // 2 + H)))
+    return out
+
+
 def _png(img: Image.Image) -> bytes:
+    """Todas las imágenes de Gipsy365 salen por aquí: con la marca de agua."""
     buf = io.BytesIO()
-    img.convert("RGB").save(buf, "PNG")
+    _watermark(img).convert("RGB").save(buf, "PNG")
     return buf.getvalue()
 
 

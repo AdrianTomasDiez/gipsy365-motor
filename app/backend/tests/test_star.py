@@ -31,5 +31,6 @@ def test_tweets_channel_gets_summary_and_threads_of_five(session, monkeypatch):
                             "player": {"name": f"J{i}"}, "side": "over", "line": 10.5, "market": "player_points",
                             "price": 1.9, "bookmaker": "Winamax", "units": 1.0}) for i in range(7)]
     alerts.post_tweets(session, picks)
-    assert sent[0] == ("**PICKS NBA (02/12)** · imagen resumen", 1)
-    assert sent[1][0].startswith("```\n🚨 PICKS NBA (02/12) 🚨 (1/2) 👇") and sent[1][1] == 5 and sent[2][1] == 2
+    # un mensaje por tweet: su resumen (de sus 5 picks) y sus tarjetas
+    assert len(sent) == 2 and sent[0][0].startswith("```\n🚨 PICKS NBA (02/12) 🚨 (1/2) 👇")
+    assert sent[0][1] == 1 + 5 and sent[1][1] == 1 + 2

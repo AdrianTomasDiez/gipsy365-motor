@@ -176,8 +176,8 @@ def send_alerts(dry_run: bool = False) -> dict[str, list[str]]:
 
 
 def post_tweets(session, sent: list[tuple[str, dict]]) -> None:
-    """#tweets (solo el dueño): para publicar en X los picks recién enviados. Por deporte, una imagen resumen y un
-    mensaje por tweet (texto para copiar y las tarjetas de sus 5 picks)."""
+    """#tweets (solo el dueño): para publicar en X los picks recién enviados, por deporte y de 5 en 5 (un tweet):
+    cada mensaje lleva el texto para copiar, la imagen resumen de esos 5 picks y sus tarjetas."""
     if not (url := _webhook("TWEETS")):
         return
     for sport, label in (("nba", "NBA"), ("football", "FÚTBOL")):
@@ -186,16 +186,17 @@ def post_tweets(session, sent: list[tuple[str, dict]]) -> None:
             continue
         day = datetime.fromisoformat(items[0][1]["game"]["start_time"]).astimezone(MADRID)
         title = f"PICKS {label} ({day:%d/%m})"
-        try:
-            rows = [{"photo": images.for_pick(session, p)["photo"], "bet": discord.bet_text(p), "price": p["price"],
-                     "bookmaker": p["bookmaker"], "units": p.get("units")} for _, p in items]  # fmt: skip
-            discord.send_files(url, f"**{title}** · imagen resumen", [("resumen.png", card.render_pick_list(title, rows))])
-        except Exception:  # sin resumen, los tweets salen igual
-            log.exception("Pick list image failed")
         for i, text in enumerate(discord.pick_tweets(title, [p for _, p in items])):
             group = items[i * discord.PICKS_PER_TWEET : (i + 1) * discord.PICKS_PER_TWEET]
-            cards = [(f"pick{j + 1}.png", png) for j, (c, p) in enumerate(group) if (png := _image(session, c, p))]
-            discord.send_files(url, f"```\n{text}\n```", cards)
+            files = []
+            try:
+                rows = [{"photo": images.for_pick(session, p)["photo"], "bet": discord.bet_text(p), "price": p["price"],
+                         "bookmaker": p["bookmaker"], "units": p.get("units")} for _, p in group]  # fmt: skip
+                files.append(("resumen.png", card.render_pick_list(title, rows)))
+            except Exception:  # sin resumen, el tweet sale igual
+                log.exception("Pick list image failed")
+            files += [(f"pick{j + 1}.png", png) for j, (c, p) in enumerate(group) if (png := _image(session, c, p))]
+            discord.send_files(url, f"```\n{text}\n```", files)
 
 
 def _post_star(session, sent: list[tuple[str, dict]]) -> None:
