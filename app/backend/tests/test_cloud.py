@@ -8,7 +8,7 @@ NOW = datetime(2026, 12, 2, 9, 30, tzinfo=UTC)  # 10:30 en Madrid
 def test_tick_runs_morning_and_each_slot_once(monkeypatch):
     calls = []
     monkeypatch.setattr(cloud.sch, "_step", lambda fn, *a: calls.append(fn.__name__))
-    slot = NOW + timedelta(minutes=40)
+    slot = NOW + timedelta(minutes=10)
     monkeypatch.setattr(cloud, "_slots", lambda now: [(slot, {"basketball_nba"}), (NOW + timedelta(hours=5), {"x"})])
     did = cloud.tick(NOW)
     assert did[0] == "mañana" and did[1].startswith("franja") and "settle_and_report" in calls

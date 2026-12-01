@@ -26,7 +26,7 @@ from bet321.notify import alerts
 log = logging.getLogger(__name__)
 
 MORNING = time(10, 0)  # hora de Madrid: los partidos de la noche americana ya han terminado
-AHEAD = timedelta(minutes=60)  # GitHub pasa cada hora: se actualiza en la pasada anterior a la franja
+AHEAD = timedelta(minutes=15)  # una pasada cada 15 min: se actualiza en la pasada justo antes de la franja
 LATE = timedelta(minutes=15)  # o en la primera después, si GitHub se retrasó
 ODDSPAPI_TURNS = ["betway.es", "bwin.es"]  # se turnan la segunda casa de OddsPapi (Bet365 va siempre)
 

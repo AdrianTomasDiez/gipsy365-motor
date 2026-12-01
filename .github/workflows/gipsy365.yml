@@ -1,10 +1,7 @@
 name: Gipsy365
-# Cada hora de 9:20 a 0:20 (hora de Madrid en invierno; en verano, una hora más tarde): ver bet321/cloud.py.
-# Si GitHub deja de lanzarlo solo (pasó el 01/12 tras desactivarlo y activarlo), un commit que toque este archivo lo reactiva.
+# Una pasada cada 15 min de 9:00 a 0:45 (hora de Madrid en invierno): ver bet321/cloud.py.
 on:
-  schedule:
-    - cron: "20 8-23 * * *"
-  workflow_dispatch:
+  workflow_dispatch:  # lo lanza el Worker de Cloudflare cada 15 min (el horario propio de GitHub no funcionaba)
 concurrency:
   group: gipsy365  # nunca dos pasadas a la vez
   cancel-in-progress: false
