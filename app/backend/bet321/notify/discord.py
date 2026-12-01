@@ -338,22 +338,35 @@ def send_one(url: str, embed: dict, image: bytes | None = None, thread_name: str
     return str(data["channel_id"]), str(data["id"])
 
 
-def _bot(method: str, path: str) -> httpx.Response | None:
-    """Llamada a la API de Discord con el bot (reacciones). Sin token o con error de red devuelve None."""
+def _bot(method: str, path: str, body: dict | None = None) -> httpx.Response | None:
+    """Llamada a la API de Discord con el bot (reacciones, foros). Sin token o con error de red devuelve None."""
     token = os.environ.get("DISCORD_BOT_TOKEN")
     if not token:
         return None
     try:
-        r = httpx.request(method, BOT_API + path, headers={"Authorization": f"Bot {token}"}, timeout=15)
+        r = httpx.request(method, BOT_API + path, json=body, headers={"Authorization": f"Bot {token}"}, timeout=15)
         if r.status_code == 429:
             time.sleep(float(r.json().get("retry_after", 1)))
-            r = httpx.request(method, BOT_API + path, headers={"Authorization": f"Bot {token}"}, timeout=15)
+            r = httpx.request(method, BOT_API + path, json=body, headers={"Authorization": f"Bot {token}"}, timeout=15)
     except httpx.HTTPError as e:
         log.warning("Discord bot call failed: %s", type(e).__name__)
         return None
     if r.is_error:
         log.warning("Discord bot HTTP %s on %s", r.status_code, method)
     return r
+
+
+def strike(text: str) -> str:
+    """Texto tachado que se ve también donde Discord no usa Markdown (títulos de las publicaciones del foro)."""
+    return "".join(c + "̶" if not c.isspace() else c for c in text)
+
+
+def withdraw_pick(channel_id: str, message_id: str, title: str, reason: str) -> bool:
+    """Tacha un pick sin borrarlo: aviso dentro de su publicación y, en un foro, el título tachado."""
+    r = _bot("POST", f"/channels/{channel_id}/messages", {"content": reason})
+    if channel_id == message_id:  # foro: la publicación es el canal del pick
+        _bot("PATCH", f"/channels/{channel_id}", {"name": ("❌ " + strike(title))[:100]})
+    return r is not None and r.is_success
 
 
 def delete_pick(url: str, channel_id: str, message_id: str) -> bool:

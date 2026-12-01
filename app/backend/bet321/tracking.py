@@ -25,6 +25,7 @@ DAY_CAP = 0.10
 STOP = 0.70  # por debajo del 70 % de la banca inicial no se recomienda apostar
 NO_STATS_VOID = timedelta(hours=48)  # partido acabado y sin stats del jugador: no jugó, apuesta nula
 MADRID = ZoneInfo("Europe/Madrid")
+FRESH = timedelta(minutes=5)  # una descarga de una casa tarda menos: más viejo = de una descarga anterior
 
 
 def _naive(dt: datetime) -> datetime:
@@ -130,14 +131,37 @@ def log(session: Session, key: str, pick: dict, now: datetime, where: tuple[str,
     ))  # fmt: skip
 
 
-def bet_price(session: Session, lg: PickLog, at: datetime) -> float | None:
-    """Cuota de la casa del pick en la última descarga antes de `at` (cuando se vio la ✅); None si no hay."""
-    return session.scalar(select(Odds.price).where(
+def _last_odds(session: Session, lg: PickLog, at: datetime) -> Odds | None:
+    """Última descarga antes de `at` de la cuota del pick en su casa (mismo mercado, lado y línea)."""
+    return session.scalar(select(Odds).where(
         Odds.game_id == lg.game_id, Odds.market == lg.market, Odds.bookmaker == lg.bookmaker, Odds.side == lg.side,
         Odds.player_id.is_(None) if lg.player_id is None else Odds.player_id == lg.player_id,
         Odds.line.is_(None) if lg.line is None else Odds.line == lg.line,
         Odds.fetched_at <= _naive(at),
     ).order_by(Odds.fetched_at.desc()).limit(1))  # fmt: skip
+
+
+def bet_price(session: Session, lg: PickLog, at: datetime) -> float | None:
+    """Cuota de la casa del pick en la última descarga antes de `at` (cuando se vio la ✅); None si no hay."""
+    return (o := _last_odds(session, lg, at)) and o.price
+
+
+def lost_value(session: Session, now: datetime) -> list[tuple[PickLog, float]]:
+    """Picks aún no empezados ni retirados cuya casa ya paga menos de min_price: [(pick, cuota de ahora)].
+    Solo con la cuota de la última descarga de esa casa: si ya no ofrece la línea, su cuota vieja no cuenta."""
+    rows = session.scalars(
+        select(PickLog).join(Game, Game.id == PickLog.game_id)
+        .where(PickLog.result.is_(None), PickLog.withdrawn_at.is_(None), PickLog.min_price.is_not(None),
+               Game.start_time > _naive(now))
+    ).all()  # fmt: skip
+    out = []
+    for lg in rows:
+        o = _last_odds(session, lg, now)
+        latest = o and session.scalar(select(func.max(Odds.fetched_at)).where(
+            Odds.game_id == lg.game_id, Odds.bookmaker == lg.bookmaker, Odds.fetched_at <= _naive(now)))  # fmt: skip
+        if o and o.price < lg.min_price and latest - o.fetched_at < FRESH:
+            out.append((lg, o.price))
+    return out
 
 
 def fix_price(session: Session, text: str, price: float, user: str = OWNER) -> list[str]:

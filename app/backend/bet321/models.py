@@ -141,6 +141,8 @@ class PickLog(Base):
     message_id: Mapped[str | None]
     placed: Mapped[bool | None]  # None/False = no apostado; solo los apostados cuentan para la banca
     bet: Mapped[str | None]  # la apuesta en una línea ("−3,5 rebotes Kris Murray"), para el registro
+    # retirado antes del partido porque su cuota bajó de min_price: tachado en Discord, deja hueco para otro pick
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class PickBet(Base):

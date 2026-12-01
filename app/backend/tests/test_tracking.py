@@ -272,3 +272,26 @@ def test_bet_keeps_the_price_seen_when_marked_and_can_be_fixed(session):
     (line,) = tracking.fix_price(session, "P ·", 1.85)
     bet = session.scalar(select(PickBet))
     assert bet.price == 1.85 and bet.locked and "1.85" in line
+
+
+def test_pick_that_loses_value_is_struck_and_frees_its_slot(session, monkeypatch):
+    calls = []
+    monkeypatch.setattr(discord, "_bot", lambda method, path, body=None: calls.append((method, path, body)) or
+                        type("R", (), {"is_success": True})())
+    _setup(session, start=datetime.now(UTC) + timedelta(hours=3))
+    _log(session, channel_id="t1", message_id="t1", min_price=1.85, bet="+8,5 puntos P", sent_at=datetime.now(UTC))
+    session.add(Odds(game_id=1, market="player_points", player_id=1, line=8.5, side="over", bookmaker="Winamax",
+                     price=1.90, fetched_at=datetime.now(UTC).replace(tzinfo=None)))
+    session.commit()
+    day = alerts.matchday(datetime.now(UTC) + timedelta(hours=3))
+    assert alerts.withdraw_lost() == 0 and alerts._picks_by_matchday(session, "nba")[day] == 1  # 1,90: aún vale
+    session.add(Odds(game_id=1, market="player_points", player_id=1, line=8.5, side="over", bookmaker="Winamax",
+                     price=1.75, fetched_at=(datetime.now(UTC) + timedelta(seconds=1)).replace(tzinfo=None)))
+    session.commit()
+    assert alerts.withdraw_lost(datetime.now(UTC) + timedelta(minutes=1)) == 1
+    (_, _, msg), (method, path, rename) = calls
+    assert "1,75" in msg["content"] and "1,85" in msg["content"] and (method, path) == ("PATCH", "/channels/t1")
+    assert rename["name"].startswith("❌ +̶8̶,̶5̶")
+    session.expire_all()
+    assert alerts._picks_by_matchday(session, "nba")[day] == 0  # deja hueco para otro pick
+    assert alerts.withdraw_lost(datetime.now(UTC) + timedelta(minutes=2)) == 0  # una sola vez

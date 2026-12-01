@@ -8,7 +8,7 @@ En cada pasada:
 - si un grupo de partidos empieza en la próxima hora: actualización completa de cuotas (OddsPapi, The Odds API,
   Winamax) y bajas;
 - si no: Winamax, LeoVegas, Paf y bajas, que son gratis, para ver antes los cambios de cuota;
-- siempre: picks nuevos y las ✅ que guardó el Worker de Cloudflare.
+- siempre: retirar (tachar) los picks que han perdido valor, picks nuevos y las ✅ que guardó el Worker de Cloudflare.
 Las marcas "cloud:..." en alerts_sent evitan repetir una tarea si GitHub lanza dos pasadas seguidas.
 """
 
@@ -116,6 +116,7 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(winamax.sync, True)
     sch._step(kambi.sync)  # LeoVegas y Paf: gratis y sin límite
     sch._step(espn.sync_injuries)
+    sch._step(alerts.withdraw_lost)  # antes de los picks nuevos: los retirados dejan hueco
     sch._step(alerts.safe_send_alerts)  # picks nuevos (y los registra en el Worker)
     sch._step(alerts.check_placed)  # ✅ en vivo y las que guardó el Worker con el PC apagado
     return did + ["Winamax", "LeoVegas y Paf", "bajas", "picks", "✅"]

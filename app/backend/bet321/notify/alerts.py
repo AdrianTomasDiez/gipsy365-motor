@@ -109,7 +109,8 @@ def matchday(start: datetime | str) -> date:
 
 
 def _picks_by_matchday(session, sport: str) -> Counter:
-    rows = session.execute(select(Game.start_time).join(PickLog, PickLog.game_id == Game.id).where(PickLog.sport == sport))
+    rows = session.execute(select(Game.start_time).join(PickLog, PickLog.game_id == Game.id)
+                           .where(PickLog.sport == sport, PickLog.withdrawn_at.is_(None)))  # los retirados dejan hueco
     return Counter(matchday(start) for (start,) in rows)
 
 
@@ -284,6 +285,27 @@ def check_placed() -> int:
     if changed:
         log.info("Placed picks changed: %d", changed)
     return changed
+
+
+def withdraw_lost(now: datetime | None = None) -> int:
+    """Retira los picks cuya cuota ha bajado de la mínima con valor: se tachan y dejan hueco para otro pick."""
+    now = now or datetime.now(UTC)
+    done = 0
+    with SessionLocal() as s:
+        for lg, price in tracking.lost_value(s, now):
+            if not lg.message_id:
+                continue
+            c = lambda x: f"{x:.2f}".replace(".", ",")  # coma solo en la cuota ("Jr." se queda)
+            title = f"{lg.bet or lg.title} · {c(lg.price)} {lg.bookmaker}"
+            reason = (f"❌ **Retirado: ya no tiene valor.** {lg.bookmaker} paga {c(price)} y por debajo de "
+                      f"{c(lg.min_price)} no compensa. Si ya lo apostaste, sigue contando.")
+            if discord.withdraw_pick(lg.channel_id, lg.message_id, title, reason):
+                lg.withdrawn_at = now
+                s.commit()
+                done += 1
+    if done:
+        log.info("Withdrawn picks: %d", done)
+    return done
 
 
 REPORTS_FROM = datetime(2026, 12, 1, 12, tzinfo=UTC)  # lo liquidado antes ya salió en el aviso de las 10:00
