@@ -130,6 +130,26 @@ def log(session: Session, key: str, pick: dict, now: datetime, where: tuple[str,
     ))  # fmt: skip
 
 
+def bet_price(session: Session, lg: PickLog, at: datetime) -> float | None:
+    """Cuota de la casa del pick en la última descarga antes de `at` (cuando se vio la ✅); None si no hay."""
+    return session.scalar(select(Odds.price).where(
+        Odds.game_id == lg.game_id, Odds.market == lg.market, Odds.bookmaker == lg.bookmaker, Odds.side == lg.side,
+        Odds.player_id.is_(None) if lg.player_id is None else Odds.player_id == lg.player_id,
+        Odds.line.is_(None) if lg.line is None else Odds.line == lg.line,
+        Odds.fetched_at <= _naive(at),
+    ).order_by(Odds.fetched_at.desc()).limit(1))  # fmt: skip
+
+
+def fix_price(session: Session, text: str, price: float, user: str = OWNER) -> list[str]:
+    """Corrige a mano la cuota real de las apuestas de `user` cuyo pick contiene `text` (las más recientes primero).
+    Solo cambia si hay exactamente una; si no, devuelve las candidatas para afinar la búsqueda."""
+    rows = session.execute(_bets(session, user).where(PickLog.title.ilike(f"%{text}%")).order_by(PickLog.sent_at.desc())).all()
+    if len(rows) == 1:
+        rows[0][0].price, rows[0][0].locked = price, True  # locked: que una ✅ que falte no la borre
+        session.commit()
+    return [f"{lg.sent_at:%d/%m} · {lg.title} · {lg.bookmaker} {bet.price or lg.price:.2f}" for bet, lg in rows]
+
+
 def update_placed(session: Session, reactors, now: datetime | None = None) -> int:
     """Apunta quién ha apostado cada pick según sus reacciones ✅; solo hasta que empieza el partido.
 
@@ -149,7 +169,8 @@ def update_placed(session: Session, reactors, now: datetime | None = None) -> in
         have = {b.user_id: b for b in session.scalars(select(PickBet).where(PickBet.pick_id == lg.id))}
         for user in BETTORS:
             if user in who and user not in have:
-                session.add(PickBet(pick_id=lg.id, user_id=user, stake=euros_for(session, user, lg.units, now), placed_at=now))
+                session.add(PickBet(pick_id=lg.id, user_id=user, stake=euros_for(session, user, lg.units, now),
+                                    price=bet_price(session, lg, now), placed_at=now))
                 session.flush()  # para que el tope del día cuente esta apuesta en la siguiente
                 changed += 1
             elif user not in who and user in have and not have[user].locked:
@@ -177,7 +198,8 @@ def add_frozen(session: Session, frozen: dict[str, list[str]], now: datetime | N
         at = start.replace(tzinfo=UTC)  # cuenta para el tope del día del partido, no del de hoy
         for user in BETTORS:
             if user in who and user not in have:
-                session.add(PickBet(pick_id=lg.id, user_id=user, stake=euros_for(session, user, lg.units, at), placed_at=at))
+                session.add(PickBet(pick_id=lg.id, user_id=user, stake=euros_for(session, user, lg.units, at),
+                                    price=bet_price(session, lg, at), placed_at=at))
                 session.flush()
                 added += 1
         lg.placed = bool(lg.placed) or OWNER in who
@@ -337,3 +359,23 @@ def record(session: Session, since: datetime | None = None) -> dict:
         "roi": profit / staked if staked else None, "clv_beat": sum(c > 0 for c in clvs) / len(clvs) if clvs else None,
         "days": days,
     }  # fmt: skip
+
+
+if __name__ == "__main__":
+    # Corregir la cuota real de una apuesta: uv run python -m bet321.tracking "Sengun" 1.85 [--persona nombre]
+    import argparse
+
+    from bet321.db import SessionLocal
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("texto", help="parte del título del pick (jugador o partido)")
+    parser.add_argument("cuota", type=float)
+    parser.add_argument("--persona", help="nombre en GIPSY_BETTORS (por defecto, el dueño)")
+    args = parser.parse_args()
+    who = next((u for u, b in BETTORS.items() if b["name"] == args.persona), None) if args.persona else OWNER
+    if who is None:
+        parser.error(f"no hay ninguna persona llamada {args.persona}")
+    with SessionLocal() as s:
+        found = fix_price(s, args.texto, args.cuota, who)
+    print("Corregida:" if len(found) == 1 else "Ninguna coincide." if not found else "Varias coinciden, afina el texto:")
+    print("\n".join(found))

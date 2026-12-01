@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import select
 
 from bet321 import tracking
-from bet321.models import Game, PickBet, PickLog, Player, PlayerGameStats, Team
+from bet321.models import Game, Odds, PickBet, PickLog, Player, PlayerGameStats, Team
 from bet321.notify import alerts, discord
 
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)  # miércoles
@@ -185,7 +185,8 @@ def test_history_channel_after_settlement(session, monkeypatch):
     _setup(session, score=(110, 100), start=start)
     session.add(PlayerGameStats(player_id=1, game_id=1, team_id=1, stats={"pts": 12}))
     _log(session, units=1.5, sent_at=datetime.now(UTC) - timedelta(hours=14), bet="−8,5 puntos P")  # no apostado: cuenta igual
-    assert alerts.settle_and_report() == 1
+    assert alerts.settle_and_report() == 1 and sent == []  # el historial sale una vez al día, por la mañana
+    assert alerts.post_daily_history() is True
     ((url, content, images),) = sent
     assert url.endswith("history") and [name for name, _ in images] == ["resumen.png", "calendario.png"]
     assert content.startswith("```\n📊 Resumen Gipsy365 · ") and content.endswith("\n```")
@@ -235,3 +236,39 @@ def test_locked_bet_is_not_removed_when_the_reaction_is_missing(session):
     session.commit()
     assert tracking.update_placed(session, lambda c, m: set(), NOW) == 0  # en el mensaje nuevo no está su ✅: se queda
     assert session.scalar(select(PickBet)).stake == 2.0
+
+
+def test_results_wait_for_the_last_game_of_the_matchday(session, monkeypatch):
+    posts = []
+    monkeypatch.setattr(alerts.discord, "send", lambda url, embeds, *a, **k: posts.append(embeds[0]["description"]) or 1)
+    monkeypatch.setenv("DISCORD_WEBHOOK_BALANCE", "https://discord.test/balance")
+    _setup(session, score=(110, 100), start=NOW - timedelta(hours=3))  # 14:00 en Madrid
+    session.add(Game(id=2, sport="nba", league="nba", start_time=NOW + timedelta(hours=8), home_team_id=1,
+                     away_team_id=2, status="scheduled"))  # 21:00, misma jornada
+    session.add(PlayerGameStats(player_id=1, game_id=1, team_id=1, stats={"pts": 12}))
+    _log(session, bets=[(ADRI, 2.0)])
+    _log(session, key="pick:2:1", game_id=2, bets=[(ADRI, 2.0)])
+    tracking.settle(session, NOW)
+    assert alerts.report_results(session) == 0  # aún le queda el partido de la noche
+    game = session.get(Game, 2)
+    game.home_score, game.away_score = 100, 90
+    session.add(PlayerGameStats(player_id=1, game_id=2, team_id=1, stats={"pts": 3}))
+    session.commit()
+    tracking.settle(session, NOW + timedelta(hours=11))
+    assert alerts.report_results(session) == 1 and len(posts) == 1 and posts[0].count("\n") == 1  # las dos juntas
+    assert alerts.report_results(session) == 0  # una sola vez
+
+
+def test_bet_keeps_the_price_seen_when_marked_and_can_be_fixed(session):
+    _setup(session, start=NOW + timedelta(hours=3))
+    _log(session, channel_id="c", message_id="m", units=1.0)
+    for minutes, price in ((-60, 1.92), (-10, 1.80), (10, 1.70)):  # la de después de la ✅ no cuenta
+        session.add(Odds(game_id=1, market="player_points", player_id=1, line=8.5, side="over", bookmaker="Winamax",
+                         price=price, fetched_at=(NOW + timedelta(minutes=minutes)).replace(tzinfo=None)))
+    session.commit()
+    tracking.update_placed(session, lambda c, m: {ADRI}, NOW)
+    assert session.scalar(select(PickBet)).price == 1.80
+    assert tracking.fix_price(session, "nada", 2.0) == []
+    (line,) = tracking.fix_price(session, "P ·", 1.85)
+    bet = session.scalar(select(PickBet))
+    assert bet.price == 1.85 and bet.locked and "1.85" in line

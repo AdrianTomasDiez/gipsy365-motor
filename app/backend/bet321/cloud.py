@@ -2,8 +2,9 @@
 
 Uso: python -m bet321.cloud tick
 En cada pasada:
-- la primera después de las 10:00 (hora de Madrid): resultados (ESPN), liquidar, historial, balance de los lunes
-  y resumen del día;
+- la primera después de las 10:00 (hora de Madrid): resultados y calendario (ESPN), liquidar, historial, balance de
+  los lunes y resumen del día;
+- en cuanto debería haber acabado el partido de algún pick pendiente: sus resultados (ESPN) y liquidar;
 - si un grupo de partidos empieza en la próxima hora: actualización completa de cuotas (OddsPapi, The Odds API,
   Winamax) y bajas;
 - si no: Winamax, LeoVegas, Paf y bajas, que son gratis, para ver antes los cambios de cuota;
@@ -18,9 +19,10 @@ from datetime import UTC, datetime, time, timedelta
 from sqlalchemy import select
 
 from bet321 import scheduler as sch
+from bet321 import tracking
 from bet321.collectors import espn, espn_football, espn_nba, kambi, winamax
 from bet321.db import Base, SessionLocal, add_missing_columns, engine
-from bet321.models import AlertSent, Game
+from bet321.models import AlertSent, Game, PickLog
 from bet321.notify import alerts
 
 log = logging.getLogger(__name__)
@@ -55,10 +57,33 @@ def _slots(now: datetime) -> list[tuple[datetime, set[str]]]:
     return sch.plan_slots(kickoffs, day)
 
 
+def _finished(now: datetime) -> set[str]:
+    """Deportes con algún pick pendiente cuyo partido ya debería haber acabado (de las últimas 48 h)."""
+    with SessionLocal() as s:
+        rows = s.execute(select(PickLog.sport, Game.start_time).join(Game, Game.id == PickLog.game_id).where(
+            PickLog.result.is_(None), Game.start_time.between(tracking._naive(now - tracking.NO_STATS_VOID), tracking._naive(now))
+        )).all()  # fmt: skip
+    return {sp for sp, start in rows if start.replace(tzinfo=UTC) + tracking.GAME_LENGTH.get(sp, timedelta(hours=2)) <= now}
+
+
+def settle_now(now: datetime) -> bool:
+    """Resultados de hoy y ayer (ESPN) solo de los deportes con partidos acabados, y liquidar."""
+    finished = _finished(now)
+    today = now.date()
+    if "nba" in finished:
+        sch._step(espn_nba.sync_recent, 1, 0)
+    if "football" in finished:
+        sch._step(espn_football.sync_range, today - timedelta(days=1), today)
+    if finished:
+        sch._step(alerts.settle_and_report)
+    return bool(finished)
+
+
 def morning(now: datetime) -> None:
     sch._step(espn_nba.sync_recent)
     sch._step(espn_football.sync_recent)
     sch._step(alerts.settle_and_report)
+    sch._step(alerts.post_daily_history)
     if now.astimezone(sch.MADRID).weekday() == 0:
         sch._step(alerts.send_balance)
     sch._step(alerts.send_summary)
@@ -74,6 +99,8 @@ def tick(now: datetime | None = None) -> list[str]:
         morning(now)
         _mark(key)
         did.append("mañana")
+    elif settle_now(now):
+        did.append("liquidar")
     due = [(at, sports) for at, sports in _slots(now) if now - LATE <= at < now + AHEAD
            and not _done(f"cloud:slot:{at.isoformat()}")]  # fmt: skip
     if due:

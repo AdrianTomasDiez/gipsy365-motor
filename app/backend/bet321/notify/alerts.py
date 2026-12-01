@@ -285,28 +285,51 @@ def check_placed() -> int:
     return changed
 
 
-def settle_and_report() -> int:
-    """Liquida los picks con los resultados de la mañana.
+REPORTS_FROM = datetime(2026, 12, 1, 12, tzinfo=UTC)  # lo liquidado antes ya salió en el aviso de las 10:00
 
-    El canal de picks se queda solo con lo que aún se puede apostar (se borran los ya jugados); el registro de
-    todos va a #historial y el resultado de los que apostaste, a #balance.
+
+def settle_and_report() -> int:
+    """Liquida los picks cuyo partido ya tiene resultado (se llama en cada pasada en cuanto acaba alguno).
+
+    El foro de picks se queda solo con lo que aún se puede apostar (se borran los ya jugados) y cada persona recibe
+    sus resultados cuando acaba el último partido de la jornada en el que apostó (report_results).
     """
     with SessionLocal() as s:
-        _frozen(s)  # antes de liquidar, las ✅ de anoche con el PC apagado
+        _frozen(s)  # antes de liquidar, las ✅ que el Worker vio justo antes del partido
         done = tracking.settle(s)
         for sport, channel in PICK_CHANNELS.items():
             url = _webhook(channel)
             for lg in done:
                 if url and lg.sport == sport and lg.message_id:
                     discord.delete_pick(url, lg.channel_id, lg.message_id)
-        ids = [lg.id for lg in done]
-        for user, who in tracking.BETTORS.items():  # cada persona recibe sus apuestas en su canal privado
-            pairs = list(s.execute(tracking._bets(s, user).where(PickLog.id.in_(ids))))
-            if pairs and (url := _webhook(who["channel"])):
-                discord.send(url, [discord.results_embed(pairs, tracking.bank(s, user), who["name"])])
-        post_history(s, done)
+        report_results(s)
     log.info("Settled %d picks", len(done))
     return len(done)
+
+
+def report_results(s) -> int:
+    """A cada persona, sus apuestas liquidadas aún sin avisar, cuando ya no le queda ninguna pendiente de esas
+    jornadas: un solo mensaje tras su último partido. Devuelve cuántas personas lo han recibido."""
+    sent = 0
+    for user, who in tracking.BETTORS.items():
+        rows = s.execute(tracking._bets(s, user).add_columns(Game.start_time).join(Game, Game.id == PickLog.game_id)
+                         .where(PickLog.result.is_(None) | (PickLog.settled_at > tracking._naive(REPORTS_FROM)))).all()  # fmt: skip
+        told = set(s.scalars(select(AlertSent.key).where(AlertSent.key.like(f"result:{user}:%"))))
+        open_days = {matchday(start) for _, lg, start in rows if lg.result is None}
+        ready = [(b, lg) for b, lg, start in rows if lg.result is not None and f"result:{user}:{b.id}" not in told
+                 and matchday(start) not in open_days]  # fmt: skip
+        if ready and (url := _webhook(who["channel"])) and discord.send(url, [discord.results_embed(ready, tracking.bank(s, user), who["name"])]):
+            _store(s, who["channel"], [f"result:{user}:{b.id}" for b, _ in ready])
+            sent += 1
+    return sent
+
+
+def post_daily_history(now: datetime | None = None) -> bool:
+    """#historial una vez al día (por la mañana): los picks liquidados en las últimas 24 h."""
+    now = now or datetime.now(UTC)
+    with SessionLocal() as s:
+        done = list(s.scalars(select(PickLog).where(PickLog.settled_at > tracking._naive(now - timedelta(hours=24)))))
+        return post_history(s, done, now)
 
 
 def send_balance(now: datetime | None = None) -> bool:
