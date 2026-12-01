@@ -241,7 +241,7 @@ def _rate_colors(p: float | None):
     return (N_GREEN, N_GREEN_CORE) if p >= 0.6 else (N_AMBER, N_AMBER_CORE) if p >= 0.5 else (N_RED, N_RED_CORE)
 
 
-WATERMARK_ALPHA = 30  # de 255: se nota si alguien copia la imagen, pero se lee todo
+WATERMARK_ALPHA = 18  # de 255: se nota si alguien copia la imagen, pero se lee todo
 
 
 def _watermark(img: Image.Image) -> Image.Image:
@@ -255,7 +255,7 @@ def _watermark(img: Image.Image) -> Image.Image:
     text_w = d.textlength(APP, font=font)
     r = int(size * 0.55)
     x0 = (side - (text_w + 2 * r + size * 0.4)) / 2
-    _logo(layer, int(x0 + r), side // 2, r, alpha=WATERMARK_ALPHA + 20)
+    _logo(layer, int(x0 + r), side // 2, r, alpha=WATERMARK_ALPHA + 12)
     d.text((x0 + 2 * r + size * 0.4, side / 2), APP, font=font, fill=(255, 255, 255, WATERMARK_ALPHA), anchor="lm")
     layer = layer.rotate(math.degrees(math.atan2(H, W)), resample=Image.BICUBIC)
     out = img.convert("RGBA")
