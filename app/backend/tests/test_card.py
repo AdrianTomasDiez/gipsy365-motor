@@ -72,7 +72,7 @@ def test_render_summary_for_x():
 def test_render_pick_list():
     rows = [{"photo": None, "bet": "+13,5 puntos Kelly Oubre Jr.", "price": 2.6, "bookmaker": "LeoVegas", "units": 1.5}] * 10
     from bet321.notify.card import render_pick_list
-    assert _png(render_pick_list("Picks NBA · 02/12", rows)).size == (1200, 150 + 126 * 10 + 60)
+    assert _png(render_pick_list("Picks NBA · 02/12", rows)).size == (1200, 150 + 110 * 10 + 60)
 
 
 def test_sportsdb_photo_prefers_player_team(monkeypatch):

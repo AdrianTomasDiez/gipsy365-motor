@@ -182,13 +182,11 @@ def send_alerts(dry_run: bool = False) -> dict[str, list[str]]:
 
 
 def post_tweets(session, sent: list[tuple[str, dict]]) -> None:
-    """#tweets (solo el dueño): para publicar en X los picks recién enviados, por deporte y de 5 en 5 (un tweet):
+    """#tweets-nba y #tweets-futbol (solo el dueño): para publicar en X los picks recién enviados, de 5 en 5 (un tweet):
     cada mensaje lleva el texto para copiar, la imagen resumen de esos 5 picks y sus tarjetas."""
-    if not (url := _webhook("TWEETS")):
-        return
     for sport, label in (("nba", "NBA"), ("football", "FÚTBOL")):
         items = sorted(((c, p) for c, p in sent if p["game"]["sport"] == sport), key=lambda i: -i[1]["edge"])
-        if not items:
+        if not items or not (url := _webhook(f"TWEETS_{sport.upper()}")):
             continue
         day = datetime.fromisoformat(items[0][1]["game"]["start_time"]).astimezone(MADRID)
         title = f"PICKS {label} ({day:%d/%m})"

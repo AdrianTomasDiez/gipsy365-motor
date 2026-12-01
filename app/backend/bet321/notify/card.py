@@ -270,7 +270,7 @@ def _png(img: Image.Image) -> bytes:
     return buf.getvalue()
 
 
-def _circle_photo(img, photo, cx: int, cy: int, r: int):
+def _circle_photo(img, photo, cx: int, cy: int, r: int, bg=(24, 28, 44)):
     """Foto (o escudo) recortada en círculo con aro neón naranja; sin foto, el logo de Gipsy365."""
     if photo is not None:
         w, h = photo.size
@@ -278,7 +278,7 @@ def _circle_photo(img, photo, cx: int, cy: int, r: int):
         sq = photo.crop(((w - side) // 2, 0, (w + side) // 2, side)).resize((2 * r, 2 * r), Image.LANCZOS)
         mask = Image.new("L", (2 * r, 2 * r), 0)
         ImageDraw.Draw(mask).ellipse((0, 0, 2 * r - 1, 2 * r - 1), fill=255)
-        disc = Image.new("RGBA", (2 * r, 2 * r), (24, 28, 44, 255))
+        disc = Image.new("RGBA", (2 * r, 2 * r), (*bg, 255))
         disc.alpha_composite(sq)
         img.paste(disc, (cx - r, cy - r), mask)
     else:
@@ -591,28 +591,11 @@ def render_day(day_label: str, games: dict[str, tuple[int, int]], top: list[tupl
     return _png(img)
 
 
-def _photo_tile(img, photo, face: bool, x: int, y: int, size: int):
-    """Cuadro con esquinas redondeadas y fondo claro: cabeza y hombros del jugador, o el escudo entero."""
-    tile = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    grad = Image.linear_gradient("L").resize((size, size)).point(lambda v: 235 - v // 4)  # de claro a algo más oscuro
-    tile.paste(Image.merge("RGBA", (grad, grad, grad.point(lambda v: min(255, v + 12)), Image.new("L", (size, size), 255))))
-    if photo is None:
-        tile = Image.new("RGBA", (size, size), (24, 28, 44, 255))
-    elif face:  # recorte arriba en el centro: la cabeza grande y algo de hombros
-        side = int(min(photo.size) * 0.78)
-        ph = photo.crop(((photo.width - side) // 2, 0, (photo.width + side) // 2, side)).resize((size, size), Image.LANCZOS)
-        tile.alpha_composite(ph)
-    else:
-        logo = photo.copy()
-        logo.thumbnail((int(size * 0.78), int(size * 0.78)), Image.LANCZOS)
-        tile.alpha_composite(logo, ((size - logo.width) // 2, (size - logo.height) // 2))
-    mask = Image.new("L", (size, size), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, size - 1, size - 1), 14, fill=255)
-    img.paste(tile, (x, y), mask)
-    if photo is None:
-        _logo(img, x + size // 2, y + size // 2, size // 3)
-    _neon(img, lambda d, c, cw: d.rounded_rectangle((x, y, x + size, y + size), 14, outline=c, width=cw or 3), ORANGE,
-          ORANGE_CORE, 6, 2, 2)  # fmt: skip
+def _head_crop(photo):
+    """Cabeza y hombros: cuadrado arriba en el centro, con aire encima para que el círculo no corte la cabeza."""
+    side = int(min(photo.size) * 0.7)
+    pad = int(side * 0.05)
+    return photo.crop(((photo.width - side) // 2, -pad, (photo.width + side) // 2, side - pad))
 
 
 def render_pick_list(title: str, rows: list[dict]) -> bytes:
@@ -620,9 +603,9 @@ def render_pick_list(title: str, rows: list[dict]) -> bytes:
 
     rows: {"photo": imagen PIL o None, "bet": texto, "price": cuota, "bookmaker": casa, "units": unidades}.
     """
-    W, m, row_h, top = 1200, 44, 126, 150
+    W, m, row_h, top, r0 = 1200, 44, 110, 150, 44
     H = top + row_h * len(rows) + 60
-    ts = row_h - 12  # foto cuadrada del alto de la fila, sobre fondo claro: en oscuro y pequeña no se veía nadie
+    ts = 2 * r0 + 16  # hueco de la foto
     img = _background(W, H)
     d = ImageDraw.Draw(img)
     _logo(img, m + 22, 52, 22)
@@ -634,8 +617,9 @@ def render_pick_list(title: str, rows: list[dict]) -> bytes:
         y0 = top + i * row_h
         _panel(img, (m, y0, W - m, y0 + row_h - 12), EDGE, EDGE_CORE, 14, wide=4, near=2)
         cy = y0 + (row_h - 12) / 2
-        _photo_tile(img, r.get("photo"), r.get("face"), m, y0, ts)
-        f = _nfont(30, "SemiBold")
+        ph = r.get("photo")
+        _circle_photo(img, _head_crop(ph) if ph is not None and r.get("face") else ph, m + 14 + r0, int(cy), r0, (92, 104, 136))
+        f = _nfont(28, "SemiBold")
         _text(img, (m + ts + 24, cy), _fit(d, _clean(r["bet"]), f, 700 - ts - 24 - m), f, TXT, "lm")
         _ntext(img, (820, cy), f"{r['price']:.2f}".replace(".", ","), _nfont(36), N_GREEN, N_GREEN_CORE, "mm", wide=6, near=2)
         bc, bcore = _book_colors(r["bookmaker"])

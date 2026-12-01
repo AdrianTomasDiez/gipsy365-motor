@@ -22,8 +22,9 @@ def test_star_is_the_best_pick_of_each_matchday_once(session, monkeypatch):
 
 def test_tweets_channel_gets_summary_and_threads_of_five(session, monkeypatch):
     sent = []
-    monkeypatch.setenv("DISCORD_WEBHOOK_TWEETS", "https://discord.test/tweets")
-    monkeypatch.setattr(alerts.discord, "send_files", lambda url, content, images: sent.append((content, len(images))) or True)
+    monkeypatch.setenv("DISCORD_WEBHOOK_TWEETS_NBA", "https://discord.test/tweets-nba")
+    monkeypatch.setenv("DISCORD_WEBHOOK_TWEETS_FOOTBALL", "https://discord.test/tweets-futbol")
+    monkeypatch.setattr(alerts.discord, "send_files", lambda url, content, images: sent.append((content, len(images), url)) or True)
     monkeypatch.setattr(alerts, "_image", lambda *a: b"PNG")
     monkeypatch.setattr(alerts.images, "for_pick", lambda s, p: {"photo": None, "home_logo": None, "away_logo": None})
     monkeypatch.setattr(alerts.card, "render_pick_list", lambda title, rows: b"LIST")
@@ -34,3 +35,7 @@ def test_tweets_channel_gets_summary_and_threads_of_five(session, monkeypatch):
     # un mensaje por tweet: su resumen (de sus 5 picks) y sus tarjetas
     assert len(sent) == 2 and sent[0][0].startswith("```\n🚨 PICKS NBA (02/12) 🚨 (1/2) 👇")
     assert sent[0][1] == 1 + 5 and sent[1][1] == 1 + 2
+    assert {u for *_, u in sent} == {"https://discord.test/tweets-nba"}  # cada deporte, a su canal
+    sent.clear()
+    alerts.post_tweets(session, [("PICKS_FOOTBALL", picks[0][1] | {"game": picks[0][1]["game"] | {"sport": "football"}})])
+    assert len(sent) == 1 and sent[0][2] == "https://discord.test/tweets-futbol"
