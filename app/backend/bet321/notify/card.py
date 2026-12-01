@@ -593,8 +593,11 @@ def render_day(day_label: str, games: dict[str, tuple[int, int]], top: list[tupl
 
 def _head_crop(photo):
     """Cabeza y hombros: cuadrado arriba en el centro, con aire encima para que el círculo no corte la cabeza."""
-    side = int(min(photo.size) * 0.7)
-    pad = int(side * 0.05)
+    if photo.width > photo.height * 1.2:  # ESPN (NBA), apaisada con la cabeza ya grande: todo el alto, o corta la barbilla
+        side, pad = photo.height, 0
+    else:  # TheSportsDB (fútbol): cuadrada y de medio cuerpo
+        side = int(min(photo.size) * 0.7)
+        pad = int(side * 0.05)
     return photo.crop(((photo.width - side) // 2, -pad, (photo.width + side) // 2, side - pad))
 
 
