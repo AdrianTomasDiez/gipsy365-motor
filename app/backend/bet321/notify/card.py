@@ -591,31 +591,52 @@ def render_day(day_label: str, games: dict[str, tuple[int, int]], top: list[tupl
     return _png(img)
 
 
+def _photo_tile(img, photo, face: bool, x: int, y: int, size: int):
+    """Cuadro con esquinas redondeadas y fondo claro: cabeza y hombros del jugador, o el escudo entero."""
+    tile = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    grad = Image.linear_gradient("L").resize((size, size)).point(lambda v: 235 - v // 4)  # de claro a algo más oscuro
+    tile.paste(Image.merge("RGBA", (grad, grad, grad.point(lambda v: min(255, v + 12)), Image.new("L", (size, size), 255))))
+    if photo is None:
+        tile = Image.new("RGBA", (size, size), (24, 28, 44, 255))
+    elif face:  # recorte arriba en el centro: la cabeza grande y algo de hombros
+        side = int(min(photo.size) * 0.78)
+        ph = photo.crop(((photo.width - side) // 2, 0, (photo.width + side) // 2, side)).resize((size, size), Image.LANCZOS)
+        tile.alpha_composite(ph)
+    else:
+        logo = photo.copy()
+        logo.thumbnail((int(size * 0.78), int(size * 0.78)), Image.LANCZOS)
+        tile.alpha_composite(logo, ((size - logo.width) // 2, (size - logo.height) // 2))
+    mask = Image.new("L", (size, size), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, size - 1, size - 1), 14, fill=255)
+    img.paste(tile, (x, y), mask)
+    if photo is None:
+        _logo(img, x + size // 2, y + size // 2, size // 3)
+    _neon(img, lambda d, c, cw: d.rounded_rectangle((x, y, x + size, y + size), 14, outline=c, width=cw or 3), ORANGE,
+          ORANGE_CORE, 6, 2, 2)  # fmt: skip
+
+
 def render_pick_list(title: str, rows: list[dict]) -> bytes:
     """Resumen de los picks del día para X: foto, apuesta, cuota, casa (en sus colores) y unidades; sin estadísticas.
 
     rows: {"photo": imagen PIL o None, "bet": texto, "price": cuota, "bookmaker": casa, "units": unidades}.
     """
-    W, m, row_h, top = 1200, 44, 82, 150
+    W, m, row_h, top = 1200, 44, 126, 150
     H = top + row_h * len(rows) + 60
+    ts = row_h - 12  # foto cuadrada del alto de la fila, sobre fondo claro: en oscuro y pequeña no se veía nadie
     img = _background(W, H)
     d = ImageDraw.Draw(img)
     _logo(img, m + 22, 52, 22)
     _ntext(img, (m + 56, 52), APP, _nfont(34), ORANGE, ORANGE_CORE, "lm", wide=6, near=2)
     _ntext(img, (W - m, 52), _clean(title).upper(), _nfont(34), N_GREEN, N_GREEN_CORE, "rm", wide=8, near=3)
-    for label, x, anchor in (("APUESTA", m + 90, "lm"), ("CUOTA", 820, "mm"), ("CASA", 960, "mm"), ("STAKE", W - m - 10, "rm")):
+    for label, x, anchor in (("APUESTA", m + ts + 24, "lm"), ("CUOTA", 820, "mm"), ("CASA", 960, "mm"), ("STAKE", W - m - 10, "rm")):
         _text(img, (x, 118), label, _nfont(16, "SemiBold"), DIM, anchor)
     for i, r in enumerate(rows):
         y0 = top + i * row_h
         _panel(img, (m, y0, W - m, y0 + row_h - 12), EDGE, EDGE_CORE, 14, wide=4, near=2)
         cy = y0 + (row_h - 12) / 2
-        ph = r.get("photo")
-        if ph is not None and r.get("face"):  # en pequeño el cuerpo sobra: solo la cabeza, arriba en el centro
-            side = int(min(ph.size) * 0.62)
-            ph = ph.crop(((ph.width - side) // 2, 0, (ph.width + side) // 2, side))
-        _circle_photo(img, ph, m + 44, int(cy), 30)
-        f = _nfont(26, "SemiBold")
-        _text(img, (m + 90, cy), _fit(d, _clean(r["bet"]), f, 640), f, TXT, "lm")
+        _photo_tile(img, r.get("photo"), r.get("face"), m, y0, ts)
+        f = _nfont(30, "SemiBold")
+        _text(img, (m + ts + 24, cy), _fit(d, _clean(r["bet"]), f, 700 - ts - 24 - m), f, TXT, "lm")
         _ntext(img, (820, cy), f"{r['price']:.2f}".replace(".", ","), _nfont(36), N_GREEN, N_GREEN_CORE, "mm", wide=6, near=2)
         bc, bcore = _book_colors(r["bookmaker"])
         s, fb = _fit_size(d, _clean(r["bookmaker"]).upper(), (24, 20, 17), 150, "Bold Condensed")
