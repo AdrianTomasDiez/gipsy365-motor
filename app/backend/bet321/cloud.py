@@ -125,8 +125,11 @@ def tick(now: datetime | None = None) -> list[str]:
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["tick"])
-    parser.parse_args()
+    parser.add_argument("command", choices=["tick", "settle"])  # settle: solo liquidar (pasadas de madrugada)
+    command = parser.parse_args().command
     Base.metadata.create_all(engine)
     add_missing_columns()
-    print("Hecho:", ", ".join(tick()))
+    if command == "settle":
+        print("Liquidar:", "hecho" if settle_now(datetime.now(UTC)) else "ningún partido acabado")
+    else:
+        print("Hecho:", ", ".join(tick()))

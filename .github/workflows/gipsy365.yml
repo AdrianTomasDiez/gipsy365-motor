@@ -2,6 +2,10 @@ name: Gipsy365
 # Una pasada cada 15 min de 9:00 a 0:45 (hora de Madrid en invierno): ver bet321/cloud.py.
 on:
   workflow_dispatch:  # lo lanza el Worker de Cloudflare cada 15 min (el horario propio de GitHub no funcionaba)
+    inputs:
+      mode:
+        description: "tick = pasada normal; settle = solo liquidar (de madrugada)"
+        default: tick
 concurrency:
   group: gipsy365  # nunca dos pasadas a la vez
   cancel-in-progress: false
@@ -16,6 +20,7 @@ jobs:
       WORKER_KEY: ${{ secrets.WORKER_KEY }}
       WINAMAX_VIA_WORKER: "1"  # Winamax solo da cuotas desde España: se pide a través del Worker (Madrid)
       DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+      MODE: ${{ inputs.mode }}  # por variable y no en el comando: nada de lo que llegue se ejecuta como shell
       ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
       ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
       DISCORD_WEBHOOK_PICKS_NBA: ${{ secrets.DISCORD_WEBHOOK_PICKS_NBA }}
@@ -40,4 +45,4 @@ jobs:
         working-directory: app/backend
         run: |
           uv sync --quiet
-          uv run python -m bet321.cloud tick
+          uv run python -m bet321.cloud "${MODE:-tick}"
