@@ -89,7 +89,8 @@ def offer_rows(offer: dict, sport: str, home: str, away: str) -> list[dict]:
             elif sport == "football" and base == "to get a card":
                 market, player, side, line = "player_cards", o["participant"], "over", 0.5
         if market and side:
-            rows.append({"market": market, "side": side, "line": line, "price": price, "player": player})
+            ref = f"{offer['id']}:{o['id']}:{o.get('line')}" if "id" in offer and "id" in o else None
+            rows.append({"market": market, "side": side, "line": line, "price": price, "player": player, "ref": ref})
     return rows
 
 

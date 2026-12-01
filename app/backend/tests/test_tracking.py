@@ -299,3 +299,13 @@ def test_pick_that_loses_value_is_struck_and_still_counts(session, monkeypatch):
     session.expire_all()
     assert alerts._units_by_matchday(session)[day] == 1.0  # sigue contando para el tope: ya se habrá apostado
     assert alerts.withdraw_lost(datetime.now(UTC) + timedelta(minutes=2)) == 0  # una sola vez
+
+
+def test_kambi_pick_tells_the_worker_its_offer(session):
+    _setup(session, start=NOW + timedelta(hours=3))
+    lg = _log(session, bookmaker="Paf")
+    session.add(Odds(game_id=1, market="player_points", player_id=1, line=8.5, side="over", bookmaker="Paf", price=1.92,
+                     ref="7:9:8500", fetched_at=datetime.now(UTC).replace(tzinfo=None)))
+    session.commit()
+    assert alerts._kb(session, lg) == {"book": "pafes", "name": "Paf", "offer": "7", "outcome": "9", "line": 8500}
+    assert alerts._kb(session, _log(session, key="pick:1:2")) is None  # Winamax: lo sigue por su cuenta

@@ -273,8 +273,20 @@ def _register(s) -> None:
         .where(PickLog.message_id.is_not(None), PickLog.result.is_(None), Game.start_time > datetime.now(UTC).replace(tzinfo=None))
     ).all()  # fmt: skip
     worker.register([{"message_id": lg.message_id, "channel_id": lg.channel_id, "price": lg.price, "min_price": lg.min_price,
-                      "kickoff": int(game.start_time.replace(tzinfo=UTC).timestamp() * 1000), "wx": _wx(lg, game, name)}
-                     for lg, game, name in rows])  # fmt: skip
+                      "kickoff": int(game.start_time.replace(tzinfo=UTC).timestamp() * 1000), "wx": _wx(lg, game, name),
+                      "kb": _kb(s, lg)} for lg, game, name in rows])  # fmt: skip
+
+
+def _kb(s, lg: PickLog) -> dict | None:
+    """La apuesta del pick en Kambi (LeoVegas, Paf), para que el Worker siga su cuota; None si es de otra casa."""
+    from bet321.collectors.kambi import BOOKS  # perezoso: solo hace falta aquí
+
+    code = next((c for c, book in BOOKS.items() if book == lg.bookmaker), None)
+    o = code and tracking._last_odds(s, lg, datetime.now(UTC))
+    if not o or not o.ref:
+        return None
+    offer, outcome, line = o.ref.split(":")
+    return {"book": code, "name": lg.bookmaker, "offer": offer, "outcome": outcome, "line": None if line == "None" else int(line)}
 
 
 def _frozen(s) -> int:

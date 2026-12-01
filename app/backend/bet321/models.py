@@ -66,6 +66,7 @@ class Odds(Base):
     side: Mapped[str]  # "over"/"under"/"yes"/"home"/"draw"/"away"...
     bookmaker: Mapped[str]
     price: Mapped[float]  # cuota decimal
+    ref: Mapped[str | None]  # Kambi: "oferta:apuesta:línea" para que el Worker siga esta cuota (betoffer/{oferta}.json)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 

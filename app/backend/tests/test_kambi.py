@@ -14,9 +14,9 @@ def test_nba_markets_and_player_props():
     spread = _offer("Point Spread - Including Overtime", _o("OT_ONE", 1650, -2500, home), _o("OT_TWO", 2100, 2500, away))
     assert [(r["side"], r["line"], r["price"]) for r in offer_rows(spread, "nba", home, away)] == [("home", -2.5, 1.65), ("away", -2.5, 2.1)]
     pts = _offer("Points scored by the player - Including Overtime", _o("OT_OVER", 1790, 12500, "Ausar Thompson"))
-    assert offer_rows(pts, "nba", home, away) == [{"market": "player_points", "side": "over", "line": 12.5, "price": 1.79, "player": "Ausar Thompson"}]
+    assert offer_rows(pts, "nba", home, away) == [{"market": "player_points", "side": "over", "line": 12.5, "price": 1.79, "player": "Ausar Thompson", "ref": None}]
     plus = _offer("24+ Points Scored By The Player - Including Overtime", _o("OT_YES", 1470, 24000, "Nikola Jokić"))
-    assert offer_rows(plus, "nba", home, away)[0] | {} == {"market": "player_points", "side": "over", "line": 23.5, "price": 1.47, "player": "Nikola Jokić"}
+    assert offer_rows(plus, "nba", home, away)[0] | {} == {"market": "player_points", "side": "over", "line": 23.5, "price": 1.47, "player": "Nikola Jokić", "ref": None}
     team = _offer("Total Points by Detroit Pistons - Including Overtime", _o("OT_OVER", 1490, 108500))
     assert offer_rows(team, "nba", home, away)[0]["market"] == "team_totals_home"
     assert offer_rows(_offer("Total Points - 1st Half", _o("OT_OVER", 1900, 110500)), "nba", home, away) == []  # solo partido completo
@@ -26,4 +26,9 @@ def test_football_markets():
     h2h = _offer("Full Time", _o("OT_ONE", 2500), _o("OT_CROSS", 3400), _o("OT_TWO", 2800))
     assert [r["side"] for r in offer_rows(h2h, "football", "A", "B")] == ["home", "draw", "away"]
     goal = _offer("To Score", _o("OT_YES", 2100, 1000, "Kylian Mbappé"))
-    assert offer_rows(goal, "football", "A", "B")[0] == {"market": "player_goals", "side": "over", "line": 0.5, "price": 2.1, "player": "Kylian Mbappé"}
+    assert offer_rows(goal, "football", "A", "B")[0] == {"market": "player_goals", "side": "over", "line": 0.5, "price": 2.1, "player": "Kylian Mbappé", "ref": None}
+
+
+def test_kambi_rows_keep_their_offer_for_the_worker():
+    offer = _offer("Points scored by the player", {**_o("OT_OVER", 1790, 12500, "Ausar Thompson"), "id": 9})
+    assert offer_rows({**offer, "id": 7}, "nba", "A", "B")[0]["ref"] == "7:9:12500"
