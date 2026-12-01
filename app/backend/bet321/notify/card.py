@@ -609,15 +609,11 @@ def render_pick_list(title: str, rows: list[dict]) -> bytes:
         y0 = top + i * row_h
         _panel(img, (m, y0, W - m, y0 + row_h - 12), EDGE, EDGE_CORE, 14, wide=4, near=2)
         cy = y0 + (row_h - 12) / 2
-        if r.get("photo") is not None:
-            ph = r["photo"].copy()
-            side = min(ph.size)
-            ph = ph.crop(((ph.width - side) // 2, 0, (ph.width + side) // 2, side)).resize((56, 56), Image.LANCZOS)
-            mask = Image.new("L", (56, 56), 0)
-            ImageDraw.Draw(mask).ellipse((0, 0, 55, 55), fill=255)
-            img.paste(ph, (m + 14, int(cy - 28)), mask)
-        else:
-            _logo(img, m + 42, cy, 20)
+        ph = r.get("photo")
+        if ph is not None and r.get("face"):  # en pequeño el cuerpo sobra: solo la cabeza, arriba en el centro
+            side = int(min(ph.size) * 0.62)
+            ph = ph.crop(((ph.width - side) // 2, 0, (ph.width + side) // 2, side))
+        _circle_photo(img, ph, m + 44, int(cy), 30)
         f = _nfont(26, "SemiBold")
         _text(img, (m + 90, cy), _fit(d, _clean(r["bet"]), f, 640), f, TXT, "lm")
         _ntext(img, (820, cy), f"{r['price']:.2f}".replace(".", ","), _nfont(36), N_GREEN, N_GREEN_CORE, "mm", wide=6, near=2)

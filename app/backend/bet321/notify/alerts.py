@@ -191,8 +191,12 @@ def post_tweets(session, sent: list[tuple[str, dict]]) -> None:
             group = items[i * discord.PICKS_PER_TWEET : (i + 1) * discord.PICKS_PER_TWEET]
             files = []
             try:
-                rows = [{"photo": images.for_pick(session, p)["photo"], "bet": discord.bet_text(p), "price": p["price"],
-                         "bookmaker": p["bookmaker"], "units": p.get("units")} for _, p in group]  # fmt: skip
+                rows = []
+                for _, p in group:
+                    ph = images.for_pick(session, p)  # foto de jugador = no es uno de los escudos (misma caché, mismo objeto)
+                    rows.append({"photo": ph["photo"], "face": all(ph["photo"] is not x for x in (None, ph["home_logo"], ph["away_logo"])),
+                                 "bet": discord.bet_text(p), "price": p["price"], "bookmaker": p["bookmaker"],
+                                 "units": p.get("units")})  # fmt: skip
                 files.append(("resumen.png", card.render_pick_list(title, rows)))
             except Exception:  # sin resumen, el tweet sale igual
                 log.exception("Pick list image failed")
