@@ -254,13 +254,12 @@ def post_history(session, done: list, now: datetime | None = None) -> bool:
     starts = dict(session.execute(select(Game.id, Game.start_time).where(Game.id.in_({lg.game_id for lg in done}))).all())
     ends = sorted({tracking.end_day(lg.sport, starts[lg.game_id]) for lg in done})
     label = f"{ends[0]:%d/%m}" + (f"–{ends[-1]:%d/%m}" if len(ends) > 1 else "")
-    month_name = card.MONTHS[now.month - 1]
     tweet = discord.tweet_text(done, label)
     images = []
     try:
         rows = [(lg.result, lg.bet or lg.title, lg.price, lg.units, tracking.units_profit(lg))
                 for lg in sorted(done, key=lambda lg: starts[lg.game_id])]  # fmt: skip
-        images.append(("resumen.png", card.render_summary(label, rows, month_name, month)))
+        images.append(("resumen.png", card.render_summary(label, rows)))
         days = {d.day: u for d, u in month["days"].items() if (d.year, d.month) == (now.year, now.month)}
         images.append(("calendario.png", card.render_calendar(now.year, now.month, days, month["units"], "Historial Gipsy365")))
     except Exception:  # sin imágenes el texto sigue valiendo

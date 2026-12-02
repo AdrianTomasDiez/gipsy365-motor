@@ -451,8 +451,8 @@ def _mark(img, cx, cy, result):
     _neon(img, draw, c, core, 5, 2, 1)
 
 
-def render_summary(day_label: str, rows: list[tuple[str, str, float, float, float]], month_name: str, month: dict) -> bytes:
-    """Resumen del día para Twitter (1200x675, 16:9): total, aciertos, cada pick y el mes.
+def render_summary(day_label: str, rows: list[tuple[str, str, float, float, float]]) -> bytes:
+    """Resumen del día para Twitter (1200x675, 16:9): total, aciertos, cada pick y las cifras del día (el mes va aparte).
 
     rows: (resultado, apuesta, cuota, unidades, beneficio en unidades).
     """
@@ -491,11 +491,12 @@ def render_summary(day_label: str, rows: list[tuple[str, str, float, float, floa
         _text(img, (x + 40, y + h * 0.07), _fit(d, _clean(bet), f, col_w - 56 - pw), f, TXT)
         _text(img, (x + 40, y + h * 0.52), f"@ {price:.2f}".replace(".", ",") + f" · {units_text(units)}", fs, DIM)
 
-    # el mes, en una franja abajo
+    # las cifras del día, en una franja abajo
     _panel(img, (m, H - 110, W - m, H - 46), EDGE, EDGE_CORE, 14, wide=5, near=2)
     pct = lambda x: "-" if x is None else f"{x:.0%}".replace("%", " %")  # noqa: E731
-    stats = [(month_name.upper(), f"{month['won']}-{month['lost']}"), ("ACIERTO", pct(month["hit"])),
-             ("ROI", pct(month["roi"])), ("BALANCE", f"{_signed(month['units'])} · {eur10(month['units'])}")]  # fmt: skip
+    staked = sum(r[3] for r in rows if r[0] in ("win", "loss"))
+    stats = [(f"DÍA {day_label}", f"{won}-{lost}"), ("ACIERTO", pct(won / (won + lost) if won + lost else None)),
+             ("ROI", pct(total / staked if staked else None)), ("BALANCE", f"{_signed(total)} · {eur10(total)}")]  # fmt: skip
     cell = (W - 2 * m) / len(stats)
     for i, (label, value) in enumerate(stats):
         cx = m + cell * i + cell / 2
