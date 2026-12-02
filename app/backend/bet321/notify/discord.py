@@ -211,7 +211,7 @@ def tweet_pick_line(pick: dict) -> str:
         sign = "-" if pick["side"] == "under" else "+"
         what = f"{pick['player']['name']} {sign}{pick['line']:g} {TWEET_STAT.get(pick['market'], pick['market'])}"
     else:
-        what = bet_text(pick).replace("−", "-")
+        what = bet_text(pick).replace("−", "-").replace(",", ".")  # como las de jugador: punto decimal
     return f"🎯 {what} @ {pick['price']:.2f}" + (f" ({units})" if units else "")
 
 
