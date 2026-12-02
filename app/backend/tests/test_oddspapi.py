@@ -76,3 +76,13 @@ def test_budget_guard():
     assert not budget_ok(95, 250, day10)
     assert not budget_ok(235, 250, datetime(2026, 11, 30, tzinfo=UTC))  # solo quedan 15
     assert budget_ok(5, 250, datetime(2026, 11, 1, tzinfo=UTC))
+
+
+def test_confirming_picks_needs_room_below_the_monthly_pace():
+    from datetime import UTC, datetime
+
+    from bet321.collectors.oddspapi import budget_ok
+
+    day10 = datetime(2026, 12, 10, tzinfo=UTC)  # ritmo: 250 · 10/31 ≈ 81
+    assert budget_ok(85, 250, day10) and not budget_ok(85, 250, day10, -10)  # la franja sí; confirmar, no
+    assert budget_ok(70, 250, day10, -10)

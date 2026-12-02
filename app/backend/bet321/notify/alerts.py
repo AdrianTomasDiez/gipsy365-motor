@@ -426,6 +426,7 @@ def send_balance(now: datetime | None = None) -> bool:
 
 
 CONFIRM_AFTER = timedelta(minutes=30)
+CONFIRM_SLACK = -10  # solo si vamos 10 peticiones por debajo del ritmo del mes: las franjas de partidos van antes
 
 
 def confirm_picks(now: datetime | None = None) -> list[str]:
@@ -454,7 +455,7 @@ def confirm_picks(now: datetime | None = None) -> list[str]:
     done = []
     for slug in todo:
         try:
-            if oddspapi.budget_ok(*oddspapi.account(), now):
+            if oddspapi.budget_ok(*oddspapi.account(), now, CONFIRM_SLACK):
                 oddspapi.sync_book(slug)
                 done.append(slug)
         except Exception:  # sin confirmar, el pick sale con la cuota que había

@@ -60,11 +60,11 @@ def account() -> tuple[int, int]:
     return sub["request_count"], sub["request_limit"]
 
 
-def budget_ok(count: int, limit: int, now: datetime) -> bool:
+def budget_ok(count: int, limit: int, now: datetime, slack: int = PACE_SLACK) -> bool:
     if limit - count < MIN_REMAINING:
         log.warning("OddsPapi: only %d requests left this month: skipping", limit - count)
         return False
-    pace = limit * now.day / calendar.monthrange(now.year, now.month)[1] + PACE_SLACK
+    pace = limit * now.day / calendar.monthrange(now.year, now.month)[1] + slack
     if count > pace:
         log.warning("OddsPapi: %d requests used, above pace %.0f for day %d: skipping", count, pace, now.day)
         return False

@@ -313,6 +313,7 @@ def test_oddspapi_picks_are_confirmed_once_before_sending(feed, posts, session, 
     synced = []
     monkeypatch.setenv("ODDSPAPI_KEY", "test")
     monkeypatch.setattr(oddspapi, "account", lambda: (0, 250))
+    monkeypatch.setattr(oddspapi, "budget_ok", lambda *a: True)  # el ritmo del mes depende de la fecha: test aparte
     monkeypatch.setattr(oddspapi, "sync_book", lambda slug: synced.append(slug) or {})
     feed["picks"] = _picks(2)
     assert alerts.confirm_picks() == [] and synced == []  # Winamax: se descarga cada 15 min, no hace falta
