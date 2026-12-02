@@ -339,3 +339,13 @@ def test_history_posts_one_daily_summary_per_day(session, monkeypatch):
     assert alerts.post_daily_history() is True
     assert len(sent) == 2 and all("✅ 1 aciertos · ❌ 0 fallos" in sent[0] or "❌ 1 fallos" in c for c in sent)
     assert not any("📅" in c for c in sent)  # el tweet es del día: el mes va en el calendario
+
+
+def test_tweets_never_mention_an_account_with_the_price():
+    import re
+
+    lg = PickLog(result="win", price=1.8, units=1.0, bet="−18,5 PRA P", title="P")
+    pick = {"player": {"name": "P"}, "side": "under", "line": 18.5, "market": "player_points", "price": 1.8, "units": 1,
+            "game": {}, "bookmaker": "Paf"}
+    texts = [discord.tweet_text([lg], "02/12"), *discord.pick_tweets("PICKS NBA (02/12)", [pick])]
+    assert not any(re.search(r"@\w", t) for t in texts)  # en X, "@1" etiqueta a la cuenta @1

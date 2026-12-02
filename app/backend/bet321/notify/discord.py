@@ -237,7 +237,7 @@ def tweet_text(logs: list, day_label: str) -> str:
     lines = [f"📊 Resumen Gipsy365 · {day_label}", "", f"✅ {won} aciertos · ❌ {lost} fallos", f"💰 {_ue(day)} hoy"]
     if best := max((lg for lg in logs if lg.result == "win"), key=units_profit, default=None):
         price = f"{best.price:.2f}".replace(".", ",")
-        lines.append(f"🔥 {best.bet or best.title} @{price} ({_u(units_profit(best))})")
+        lines.append(f"🔥 {best.bet or best.title} @ {price} ({_u(units_profit(best))})")
     lines += ["", "#NBA #apuestas"]
     text = "\n".join(lines)
     while tweet_len(text) > TWEET_MAX and len(lines) > 4:  # sobra: fuera primero los hashtags y luego el mejor pick
