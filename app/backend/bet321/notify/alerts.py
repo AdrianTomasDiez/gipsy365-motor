@@ -255,7 +255,7 @@ def post_history(session, done: list, now: datetime | None = None) -> bool:
     ends = sorted({tracking.end_day(lg.sport, starts[lg.game_id]) for lg in done})
     label = f"{ends[0]:%d/%m}" + (f"–{ends[-1]:%d/%m}" if len(ends) > 1 else "")
     month_name = card.MONTHS[now.month - 1]
-    tweet = discord.tweet_text(done, month, month_name, label)
+    tweet = discord.tweet_text(done, label)
     images = []
     try:
         rows = [(lg.result, lg.bet or lg.title, lg.price, lg.units, tracking.units_profit(lg))
@@ -493,11 +493,16 @@ def update_panels() -> int:
 
 
 def post_daily_history(now: datetime | None = None) -> bool:
-    """#historial una vez al día (por la mañana): los picks liquidados en las últimas 24 h."""
+    """#historial una vez al día (por la mañana): un resumen por cada día con picks liquidados en las últimas 24 h
+    (si se liquidan de golpe picks de varios días, cada día sale aparte)."""
     now = now or datetime.now(UTC)
     with SessionLocal() as s:
-        done = list(s.scalars(select(PickLog).where(PickLog.settled_at > tracking._naive(now - timedelta(hours=24)))))
-        return post_history(s, done, now)
+        rows = s.execute(select(PickLog, Game.start_time).join(Game, Game.id == PickLog.game_id)
+                         .where(PickLog.settled_at > tracking._naive(now - timedelta(hours=24)))).all()  # fmt: skip
+        days = defaultdict(list)
+        for lg, start in rows:
+            days[tracking.end_day(lg.sport, start)].append(lg)
+        return all([post_history(s, days[d], now) for d in sorted(days)]) and bool(days)
 
 
 def send_balance(now: datetime | None = None) -> bool:

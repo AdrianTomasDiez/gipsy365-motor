@@ -228,8 +228,8 @@ def tweet_len(text: str) -> int:
                or 0x2032 <= ord(ch) <= 0x2037 else 2 for ch in text)  # fmt: skip
 
 
-def tweet_text(logs: list, month: dict, month_name: str, day_label: str) -> str:
-    """Texto para publicar en X con la imagen del resumen: el día, el mejor pick y el mes; cabe en 280."""
+def tweet_text(logs: list, day_label: str) -> str:
+    """Texto para publicar en X con la imagen del resumen: solo el día (el mes va en el calendario); cabe en 280."""
     from bet321.tracking import units_profit  # perezoso: tracking importa este módulo (card)
 
     won, lost = sum(lg.result == "win" for lg in logs), sum(lg.result == "loss" for lg in logs)
@@ -238,8 +238,7 @@ def tweet_text(logs: list, month: dict, month_name: str, day_label: str) -> str:
     if best := max((lg for lg in logs if lg.result == "win"), key=units_profit, default=None):
         price = f"{best.price:.2f}".replace(".", ",")
         lines.append(f"🔥 {best.bet or best.title} @{price} ({_u(units_profit(best))})")
-    hit = f" ({month['hit']:.0%})".replace("%", " %") if month["hit"] is not None else ""
-    lines += [f"📅 {month_name}: {month['won']}-{month['lost']}{hit} · {_ue(month['units'])}", "", "#NBA #apuestas"]
+    lines += ["", "#NBA #apuestas"]
     text = "\n".join(lines)
     while tweet_len(text) > TWEET_MAX and len(lines) > 4:  # sobra: fuera primero los hashtags y luego el mejor pick
         lines.pop(-1 if lines[-1].startswith("#") else 4)

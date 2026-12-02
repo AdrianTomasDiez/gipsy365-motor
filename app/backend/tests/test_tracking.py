@@ -321,3 +321,20 @@ def test_kambi_pick_tells_the_worker_its_offer(session):
     session.commit()
     assert alerts._kb(session, lg) == {"book": "pafes", "name": "Paf", "offer": "7", "outcome": "9", "line": 8500}
     assert alerts._kb(session, _log(session, key="pick:1:2")) is None  # Winamax: lo sigue por su cuenta
+
+
+def test_history_posts_one_daily_summary_per_day(session, monkeypatch):
+    sent = []
+    monkeypatch.setattr(alerts.discord, "send_files", lambda url, content, images: sent.append(content) or True)
+    monkeypatch.setattr(alerts.card, "render_calendar", lambda *a: b"CAL")
+    monkeypatch.setattr(alerts.card, "render_summary", lambda *a: b"SUM")
+    monkeypatch.setenv("DISCORD_WEBHOOK_HISTORY", "https://discord.test/history")
+    now = datetime.now(UTC)
+    _setup(session, score=(110, 100), start=now - timedelta(days=2))
+    session.add(Game(id=2, sport="nba", league="nba", start_time=now - timedelta(hours=12), home_team_id=1, away_team_id=2,
+                     status="final", home_score=100, away_score=90))
+    _log(session, result="win", settled_at=now, sent_at=now - timedelta(days=2, hours=2))
+    _log(session, key="pick:2:1", game_id=2, result="loss", settled_at=now, sent_at=now - timedelta(hours=14))
+    assert alerts.post_daily_history() is True
+    assert len(sent) == 2 and all("✅ 1 aciertos · ❌ 0 fallos" in sent[0] or "❌ 1 fallos" in c for c in sent)
+    assert not any("📅" in c for c in sent)  # el tweet es del día: el mes va en el calendario
