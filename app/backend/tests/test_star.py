@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 from bet321.notify import alerts
 
 
@@ -39,3 +41,27 @@ def test_tweets_channel_gets_summary_and_threads_of_five(session, monkeypatch):
     sent.clear()
     alerts.post_tweets(session, [("PICKS_FOOTBALL", picks[0][1] | {"game": picks[0][1]["game"] | {"sport": "football"}})])
     assert len(sent) == 1 and sent[0][2] == "https://discord.test/tweets-futbol"
+
+
+def test_tweet_is_deleted_when_all_its_picks_are_settled(session, monkeypatch):
+    from bet321.models import AlertSent, Game, PickLog, Team
+
+    session.add_all([Team(id=1, sport="nba", league="nba", name="A", short_name="A"),
+                     Team(id=2, sport="nba", league="nba", name="B", short_name="B")])
+    session.flush()
+    session.add(Game(id=1, sport="nba", league="nba", start_time=datetime.now(UTC), home_team_id=1, away_team_id=2, status="final"))
+    monkeypatch.setenv("DISCORD_WEBHOOK_TWEETS_NBA", "https://discord.test/tweets-nba")
+    deleted = []
+    monkeypatch.setattr(alerts.discord, "delete_message", lambda url, mid, **k: deleted.append(mid) or True)
+    logs = [PickLog(key=f"k{i}", sent_at=datetime.now(UTC), game_id=1, sport="nba", market="h2h", side="home", title="t",
+                    bookmaker="b", price=2.0, prob=0.5, units=1.0, stake=0.0) for i in range(2)]
+    session.add_all(logs)
+    session.flush()
+    session.add(AlertSent(key=f"tweet:nba:m1:{logs[0].id},{logs[1].id}", channel="TWEETS_NBA", sent_at=datetime.now(UTC)))
+    logs[0].result = "win"
+    session.commit()
+    assert alerts.clean_tweets() == 0  # aún queda uno por jugar
+    logs[1].result = "loss"
+    session.commit()
+    assert alerts.clean_tweets() == 1 and deleted == ["m1"]
+    assert alerts.clean_tweets() == 0  # una sola vez

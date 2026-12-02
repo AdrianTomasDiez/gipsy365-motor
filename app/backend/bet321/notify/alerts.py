@@ -179,6 +179,7 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
                     discord.send_one(url, discord.pick_details_embed(pick), thread_id=where[0])
                     discord.react(*where)
                     tracking.log(s, key, pick, now, where)
+                    pick["log_id"] = s.scalar(select(PickLog.id).where(PickLog.key == key))  # para #tweets
                     result[channel].append(key)
                     sent_picks.append((channel, pick))
                 _store(s, channel, result[channel])  # su commit guarda también los picks
@@ -218,7 +219,28 @@ def post_tweets(session, sent: list[tuple[str, dict]]) -> None:
             except Exception:  # sin resumen, el tweet sale igual
                 log.exception("Pick list image failed")
             files += [(f"pick{j + 1}.png", png) for j, (c, p) in enumerate(group) if (png := _image(session, c, p))]
-            discord.send_files(url, f"```\n{text}\n```", files)
+            mid = discord.send_files(url, f"```\n{text}\n```", files)
+            if isinstance(mid, str):  # para borrarlo cuando acaben todos sus picks (clean_tweets)
+                ids = ",".join(str(p["log_id"]) for _, p in group if p.get("log_id"))
+                _store(session, f"TWEETS_{sport.upper()}", [f"tweet:{sport}:{mid}:{ids}"])
+
+
+def clean_tweets() -> int:
+    """Borra de #tweets-nba y #tweets-futbol los mensajes cuyos picks ya están todos liquidados."""
+    gone = 0
+    with SessionLocal() as s:
+        keys = list(s.scalars(select(AlertSent.key).where(AlertSent.key.like("tweet:%"))))
+        done = set(s.scalars(select(AlertSent.key).where(AlertSent.key.like("tweet-deleted:%"))))
+        for key in keys:
+            _, sport, mid, ids = key.split(":", 3)
+            ids = [int(i) for i in ids.split(",") if i]
+            if f"tweet-deleted:{mid}" in done or not ids:
+                continue
+            pending = s.scalar(select(func.count()).where(PickLog.id.in_(ids), PickLog.result.is_(None)))
+            if not pending and (url := _webhook(f"TWEETS_{sport.upper()}")) and discord.delete_message(url, mid):
+                _store(s, f"TWEETS_{sport.upper()}", [f"tweet-deleted:{mid}"])
+                gone += 1
+    return gone
 
 
 def _post_star(session, sent: list[tuple[str, dict]]) -> None:
@@ -366,6 +388,7 @@ def settle_and_report() -> int:
                 discord.note_pick(lg.channel_id, lg.message_id, f"{icon} {text.upper()} · {_post_name(lg)}",
                                   f"{icon} **{text}**{value} · {_c(lg.price)} {lg.bookmaker} · {discord.units_text(lg.units)}")
         report_results(s)
+    clean_tweets()  # los tweets cuyos picks ya acabaron salen de #tweets
     log.info("Settled %d picks", len(done))
     return len(done)
 

@@ -313,10 +313,11 @@ PLACED = "✅"  # la reacción con la que el usuario marca que ha apostado un pi
 BOT_API = "https://discord.com/api/v10"
 
 
-def send_files(url: str, content: str, images: list[tuple[str, bytes]]) -> bool:
-    """Un mensaje de texto (copiable) con imágenes adjuntas, sin embed."""
+def send_files(url: str, content: str, images: list[tuple[str, bytes]]) -> str | None:
+    """Un mensaje de texto (copiable) con imágenes adjuntas, sin embed. Devuelve su id (para borrarlo luego) o None."""
     files = {f"files[{i}]": (name, data, "image/png") for i, (name, data) in enumerate(images)}
-    return _post(url, {"content": content}, files or None)
+    r = _post_raw(url + "?wait=true", {"content": content}, files or None)
+    return str(r.json()["id"]) if r is not None and r.is_success else None
 
 
 def send_one(url: str, embed: dict, image: bytes | None = None, thread_name: str | None = None,
