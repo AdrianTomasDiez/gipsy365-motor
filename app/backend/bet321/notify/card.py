@@ -472,20 +472,24 @@ def render_summary(day_label: str, rows: list[tuple[str, str, float, float, floa
     _text(img, (m + d.textlength(_signed(total), font=big) + 28, 158), eur10(total), _nfont(44), TXT, "lm")
     _text(img, (m + 4, 210), f"{won} ACIERTOS · {lost} FALLOS · {len(rows)} PICKS", _nfont(24, "SemiBold"), TXT, "lm")
 
-    # los picks, en dos columnas si son más de 5
-    shown = rows[:10]
-    per_col = 5 if len(shown) > 5 else len(shown)
-    col_w = (W - 2 * m - 32) / (2 if len(shown) > 5 else 1)
-    f, fs = _nfont(22, "SemiBold"), _nfont(19, "Regular")
+    # los picks: a la izquierda bajo el total y a la derecha desde arriba (al lado del total); con muchos, filas más bajas
+    tops, bottom = (268, 96), H - 114  # bottom: justo encima de la franja del mes
+    one_col = len(rows) <= 5
+    h = next((h for h in (58, 50, 44, 38, 32) if one_col or sum((bottom - t) // h for t in tops) >= len(rows)), 32)
+    caps = [(bottom - t) // h for t in tops]
+    shown = rows[: caps[0] if one_col else sum(caps)]  # shortcut: más de ~23 picks en un día no caben; se cortan
+    col_w = (W - 2 * m - 32) / (1 if one_col else 2)
+    f, fs = _nfont(round(h * 0.38), "SemiBold"), _nfont(round(h * 0.33), "Regular")
     for i, (result, bet, price, units, profit) in enumerate(shown):
-        x, y = m + (i // per_col) * (col_w + 32), 268 + (i % per_col) * 58
-        _mark(img, x + 14, y + 16, result)
+        col, row = (0, i) if i < caps[0] else (1, i - caps[0])
+        x, y = m + col * (col_w + 32), tops[col] + row * h
+        _mark(img, x + 14, y + h * 0.28, result)
         pc = N_GREEN if profit > 0 else N_RED if profit < 0 else DIM
         p = _signed(profit)
         pw = d.textlength(p, font=f)
-        _text(img, (x + col_w, y + 16), p, f, pc, "rm")
-        _text(img, (x + 40, y + 4), _fit(d, _clean(bet), f, col_w - 56 - pw), f, TXT)
-        _text(img, (x + 40, y + 30), f"@ {price:.2f}".replace(".", ",") + f" · {units_text(units)}", fs, DIM)
+        _text(img, (x + col_w, y + h * 0.28), p, f, pc, "rm")
+        _text(img, (x + 40, y + h * 0.07), _fit(d, _clean(bet), f, col_w - 56 - pw), f, TXT)
+        _text(img, (x + 40, y + h * 0.52), f"@ {price:.2f}".replace(".", ",") + f" · {units_text(units)}", fs, DIM)
 
     # el mes, en una franja abajo
     _panel(img, (m, H - 110, W - m, H - 46), EDGE, EDGE_CORE, 14, wide=5, near=2)
