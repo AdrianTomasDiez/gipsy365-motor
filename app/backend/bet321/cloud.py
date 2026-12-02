@@ -27,6 +27,7 @@ from bet321.notify import alerts
 
 log = logging.getLogger(__name__)
 
+NBA_CLEAN = time(19, 0)  # el usuario: los hilos de la NBA de anoche se ven hasta las 19:00, antes de la jornada nueva
 MORNING = time(10, 0)  # hora de Madrid: los partidos de la noche americana ya han terminado
 AHEAD = timedelta(minutes=15)  # una pasada cada 15 min: se actualiza en la pasada justo antes de la franja
 LATE = timedelta(minutes=15)  # o en la primera después, si GitHub se retrasó
@@ -99,7 +100,7 @@ def morning(now: datetime) -> None:
     sch._step(espn_football.sync_recent)
     sch._step(alerts.settle_and_report)
     sch._step(alerts.post_daily_history)
-    sch._step(alerts.clean_forum)  # los picks liquidados salen del foro por la mañana
+    sch._step(alerts.clean_forum, now, "football")  # fútbol, por la mañana; la NBA a las 19:00 (NBA_CLEAN)
     sch._step(prune_odds, now)
     sch._step(alerts.send_summary)
 
@@ -116,6 +117,9 @@ def tick(now: datetime | None = None) -> list[str]:
         did.append("mañana")
     elif settle_now(now):
         did.append("liquidar")
+    if madrid.time() >= NBA_CLEAN and not _done(clean := f"cloud:forum-nba:{madrid.date()}"):
+        sch._step(alerts.clean_forum, now, "nba")
+        _mark(clean)
     due = [(at, sports) for at, sports in _slots(now) if now - LATE <= at < now + AHEAD
            and not _done(f"cloud:slot:{at.isoformat()}")]  # fmt: skip
     if due:

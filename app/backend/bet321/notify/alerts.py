@@ -371,14 +371,14 @@ def settle_and_report() -> int:
     return len(done)
 
 
-def clean_forum(now: datetime | None = None) -> int:
-    """Por la mañana: borra del foro los picks liquidados hace más de 1 h (los de esta misma pasada se ven un día)."""
+def clean_forum(now: datetime | None = None, sport: str | None = None) -> int:
+    """Borra del foro los picks (de `sport`, o todos) liquidados hace más de 1 h: el foro queda con lo apostable."""
     now = now or datetime.now(UTC)
     gone = 0
     with SessionLocal() as s:
         told = set(s.scalars(select(AlertSent.key).where(AlertSent.key.like("forum-deleted:%"))))
         rows = s.scalars(select(PickLog).where(PickLog.message_id.is_not(None), PickLog.settled_at < tracking._naive(now - timedelta(hours=1)),
-                                               PickLog.settled_at > tracking._naive(REPORTS_FROM))).all()  # fmt: skip
+                                               PickLog.settled_at > tracking._naive(REPORTS_FROM), PickLog.sport == sport if sport else True)).all()  # fmt: skip
         for lg in rows:
             url = _webhook(PICK_CHANNELS.get(lg.sport, ""))
             if f"forum-deleted:{lg.id}" not in told and url and discord.delete_pick(url, lg.channel_id, lg.message_id):

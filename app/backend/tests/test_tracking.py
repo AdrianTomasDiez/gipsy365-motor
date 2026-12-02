@@ -121,7 +121,8 @@ def test_settle_marks_the_forum_and_reposts_each_balance_panel(session, monkeypa
     assert mid == "m1" and name == "❌ PERDIDO · +8,5 puntos P · 1,92 Winamax" and text.startswith("❌ **Perdido** (5)")
     assert gone == [] and alerts.clean_forum() == 0  # recién liquidado: se ve hasta la mañana siguiente
     later = datetime.now(UTC) + timedelta(hours=2)
-    assert alerts.clean_forum(later) == 1 and gone == [("https://discord.test/picks", "m1")]
+    assert alerts.clean_forum(later, "football") == 0  # el pick es de la NBA
+    assert alerts.clean_forum(later, "nba") == 1 and gone == [("https://discord.test/picks", "m1")]
     assert alerts.clean_forum(later) == 0  # sale del foro una vez
     (url3, adri_new), (url4, vic_new) = posted[2:]  # al acabar su último partido, el panel baja (y avisa)
     assert url3.endswith("/balance") and set(deleted) == {"p1", "p2"}

@@ -56,3 +56,15 @@ def test_old_odds_are_pruned(session):
     session.commit()
     assert cloud.prune_odds(NOW) == 1  # el de hace 5 días; el de ayer se queda
     assert [o.game_id for o in session.query(Odds)] == [2]
+
+
+def test_nba_forum_is_cleaned_once_at_seven_pm(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cloud.sch, "_step", lambda fn, *a: calls.append((fn.__name__, a[1:])))
+    monkeypatch.setattr(cloud, "_slots", lambda now: [])
+    evening = datetime(2026, 12, 3, 18, 5, tzinfo=UTC)  # 19:05 en Madrid
+    cloud.tick(evening - timedelta(hours=1))
+    assert ("clean_forum", ("nba",)) not in calls
+    cloud.tick(evening)
+    cloud.tick(evening + timedelta(minutes=15))
+    assert calls.count(("clean_forum", ("nba",))) == 1
