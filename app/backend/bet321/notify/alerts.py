@@ -203,7 +203,7 @@ def post_tweets(session, sent: list[tuple[str, dict]]) -> None:
         items = sorted(((c, p) for c, p in sent if p["game"]["sport"] == sport), key=lambda i: -i[1]["edge"])
         if not items or not (url := _webhook(f"TWEETS_{sport.upper()}")):
             continue
-        day = datetime.fromisoformat(items[0][1]["game"]["start_time"]).astimezone(MADRID)
+        day = matchday(items[0][1]["game"]["start_time"])  # jornada: la madrugada NBA cuenta como la noche anterior
         title = f"PICKS {label} ({day:%d/%m})"
         for i, text in enumerate(discord.pick_tweets(title, [p for _, p in items])):
             group = items[i * discord.PICKS_PER_TWEET : (i + 1) * discord.PICKS_PER_TWEET]

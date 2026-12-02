@@ -35,7 +35,7 @@ def test_tweets_channel_gets_summary_and_threads_of_five(session, monkeypatch):
                             "price": 1.9, "bookmaker": "Winamax", "units": 1.0}) for i in range(7)]
     alerts.post_tweets(session, picks)
     # un mensaje por tweet: su resumen (de sus 5 picks) y sus tarjetas
-    assert len(sent) == 2 and sent[0][0].startswith("```\n🚨 PICKS NBA (02/12) 🚨 (1/2) 👇")
+    assert len(sent) == 2 and sent[0][0].startswith("```\n🚨 PICKS NBA (01/12) 🚨 (1/2) 👇")
     assert sent[0][1] == 1 + 5 and sent[1][1] == 1 + 2
     assert {u for *_, u in sent} == {"https://discord.test/tweets-nba"}  # cada deporte, a su canal
     sent.clear()
