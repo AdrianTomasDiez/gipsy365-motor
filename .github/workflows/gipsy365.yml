@@ -1,5 +1,5 @@
 name: Gipsy365
-# Una pasada cada 15 min de 9:00 a 0:45 (hora de Madrid en invierno): ver bet321/cloud.py.
+# Una pasada cada 15 min de 9:00 a 0:45 (hora de Madrid en invierno), y de madrugada solo para liquidar: ver bet321/cloud.py.
 on:
   workflow_dispatch:  # lo lanza el Worker de Cloudflare cada 15 min (el horario propio de GitHub no funcionaba)
     inputs:
@@ -9,12 +9,17 @@ on:
 concurrency:
   group: gipsy365  # nunca dos pasadas a la vez
   cancel-in-progress: false
+permissions:
+  contents: write  # bajar y subir la base de la release "db"
 jobs:
   tick:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      # la base es un archivo SQLite (app/backend/bet321.db) que vive cifrado en la release "db" de este repo:
+      # sin servidor de base de datos ni sus cuotas (Neon se quedó sin descarga el 01/12/2026)
+      DB_KEY: ${{ secrets.DB_KEY }}
+      GH_TOKEN: ${{ github.token }}
       GIPSY_BETTORS: ${{ secrets.GIPSY_BETTORS }}  # quién apuesta (ids de Discord y bancas): fuera del código
       WORKER_URL: ${{ secrets.WORKER_URL }}
       WORKER_KEY: ${{ secrets.WORKER_KEY }}
@@ -42,8 +47,29 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
+      - name: Bajar la base
+        id: bajar
+        working-directory: app/backend
+        run: |
+          last=$(gh release view db --json assets -q '[.assets[].name | select(startswith("bet321-"))] | sort | last')
+          test -n "$last"  # sin base no se sigue: nunca se sube una vacía encima
+          gh release download db -p "$last" -O base.enc
+          openssl enc -d -aes-256-cbc -pbkdf2 -pass env:DB_KEY -in base.enc | gunzip > bet321.db
+          test -s bet321.db
       - name: Pasada de Gipsy365
         working-directory: app/backend
         run: |
           uv sync --quiet
           uv run python -m bet321.cloud "${MODE:-tick}"
+      - name: Subir la base
+        if: always() && steps.bajar.outcome == 'success'
+        working-directory: app/backend
+        run: |
+          python3 -c "import sqlite3; c = sqlite3.connect('bet321.db'); c.execute('PRAGMA wal_checkpoint(TRUNCATE)'); c.close()"
+          name="bet321-$(date -u +%Y%m%d-%H%M%S).db.gz.enc"  # nombre nuevo cada vez: la anterior sigue ahí si esto falla
+          gzip -c bet321.db | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:DB_KEY -out "$name"
+          gh release upload db "$name"
+          day="dia-$(date -u +%Y-%m-%d).db.gz.enc"  # copia de cada día (la primera del día), 7 días
+          gh release view db --json assets -q '.assets[].name' | grep -qx "$day" || { cp "$name" "$day"; gh release upload db "$day"; }
+          gh release view db --json assets -q '.assets[].name' | grep '^bet321-' | sort | head -n -8 | xargs -r -I{} gh release delete-asset db {} -y
+          gh release view db --json assets -q '.assets[].name' | grep '^dia-' | sort | head -n -7 | xargs -r -I{} gh release delete-asset db {} -y

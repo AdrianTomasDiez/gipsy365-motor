@@ -2,13 +2,13 @@
 
 Uso: python -m bet321.cloud tick
 En cada pasada:
-- la primera después de las 10:00 (hora de Madrid): resultados y calendario (ESPN), liquidar, historial, balance de
-  los lunes y resumen del día;
+- la primera después de las 10:00 (hora de Madrid): resultados y calendario (ESPN), liquidar, historial, limpieza del
+  foro y resumen del día;
 - en cuanto debería haber acabado el partido de algún pick pendiente: sus resultados (ESPN) y liquidar;
 - si un grupo de partidos empieza en la próxima hora: actualización completa de cuotas (OddsPapi, The Odds API,
   Winamax) y bajas;
 - si no: Winamax, LeoVegas, Paf y bajas, que son gratis, para ver antes los cambios de cuota;
-- siempre: confirmar con OddsPapi los picks de sus casas si su descarga es vieja, retirar (tachar) los picks que han perdido valor, picks nuevos y las ✅ que guardó el Worker de Cloudflare.
+- siempre: confirmar con OddsPapi los picks de sus casas si su descarga es vieja, retirar (tachar) los picks que han perdido valor, picks nuevos, las ✅ que guardó el Worker de Cloudflare y el panel de balance de cada persona.
 Las marcas "cloud:..." en alerts_sent evitan repetir una tarea si GitHub lanza dos pasadas seguidas.
 """
 
@@ -16,13 +16,13 @@ import argparse
 import logging
 from datetime import UTC, datetime, time, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from bet321 import scheduler as sch
 from bet321 import tracking
 from bet321.collectors import espn, espn_football, espn_nba, kambi, winamax
 from bet321.db import Base, SessionLocal, add_missing_columns, engine
-from bet321.models import AlertSent, Game, PickLog
+from bet321.models import AlertSent, Game, Odds, PickLog
 from bet321.notify import alerts
 
 log = logging.getLogger(__name__)
@@ -79,14 +79,28 @@ def settle_now(now: datetime) -> bool:
     return bool(finished)
 
 
+KEEP_ODDS = timedelta(days=3)  # el CLV y las retiradas solo miran cuotas de antes del partido; las viejas sobran
+
+
+def prune_odds(now: datetime) -> int:
+    """Borra las cuotas de partidos que empezaron hace más de 3 días: la base es un archivo que se sube en cada pasada."""
+    with SessionLocal() as s:
+        old = select(Game.id).where(Game.start_time < tracking._naive(now - KEEP_ODDS))
+        n = s.execute(delete(Odds).where(Odds.game_id.in_(old))).rowcount
+        s.commit()
+    if engine.dialect.name == "sqlite" and n:
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
+            c.exec_driver_sql("VACUUM")  # que el archivo encoja de verdad
+    return n
+
+
 def morning(now: datetime) -> None:
     sch._step(espn_nba.sync_recent)
     sch._step(espn_football.sync_recent)
     sch._step(alerts.settle_and_report)
     sch._step(alerts.post_daily_history)
     sch._step(alerts.clean_forum)  # los picks liquidados salen del foro por la mañana
-    if now.astimezone(sch.MADRID).weekday() == 0:
-        sch._step(alerts.send_balance)
+    sch._step(prune_odds, now)
     sch._step(alerts.send_summary)
 
 
@@ -118,9 +132,10 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(kambi.sync)  # LeoVegas y Paf: gratis y sin límite
     sch._step(espn.sync_injuries)
     sch._step(alerts.withdraw_lost)  # antes de los picks nuevos: los retirados dejan hueco
-    sch._step(alerts.confirm_picks)  # los de Bet365, Betway o bwin, con su cuota de ahora (OddsPapi)
-    sch._step(alerts.safe_send_alerts)  # picks nuevos (y los registra en el Worker)
+    if due or now.minute % 30 < 15:  # cada 30 min (y en las franjas): Neon gratis solo deja 5 GB de descarga al mes
+        sch._step(alerts.safe_send_alerts)  # picks nuevos (los de Bet365, Betway o bwin, confirmados con OddsPapi) (y los registra en el Worker)
     sch._step(alerts.check_placed)  # ✅ en vivo y las que guardó el Worker con el PC apagado
+    sch._step(alerts.update_panels)  # el panel de balance de cada uno, con lo que tiene en juego
     return did + ["Winamax", "LeoVegas y Paf", "bajas", "picks", "✅"]
 
 

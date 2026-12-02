@@ -92,34 +92,45 @@ def test_team_outcomes(market, side, line, score, result):
     assert tracking.outcome(market, side, line, *score)[0] == result
 
 
-def test_settle_and_report_and_weekly_balance_per_person(session, monkeypatch):
-    posts = []
-    monkeypatch.setattr(alerts.discord, "send", lambda url, embeds, *a, images=None: posts.append((url, embeds, images)) or len(embeds))
+def _panels(monkeypatch):
+    """Captura los paneles de balance: (url, embeds) publicados, ediciones y borrados."""
+    posted, edited, deleted = [], [], []
+    monkeypatch.setattr(alerts.discord, "post_message", lambda url, embeds: posted.append((url, embeds)) or f"p{len(posted)}")
+    monkeypatch.setattr(alerts.discord, "edit_message", lambda url, mid, embeds: edited.append((mid, embeds)) or True)
+    monkeypatch.setattr(alerts.discord, "delete_message", lambda url, mid, **k: deleted.append(mid) or True)
+    return posted, edited, deleted
+
+
+def test_settle_marks_the_forum_and_reposts_each_balance_panel(session, monkeypatch):
     monkeypatch.setenv("DISCORD_WEBHOOK_PICKS_NBA", "https://discord.test/picks")
     monkeypatch.setenv("DISCORD_WEBHOOK_BALANCE", "https://discord.test/balance")
     monkeypatch.setenv("DISCORD_WEBHOOK_BALANCE_VICNK0", "https://discord.test/balance-vic")
+    posted, edited, deleted = _panels(monkeypatch)
     _setup(session, score=(110, 100), start=datetime.now(UTC) - timedelta(hours=12))
     session.add(PlayerGameStats(player_id=1, game_id=1, team_id=1, stats={"pts": 5}))
-    noted, deleted = [], []
+    noted, gone = [], []
     monkeypatch.setattr(alerts.discord, "note_pick", lambda cid, mid, name, text: noted.append((mid, name, text)) or True)
-    monkeypatch.setattr(alerts.discord, "delete_pick", lambda url, cid, mid: deleted.append((url, mid)) or True)
+    monkeypatch.setattr(alerts.discord, "delete_pick", lambda url, cid, mid: gone.append((url, mid)) or True)
     _log(session, bets=[(ADRI, 2.0), (VIC, None)], message_id="m1", channel_id="m1", bet="+8,5 puntos P")
+    assert alerts.update_panels() == 2 and len(posted) == 2  # primer panel de cada uno
+    adri = {f["name"]: f["value"] for f in posted[0][1][0]["fields"]}
+    assert adri["En juego"] == "**1** apuestas · 1 u · 2,00 €" and "+8,5 puntos P @ 1,92" in posted[0][1][1]["description"]
+    assert alerts.update_panels() == 2 and len(posted) == 2 and len(edited) == 2  # después se edita, no se repite
     assert alerts.settle_and_report() == 1
     ((mid, name, text),) = noted  # la publicación se queda y dice cómo ha salido
     assert mid == "m1" and name == "❌ PERDIDO · +8,5 puntos P · 1,92 Winamax" and text.startswith("❌ **Perdido** (5)")
-    assert deleted == [] and alerts.clean_forum() == 1 and deleted == [("https://discord.test/picks", "m1")]
-    assert alerts.clean_forum() == 0  # por la mañana sale del foro, una vez
-    (mine, (adri,), _), (vic_url, (vic,), _) = posts  # cada uno, su resultado en su canal
-    assert mine.endswith("/balance") and "Perdido" in adri["description"] and "-2,00 €" in adri["title"]
-    assert vic_url.endswith("balance-vic") and "-1,00 u" in vic["title"] and "€" not in vic["title"]
-    posts.clear()
-    assert alerts.send_balance() is True
-    assert alerts.send_balance() is False  # una vez por semana
-    adri_week = {f["name"]: f["value"] for f in posts[0][1][0]["fields"]}
-    vic_week = {f["name"]: f["value"] for f in posts[1][1][0]["fields"]}
-    assert adri_week["Banca"].startswith("98,00 €") and adri_week["Apuestas de dueño"].startswith("1 apostadas")
-    assert "Banca" not in vic_week and vic_week["Resultado"].startswith("-1,00 u")
-    assert posts[0][2][0].startswith(b"\x89PNG") and posts[0][2][1] is None  # la imagen va con el balance de la semana
+    assert gone == [] and alerts.clean_forum() == 0  # recién liquidado: se ve hasta la mañana siguiente
+    later = datetime.now(UTC) + timedelta(hours=2)
+    assert alerts.clean_forum(later) == 1 and gone == [("https://discord.test/picks", "m1")]
+    assert alerts.clean_forum(later) == 0  # sale del foro una vez
+    (url3, adri_new), (url4, vic_new) = posted[2:]  # al acabar su último partido, el panel baja (y avisa)
+    assert url3.endswith("/balance") and set(deleted) == {"p1", "p2"}
+    days = adri_new[2]["description"]
+    assert "· 0-1 · -2,00 €" in days and "❌ +8,5 puntos P @ 1,92 · 1 u · 2,00 € · -2,00 €" in days
+    fields = {f["name"]: f["value"] for f in adri_new[0]["fields"]}
+    assert fields["Banca"].startswith("**98,00 €**") and fields["Desde el inicio"].startswith("0-1 · -2,00 €")
+    assert url4.endswith("balance-vic") and "Banca" not in {f["name"] for f in vic_new[0]["fields"]}
+    assert "0-1 · -1,00 u" in vic_new[2]["description"]
 
 
 def test_closing_line_value_uses_the_last_odds_before_kickoff(session):
@@ -244,8 +255,7 @@ def test_locked_bet_is_not_removed_when_the_reaction_is_missing(session):
 
 
 def test_results_wait_for_the_last_game_of_the_matchday(session, monkeypatch):
-    posts = []
-    monkeypatch.setattr(alerts.discord, "send", lambda url, embeds, *a, **k: posts.append(embeds[0]["description"]) or 1)
+    posted, _, _ = _panels(monkeypatch)
     monkeypatch.setenv("DISCORD_WEBHOOK_BALANCE", "https://discord.test/balance")
     _setup(session, score=(110, 100), start=NOW - timedelta(hours=3))  # 14:00 en Madrid
     session.add(Game(id=2, sport="nba", league="nba", start_time=NOW + timedelta(hours=8), home_team_id=1,
@@ -260,7 +270,8 @@ def test_results_wait_for_the_last_game_of_the_matchday(session, monkeypatch):
     session.add(PlayerGameStats(player_id=1, game_id=2, team_id=1, stats={"pts": 3}))
     session.commit()
     tracking.settle(session, NOW + timedelta(hours=11))
-    assert alerts.report_results(session) == 1 and len(posts) == 1 and posts[0].count("\n") == 1  # las dos juntas
+    assert alerts.report_results(session) == 1 and len(posted) == 1  # un aviso, con las dos en la misma jornada
+    assert posted[0][1][2]["description"].count("\n") == 2  # cabecera de la jornada y sus dos apuestas
     assert alerts.report_results(session) == 0  # una sola vez
 
 

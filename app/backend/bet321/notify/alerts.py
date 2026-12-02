@@ -49,6 +49,14 @@ def _key(kind: str, item: dict, *extra) -> str:
 def candidates(session) -> dict[str, list[tuple[str, float, dict]]]:
     """Canal -> [(clave, EV o beneficio, embed)] de partidos no empezados, sin mirar duplicados ni límites."""
     out = defaultdict(list)
+    session.info["markets"] = {}  # Neon gratis: 5 GB de descarga al mes; las cuotas se leen una vez (02/12)
+    try:
+        return _candidates(session, out)
+    finally:
+        session.info.pop("markets", None)
+
+
+def _candidates(session, out: defaultdict) -> dict:
     for bet in value_bets(session, min_ev=VALUE_MIN_EV):  # solo partidos no empezados, como el feed
         if bet["n_books"] < MIN_BOOKS or 1 / bet["fair_price"] < MIN_PROB:
             continue
@@ -131,7 +139,10 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
     result, sent_picks = {}, []
     with SessionLocal() as s:
         seen = set(s.scalars(select(AlertSent.key)))
-        for channel, items in candidates(s).items():
+        found_now = candidates(s)
+        if not dry_run and _confirm(s, found_now, seen):  # cuotas de OddsPapi recién pedidas: buscar otra vez
+            found_now = candidates(s)
+        for channel, items in found_now.items():
             items = sorted((i for i in items if i[0] not in seen), key=lambda i: -i[1])
             if channel in PICK_CHANNELS.values():  # los de más ventaja hasta el tope de unidades de la jornada
                 used = _units_by_matchday(s)
@@ -361,12 +372,12 @@ def settle_and_report() -> int:
 
 
 def clean_forum(now: datetime | None = None) -> int:
-    """Por la mañana: borra del foro las publicaciones de los picks ya liquidados (el foro queda con lo apostable)."""
+    """Por la mañana: borra del foro los picks liquidados hace más de 1 h (los de esta misma pasada se ven un día)."""
     now = now or datetime.now(UTC)
     gone = 0
     with SessionLocal() as s:
         told = set(s.scalars(select(AlertSent.key).where(AlertSent.key.like("forum-deleted:%"))))
-        rows = s.scalars(select(PickLog).where(PickLog.message_id.is_not(None), PickLog.settled_at < tracking._naive(now),
+        rows = s.scalars(select(PickLog).where(PickLog.message_id.is_not(None), PickLog.settled_at < tracking._naive(now - timedelta(hours=1)),
                                                PickLog.settled_at > tracking._naive(REPORTS_FROM))).all()  # fmt: skip
         for lg in rows:
             url = _webhook(PICK_CHANNELS.get(lg.sport, ""))
@@ -377,8 +388,8 @@ def clean_forum(now: datetime | None = None) -> int:
 
 
 def report_results(s) -> int:
-    """A cada persona, sus apuestas liquidadas aún sin avisar, cuando ya no le queda ninguna pendiente de esas
-    jornadas: un solo mensaje tras su último partido. Devuelve cuántas personas lo han recibido."""
+    """Cuando a una persona ya no le queda ninguna apuesta pendiente de las jornadas con resultados sin avisar, su
+    panel de balance se vuelve a publicar abajo (para que le llegue el aviso). Devuelve cuántas personas."""
     sent = 0
     for user, who in tracking.BETTORS.items():
         rows = s.execute(tracking._bets(s, user).add_columns(Game.start_time).join(Game, Game.id == PickLog.game_id)
@@ -387,10 +398,98 @@ def report_results(s) -> int:
         open_days = {matchday(start) for _, lg, start in rows if lg.result is None}
         ready = [(b, lg) for b, lg, start in rows if lg.result is not None and f"result:{user}:{b.id}" not in told
                  and matchday(start) not in open_days]  # fmt: skip
-        if ready and (url := _webhook(who["channel"])) and discord.send(url, [discord.results_embed(ready, tracking.bank(s, user), who["name"])]):
+        if ready and (url := _webhook(who["channel"])) and _panel(s, user, url, repost=True):
             _store(s, who["channel"], [f"result:{user}:{b.id}" for b, _ in ready])
             sent += 1
     return sent
+
+
+DAYS_ES = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
+PANEL_DAYS = 7  # jornadas liquidadas que enseña el panel (las que quepan en un embed)
+
+
+def _day(d: date) -> str:
+    return f"{DAYS_ES[d.weekday()]} {d:%d/%m}"
+
+
+def panel_embeds(s, user: str, now: datetime | None = None) -> list[dict]:
+    """El panel de balance de una persona: resumen, apuestas en juego y últimas jornadas, todo en un mensaje."""
+    now = now or datetime.now(UTC)
+    who = tracking.BETTORS[user]
+    euros = who["bank"] is not None
+    rows = s.execute(tracking._bets(s, user).add_columns(Game.start_time).join(Game, Game.id == PickLog.game_id)).all()
+
+    def money(x_eur: float, x_u: float) -> str:
+        return discord._eur(x_eur, True) if euros else discord._u(x_u)
+
+    def line(b, lg) -> str:
+        stake = f" · {discord._eur(b.stake)}" if euros and b.stake is not None else ""
+        return f"{lg.bet or lg.title} @ {_c(b.price or lg.price)} · {discord.units_text(lg.units)}{stake}"
+
+    pending = sorted(((b, lg, st) for b, lg, st in rows if lg.result is None), key=lambda r: r[2])
+    open_lines, last = [], None
+    for b, lg, st in pending:
+        if (d := matchday(st)) != last:
+            open_lines.append(f"**{_day(d)}**")
+            last = d
+        open_lines.append(f"· {line(b, lg)}")
+    days = defaultdict(list)
+    for b, lg, st in rows:
+        if lg.result is not None:
+            days[matchday(st)].append((b, lg))
+    text = ""
+    for d in sorted(days, reverse=True)[:PANEL_DAYS]:
+        pairs = days[d]
+        won, lost = sum(lg.result == "win" for _, lg in pairs), sum(lg.result == "loss" for _, lg in pairs)
+        total = money(sum(tracking.euros_profit(b, lg) for b, lg in pairs), sum(tracking.units_profit(lg) for _, lg in pairs))
+        block = "\n".join([f"**{_day(d)}** · {won}-{lost} · {total}"] + [
+            f"{discord.RESULT_ICON[lg.result]} {line(b, lg)} · {money(tracking.euros_profit(b, lg), tracking.units_profit(lg))}"
+            for b, lg in pairs])  # fmt: skip
+        if len(text) + len(block) > 3900:  # límite de Discord: las jornadas más viejas se quedan fuera
+            break
+        text += ("\n\n" if text else "") + block
+    week, total = tracking.summary(s, tracking.week_start(now), user), tracking.summary(s, None, user)
+
+    def result(x: dict) -> str:
+        roi = f"{x['roi']:+.1%}".replace(".", ",")
+        return f"{x['won']}-{x['lost']} · {money(x['profit'] or 0.0, x['units'])} · ROI {roi}"
+
+    in_play = f"**{len(pending)}** apuestas · {discord._n(sum(lg.units for _, lg, _ in pending))} u"
+    if euros:
+        in_play += f" · {discord._eur(sum(b.stake or 0 for b, _, _ in pending))}"
+    fields = [{"name": "Banca", "value": f"**{discord._eur(total['bank'])}** (empezó con {discord._eur(total['start'])})"}] if euros else []
+    fields += [{"name": "Esta semana", "value": result(week), "inline": True},
+               {"name": "Desde el inicio", "value": result(total), "inline": True},
+               {"name": "En juego", "value": in_play}]  # fmt: skip
+    return [
+        {"title": f"💰 Balance de {who['name']}", "color": discord.SUMMARY, "fields": fields,
+         "footer": {"text": f"Se actualiza solo · {now.astimezone(MADRID):%d/%m %H:%M}"}},
+        {"title": "⏳ En juego", "color": 0xF59E0B,
+         "description": "\n".join(open_lines)[:4000] or "Nada pendiente. Marca ✅ en un pick para apuntarlo."},
+        {"title": "📅 Últimas jornadas", "color": discord.VALUE, "description": text or "Aún no hay apuestas liquidadas.",
+         "footer": discord.FOOTER},
+    ]  # fmt: skip
+
+
+def _panel(s, user: str, url: str, repost: bool = False) -> bool:
+    """Edita el panel de la persona; con repost (o si no existe), lo borra y lo publica de nuevo abajo."""
+    embeds = panel_embeds(s, user)
+    key = s.scalar(select(AlertSent.key).where(AlertSent.key.like(f"panel:{user}:%")).order_by(AlertSent.id.desc()))
+    old = key and key.rsplit(":", 1)[1]
+    if old and not repost and discord.edit_message(url, old, embeds):
+        return True
+    if not (new := discord.post_message(url, embeds)):
+        return False
+    if old:
+        discord.delete_message(url, old)
+    _store(s, tracking.BETTORS[user]["channel"], [f"panel:{user}:{new}"])
+    return True
+
+
+def update_panels() -> int:
+    """En cada pasada: el panel de balance de cada persona al día (✅ nuevas, liquidaciones). Devuelve cuántos."""
+    with SessionLocal() as s:
+        return sum(bool((url := _webhook(who["channel"])) and _panel(s, user, url)) for user, who in tracking.BETTORS.items())
 
 
 def post_daily_history(now: datetime | None = None) -> bool:
@@ -429,35 +528,31 @@ CONFIRM_AFTER = timedelta(minutes=30)
 CONFIRM_SLACK = -10  # solo si vamos 10 peticiones por debajo del ritmo del mes: las franjas de partidos van antes
 
 
-def confirm_picks(now: datetime | None = None) -> list[str]:
+def _confirm(s, found: dict, seen: set[str], now: datetime | None = None) -> bool:
     """Antes de mandar un pick de una casa de OddsPapi (Bet365, Betway, bwin: solo se descargan antes de cada grupo de
     partidos), vuelve a pedir esa casa si su última descarga tiene más de 30 min: así el pick sale con la cuota de
-    ahora, o no sale si ya no tiene valor. Una vez por pick y dentro del ritmo del mes. Devuelve las casas pedidas."""
+    ahora, o no sale si ya no tiene valor. Una vez por pick y dentro del ritmo del mes. True si se pidió alguna."""
     from bet321.collectors import oddspapi  # perezoso: solo hace falta aquí
 
     now = now or datetime.now(UTC)
-    found = {}
-    sent = send_alerts(dry_run=True, found=found)
     slugs = {book: slug for slug, book in oddspapi.BOOKS.items()}
-    with SessionLocal() as s:
-        seen = set(s.scalars(select(AlertSent.key).where(AlertSent.key.like("confirm:%"))))
-        todo = {}
-        for channel in PICK_CHANNELS.values():
-            for key in sent.get(channel, []):
-                book = found[key]["bookmaker"]
-                if book in slugs and f"confirm:{key}" not in seen:
-                    last = s.scalar(select(func.max(Odds.fetched_at)).where(Odds.bookmaker == book))
-                    if last is None or now - last.replace(tzinfo=UTC) > CONFIRM_AFTER:
-                        todo.setdefault(slugs[book], []).append(key)
-        if not todo or not os.environ.get("ODDSPAPI_KEY"):
-            return []
-        _store(s, "CONFIRM", [f"confirm:{k}" for keys in todo.values() for k in keys])  # antes: un fallo no se repite
-    done = []
+    todo = {}
+    for channel in PICK_CHANNELS.values():
+        for key, _, pick in found.get(channel, []):
+            book = pick["bookmaker"]
+            if book in slugs and key not in seen and f"confirm:{key}" not in seen:
+                last = s.scalar(select(func.max(Odds.fetched_at)).where(Odds.bookmaker == book))
+                if last is None or now - last.replace(tzinfo=UTC) > CONFIRM_AFTER:
+                    todo.setdefault(slugs[book], []).append(key)
+    if not todo or not os.environ.get("ODDSPAPI_KEY"):
+        return False
+    _store(s, "CONFIRM", [f"confirm:{k}" for keys in todo.values() for k in keys])  # antes: un fallo no se repite
+    done = False
     for slug in todo:
         try:
             if oddspapi.budget_ok(*oddspapi.account(), now, CONFIRM_SLACK):
                 oddspapi.sync_book(slug)
-                done.append(slug)
+                done = True
         except Exception:  # sin confirmar, el pick sale con la cuota que había
             log.exception("OddsPapi confirm failed for %s", slug)
     return done

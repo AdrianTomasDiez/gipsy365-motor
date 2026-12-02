@@ -16,7 +16,13 @@ def test_tick_runs_morning_and_each_slot_once(monkeypatch):
     calls.clear()
     did = cloud.tick(NOW + timedelta(minutes=5))  # GitHub repite la pasada: ni mañana ni franja otra vez
     assert did[0] == "Winamax" and "settle_and_report" not in calls and "run_scheduled" not in calls
-    assert {"sync", "sync_injuries", "safe_send_alerts", "check_placed"} <= set(calls)
+    assert {"sync", "sync_injuries", "check_placed"} <= set(calls)
+    calls.clear()
+    cloud.tick(NOW + timedelta(minutes=15))  # :45, sin franja: picks no (cada 30 min), lo demás sí
+    assert "safe_send_alerts" not in calls and "check_placed" in calls
+    calls.clear()
+    cloud.tick(NOW + timedelta(minutes=30))  # :00: sí busca picks
+    assert "safe_send_alerts" in calls
 
 
 def test_settles_as_soon_as_a_pick_game_should_be_over(session, monkeypatch):
@@ -35,3 +41,18 @@ def test_settles_as_soon_as_a_pick_game_should_be_over(session, monkeypatch):
     assert cloud.settle_now(NOW) is False  # 2 h después del inicio la NBA aún se juega
     assert cloud.settle_now(NOW + timedelta(minutes=30)) is True
     assert calls == ["sync_recent", "settle_and_report"]  # solo resultados de la NBA, no de fútbol
+
+
+def test_old_odds_are_pruned(session):
+    from bet321.models import Game, Odds, Team
+
+    session.add_all([Team(id=1, sport="nba", league="nba", name="A", short_name="A"),
+                     Team(id=2, sport="nba", league="nba", name="B", short_name="B")])
+    session.flush()
+    for gid, days in ((1, 5), (2, 1)):
+        session.add(Game(id=gid, sport="nba", league="nba", start_time=(NOW - timedelta(days=days)).replace(tzinfo=None),
+                         home_team_id=1, away_team_id=2, status="final"))
+        session.add(Odds(game_id=gid, market="h2h", side="home", bookmaker="b", price=2.0, fetched_at=NOW.replace(tzinfo=None)))
+    session.commit()
+    assert cloud.prune_odds(NOW) == 1  # el de hace 5 días; el de ayer se queda
+    assert [o.game_id for o in session.query(Odds)] == [2]

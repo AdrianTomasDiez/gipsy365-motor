@@ -210,9 +210,9 @@ def test_summary(real_odds, posts, monkeypatch):
     assert alerts.send_summary() is False and len(posts) == 1  # summary:{fecha} ya enviado
 
 
-def test_no_news_channels(feed):
+def test_no_news_channels(feed, session):
     # el usuario: las noticias y bajas no se publican, solo las usan los picks
-    assert not {"NBA_NEWS", "FOOTBALL_NEWS"} & set(alerts.candidates(None))
+    assert not {"NBA_NEWS", "FOOTBALL_NEWS"} & set(alerts.candidates(session))
 
 
 def _picks(n, start=1):
@@ -315,10 +315,10 @@ def test_oddspapi_picks_are_confirmed_once_before_sending(feed, posts, session, 
     monkeypatch.setattr(oddspapi, "account", lambda: (0, 250))
     monkeypatch.setattr(oddspapi, "budget_ok", lambda *a: True)  # el ritmo del mes depende de la fecha: test aparte
     monkeypatch.setattr(oddspapi, "sync_book", lambda slug: synced.append(slug) or {})
-    feed["picks"] = _picks(2)
-    assert alerts.confirm_picks() == [] and synced == []  # Winamax: se descarga cada 15 min, no hace falta
-    for p in feed["picks"]:
-        p["bookmaker"] = "Bet365"
-    assert alerts.confirm_picks() == ["bet365.es"] and synced == ["bet365.es"]  # una petición para los dos
-    assert alerts.confirm_picks() == []  # cada pick, una sola vez
+    found = {"PICKS_NBA": [("pick:1:1", 0.1, {"bookmaker": "Winamax"}), ("pick:1:2", 0.1, {"bookmaker": "Winamax"})]}
+    assert alerts._confirm(session, found, set()) is False and synced == []  # Winamax: cada 15 min, no hace falta
+    found = {"PICKS_NBA": [(k, e, {"bookmaker": "Bet365"}) for k, e, _ in found["PICKS_NBA"]]}
+    assert alerts._confirm(session, found, set()) is True and synced == ["bet365.es"]  # una petición para los dos
+    seen = set(session.scalars(select(AlertSent.key)))
+    assert alerts._confirm(session, found, seen) is False and synced == ["bet365.es"]  # cada pick, una sola vez
     assert posts == []  # confirmar no manda nada

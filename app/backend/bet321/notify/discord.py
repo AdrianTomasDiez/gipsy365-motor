@@ -389,6 +389,24 @@ def delete_message(url: str, message_id: str, thread_id: str | None = None) -> b
     return r.status_code in (204, 404)  # 404: ya no estaba
 
 
+def post_message(url: str, embeds: list[dict]) -> str | None:
+    """Manda un mensaje con varios embeds y devuelve su id (para editarlo después), o None si falla."""
+    r = _post_raw(url + "?wait=true", {"embeds": embeds})
+    return str(r.json()["id"]) if r is not None and r.is_success else None
+
+
+def edit_message(url: str, message_id: str, embeds: list[dict]) -> bool:
+    """Edita un mensaje del webhook. False solo si ya no existe (404); con un error de red no se crea otro."""
+    try:
+        r = httpx.patch(f"{url}/messages/{message_id}", json={"embeds": embeds}, timeout=15)
+    except httpx.HTTPError as e:
+        log.warning("Discord edit failed: %s", type(e).__name__)
+        return True
+    if r.is_error and r.status_code != 404:
+        log.warning("Discord edit HTTP %s", r.status_code)
+    return r.status_code != 404
+
+
 def react(channel_id: str, message_id: str) -> None:
     _bot("PUT", f"/channels/{channel_id}/messages/{message_id}/reactions/{quote(PLACED)}/@me")
 

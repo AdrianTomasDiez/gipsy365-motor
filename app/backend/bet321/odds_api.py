@@ -136,6 +136,15 @@ def _market_sort(item: tuple) -> tuple:
 
 
 def _upcoming_markets(session: Session, sport: str | None):
+    cache = session.info.get("markets")  # candidates() lo activa: valor, surebets y picks leen las cuotas una vez
+    if cache is None:
+        return _read_upcoming_markets(session, sport)
+    if None not in cache:
+        cache[None] = list(_read_upcoming_markets(session, None))
+    return [(g, m) for g, m in cache[None] if sport is None or g["sport"] == sport]
+
+
+def _read_upcoming_markets(session: Session, sport: str | None):
     # valor y arbitraje solo antes del inicio: con el partido en juego las cuotas de cada casa van desfasadas
     not_started = _upcoming(sport).where(Game.start_time > datetime.now(UTC))
     games = {game.id: (game, home, away) for game, home, away in session.execute(not_started)}

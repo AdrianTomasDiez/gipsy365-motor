@@ -39,19 +39,22 @@ def _alternatives(side: dict, prob: float) -> list[dict]:
             and MIN_PRICE <= p["price"] <= MAX_PRICE and prob - 1 / p["price"] >= MIN_EDGE / 2][:3]  # fmt: skip
 
 
-def defense(session: Session, sport: str, season: str, stat: str) -> dict[int, float]:
-    """Equipo -> media por partido de `stat` que conceden sus rivales esta temporada."""
+def season_rows(session: Session, sport: str, season: str) -> list:
+    """Estadísticas de la temporada, una sola vez por deporte: Neon gratis solo deja 5 GB de descarga al mes (02/12)."""
     rows = session.execute(
-        select(PlayerGameStats.stats, PlayerGameStats.team_id, Game)
+        select(PlayerGameStats.stats, PlayerGameStats.team_id, Game.id, Game.home_team_id, Game.away_team_id, Game.start_time)
         .join(Game, Game.id == PlayerGameStats.game_id)
-        .where(Game.sport == sport, Game.home_score.is_not(None))
-    )
+        .where(Game.sport == sport, Game.home_score.is_not(None), Game.start_time >= datetime(int(season[:4]), 7, 1))
+    )  # fmt: skip
+    return [r for r in rows if _season(sport, r.start_time.date()) == season]
+
+
+def defense(rows: list, stat: str) -> dict[int, float]:
+    """Equipo -> media por partido de `stat` que conceden sus rivales (filas de `season_rows`)."""
     per_game = defaultdict(float)  # (partido, equipo que concede) -> total
-    for stats, team_id, game in rows:
-        if _season(sport, game.start_time.date()) != season:
-            continue
-        conceding = game.away_team_id if team_id == game.home_team_id else game.home_team_id
-        per_game[(game.id, conceding)] += stat_value(stats, stat)
+    for stats, team_id, game_id, home, away, _ in rows:
+        conceding = away if team_id == home else home
+        per_game[(game_id, conceding)] += stat_value(stats, stat)
     totals = defaultdict(list)
     for (_, team), value in per_game.items():
         totals[team].append(value)
@@ -201,8 +204,10 @@ def prop_rows(session: Session, sport: str | None = None, within: timedelta = WI
         if not games or now - datetime.fromisoformat(games[0]["date"]) > STALE:
             continue
         season = _season(game["sport"], start.date())
+        if (game["sport"], season) not in tables:
+            tables[(game["sport"], season)] = season_rows(session, game["sport"], season)
         if (game["sport"], stat) not in tables:
-            tables[(game["sport"], stat)] = defense(session, game["sport"], season, stat)
+            tables[(game["sport"], stat)] = defense(tables[(game["sport"], season)], stat)
         for side in market["sides"]:
             mates = absent.get(team_id) if game["sport"] == "nba" else None
             if a := analyze(game, market, side, games, team_id, stat, season, tables[(game["sport"], stat)], mates):
