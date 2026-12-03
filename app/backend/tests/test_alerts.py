@@ -143,7 +143,27 @@ def test_old_balance_messages_are_removed(monkeypatch):
     monkeypatch.setattr(discord, "channel_of", lambda url: "c9")
     monkeypatch.setattr(discord, "_bot", lambda *a, **k: Reply())
     monkeypatch.setattr(discord, "delete_message", lambda url, mid, **k: deleted.append(mid) or True)
-    assert alerts._clean_old("BALANCE", NOW, alerts.BALANCE_DAYS) == 1 and deleted == ["1"]  # el panel de ahora se queda
+    assert alerts._clean_old("BALANCE", NOW, alerts.BALANCE_DAYS) == ["1"] and deleted == ["1"]  # el panel de ahora se queda
+
+
+def test_history_keeps_the_last_week(monkeypatch):
+    deleted = []
+
+    class Reply:
+        is_success = True
+
+        @staticmethod
+        def json():
+            return [{"id": "viejo", "timestamp": (NOW - timedelta(days=8)).isoformat()},
+                    {"id": "semana", "timestamp": (NOW - timedelta(days=6)).isoformat()},
+                    {"id": "hoy", "timestamp": NOW.isoformat()}]
+
+    monkeypatch.setenv("DISCORD_WEBHOOK_HISTORY", "https://discord.test/HISTORY")
+    monkeypatch.setattr(discord, "channel_of", lambda url: "c8")
+    monkeypatch.setattr(discord, "_bot", lambda *a, **k: Reply())
+    monkeypatch.setattr(discord, "delete_message", lambda url, mid, **k: deleted.append(mid) or True)
+    assert alerts._clean_old("HISTORY", NOW, alerts.HISTORY_DAYS) == ["viejo"]  # 7 días: el de hace 6 se queda
+    assert deleted == ["viejo"]
 
 
 def test_missing_webhook_skips_channel(feed, posts, monkeypatch):

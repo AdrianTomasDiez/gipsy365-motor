@@ -434,11 +434,13 @@ def clean_forum(now: datetime | None = None, sport: str | None = None) -> int:
 
 BALANCE_DAYS = 2  # en los canales de balance se ve el panel de ahora y los resultados de los últimos días
 ALERT_DAYS = 2  # respaldo: un aviso con más de 2 días es de un partido ya jugado (los nuevos se borran al empezar)
+HISTORY_DAYS = 7  # 📊 historial: una semana de resúmenes con imagen, y los más viejos se van
 
 
 def clean_channels(now: datetime | None = None) -> int:
     """Deja cada canal con lo que todavía sirve: los avisos con tarjeta (💰 value, 🚨 errores y ✅ surebets) se borran
-    en cuanto empieza su partido, y de los canales de balance salen los paneles y resultados viejos."""
+    en cuanto empieza su partido, de 📊 historial salen los resúmenes de más de una semana y de los canales de balance,
+    los paneles y resultados viejos."""
     now = now or datetime.now(UTC)
     gone = 0
     with SessionLocal() as s:
@@ -452,23 +454,31 @@ def clean_channels(now: datetime | None = None) -> int:
                 s.execute(delete(AlertSent).where(AlertSent.key == key))
                 gone += 1
         s.commit()
-    gone += sum(_clean_old(channel, now, ALERT_DAYS) for channel in (*CHANNELS.values(), "ODDS_ERRORS", "SUREBETS"))
-    gone += sum(_clean_old(who["channel"], now, BALANCE_DAYS) for who in tracking.BETTORS.values())
+    retention = [*((channel, ALERT_DAYS) for channel in (*CHANNELS.values(), "ODDS_ERRORS", "SUREBETS")),
+                 ("HISTORY", HISTORY_DAYS),
+                 *((who["channel"], BALANCE_DAYS) for who in tracking.BETTORS.values())]  # fmt: skip
+    removed = [mid for channel, days in retention for mid in _clean_old(channel, now, days)]
+    gone += len(removed)
+    if removed:  # las claves de los mensajes que ya no están sobran (panel:id, history:día:id...)
+        with SessionLocal() as s:
+            for mid in removed:
+                s.execute(delete(AlertSent).where(AlertSent.key.like(f"%:{mid}")))
+            s.commit()
     if gone:
         log.info("Old messages removed: %d", gone)
     return gone
 
 
-def _clean_old(channel: str, now: datetime, days: int) -> int:
-    """Borra de un canal los mensajes con más de `days` días: el panel viejo, un resultado de la semana pasada, cualquier
-    aviso que se quedara sin borrar (los nuevos llevan su hora de inicio y salen al empezar el partido)."""
+def _clean_old(channel: str, now: datetime, days: int) -> list[str]:
+    """Borra de un canal los mensajes con más de `days` días (y devuelve sus ids): el panel viejo, un resumen de la
+    semana pasada, cualquier aviso que se quedara sin borrar (los nuevos llevan su hora de inicio)."""
     url = _webhook(channel)
     cid = url and discord.channel_of(url)
-    r = cid and discord._bot("GET", f"/channels/{cid}/messages?limit=50")
+    r = cid and discord._bot("GET", f"/channels/{cid}/messages?limit=100")
     if r is None or not r.is_success:
-        return 0
+        return []
     old = [m for m in r.json() if datetime.fromisoformat(m["timestamp"]) < now - timedelta(days=days)]
-    return sum(bool(discord.delete_message(url, m["id"])) for m in old)
+    return [m["id"] for m in old if discord.delete_message(url, m["id"])]
 
 
 def report_results(s) -> int:
