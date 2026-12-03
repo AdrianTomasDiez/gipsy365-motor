@@ -11,7 +11,7 @@ from bet321.collectors import espn, espn_football, odds, oddspapi, rss
 from bet321.collectors.nba import sync_current
 from bet321.db import SessionLocal
 from bet321.models import Game, Injury
-from bet321.notify.alerts import check_placed, safe_send_alerts, send_balance, send_summary, settle_and_report
+from bet321.notify.alerts import check_placed, safe_send_alerts, send_balance, settle_and_report
 
 log = logging.getLogger(__name__)
 
@@ -158,7 +158,6 @@ def start_scheduler() -> BackgroundScheduler:
     # resultados de la noche (NBA y fútbol se sincronizan a las 10:00): liquidar picks antes del resumen
     scheduler.add_job(power.busy(settle_and_report), "cron", hour=10, minute=20)
     scheduler.add_job(power.busy(send_balance), "cron", day_of_week="mon", hour=10, minute=25)
-    scheduler.add_job(power.busy(send_summary), "cron", hour=10, minute=30)
     if power.enabled():  # encendido de 9:55 (BIOS) a 1:30, después de la franja NBA de las 00:15
         scheduler.add_job(power.night_shutdown, "cron", hour=1, minute=30, id="news-night-shutdown")
     scheduler.start()

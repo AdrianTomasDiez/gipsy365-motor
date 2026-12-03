@@ -192,6 +192,7 @@ def test_tool_record_in_units(session):
 
 def test_history_channel_after_settlement(session, monkeypatch):
     sent = []
+    monkeypatch.setattr(alerts, "open_from", lambda day: day.min)  # sin semanas cerradas: vale cualquier día
     monkeypatch.setattr(alerts.discord, "send", lambda *a, **k: 1)
     monkeypatch.setattr(alerts.discord, "send_one", lambda *a, **k: ("c", "m"))
     monkeypatch.setattr(alerts.discord, "send_files", lambda url, content, images: sent.append((url, content, images)) or True)
@@ -326,6 +327,7 @@ def test_kambi_pick_tells_the_worker_its_offer(session):
 
 def test_history_posts_one_daily_summary_per_day(session, monkeypatch):
     sent = []
+    monkeypatch.setattr(alerts, "open_from", lambda day: day.min)  # sin semanas cerradas: vale cualquier día
     monkeypatch.setattr(alerts.discord, "send_files", lambda url, content, images: sent.append(content) or True)
     monkeypatch.setattr(alerts.card, "render_calendar", lambda *a: b"CAL")
     monkeypatch.setattr(alerts.card, "render_summary", lambda *a: b"SUM")
@@ -349,3 +351,31 @@ def test_tweets_never_mention_an_account_with_the_price():
             "game": {}, "bookmaker": "Paf"}
     texts = [discord.tweet_text([lg], "02/12"), *discord.pick_tweets("PICKS NBA (02/12)", [pick])]
     assert not any(re.search(r"@\w", t) for t in texts)  # en X, "@1" etiqueta a la cuenta @1
+
+
+def test_history_closes_weeks_and_months(session, monkeypatch):
+    sent, deleted = [], []
+    monkeypatch.setattr(alerts.discord, "send_files", lambda url, content, files: sent.append(content) or f"m{len(sent)}")
+    monkeypatch.setattr(alerts.discord, "delete_message", lambda url, mid, **k: deleted.append(mid) or True)
+    monkeypatch.setattr(alerts.card, "render_calendar", lambda *a: b"CAL")
+    monkeypatch.setenv("DISCORD_WEBHOOK_HISTORY", "https://discord.test/history")
+    _setup(session, score=(110, 100), start=datetime(2026, 11, 20, 20, tzinfo=UTC))  # acaba el 20/11 en Madrid
+    session.add(Game(id=2, sport="nba", league="nba", start_time=datetime(2026, 12, 3, 19, tzinfo=UTC), home_team_id=1,
+                     away_team_id=2, status="final", home_score=100, away_score=90))
+    _log(session, result="win", settled_at=NOW, price=2.1, units=2.0, clv=0.04, bet="Más de 8,5 P")
+    _log(session, key="pick:1:2", result="win", settled_at=NOW, clv=-0.02)
+    _log(session, key="pick:1:3", result="loss", settled_at=NOW)
+    _log(session, key="pick:2:1", game_id=2, result="win", settled_at=NOW)
+    alerts._store(session, "HISTORY", ["history:20/11:d1", "history-week:2026-11:3:w3", "history:03/12:d2"])
+
+    assert alerts.close_history(datetime(2026, 12, 4, 9, tzinfo=UTC)) == 1  # el 04/12 se cierra noviembre
+    (month,) = sent
+    assert "Noviembre 2026" in month and "✅ 2 aciertos · ❌ 1 fallos (67%)" in month and "+2,12 u (+21,2 €)" in month
+    assert "Cuota media 1,98" in month and "CLV +1,0% · 1 de 2" in month and "Mejor: Más de 8,5 P @ 2,10 (+2,20 u)" in month
+    assert "Mejor racha: 2 aciertos seguidos" in month
+    assert sorted(deleted) == ["d1", "w3"]  # el diario de diciembre se queda
+    assert alerts.close_history(datetime(2026, 12, 4, 9, tzinfo=UTC)) == 0  # ya cerrado
+
+    assert alerts.close_history(datetime(2026, 12, 8, 9, tzinfo=UTC)) == 1 and "Semana 1 · 01/12–07/12" in sent[-1]
+    assert deleted[-1] == "d2" and "✅ 1 aciertos · ❌ 0 fallos (100%)" in sent[-1]
+    assert alerts.open_from(datetime(2026, 12, 8).date()).day == 8 and alerts.open_from(datetime(2026, 12, 30).date()).day == 22

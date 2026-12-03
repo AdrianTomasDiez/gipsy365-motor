@@ -260,6 +260,33 @@ def tweet_text(logs: list, day_label: str) -> str:
     return text
 
 
+def period_text(logs: list, title: str) -> str:
+    """Cierre de una semana o un mes en #historial (logs por orden de inicio): aciertos, balance, cuota media, CLV,
+    la mejor apuesta y la mejor racha."""
+    from bet321.tracking import units_profit  # perezoso: tracking importa este módulo (card)
+
+    decided = [lg for lg in logs if lg.result in ("win", "loss")]
+    won = sum(lg.result == "win" for lg in decided)
+    units, staked = sum(units_profit(lg) for lg in logs), sum(lg.units for lg in decided)
+    lines = [f"📊 Gipsy365 · {title}", "", f"✅ {won} aciertos · ❌ {len(decided) - won} fallos"
+             + (f" ({won / len(decided):.0%})" if decided else ""),
+             f"💰 {_ue(units)}" + (f" · ROI {units / staked:+.1%}".replace(".", ",") if staked else "")]  # fmt: skip
+    if decided:
+        lines.append(f"🎯 Cuota media {sum(lg.price for lg in decided) / len(decided):.2f}".replace(".", ","))
+    if clvs := [lg.clv for lg in logs if lg.clv is not None]:
+        lines.append(f"📈 CLV {sum(clvs) / len(clvs):+.1%} · {sum(c > 0 for c in clvs)} de {len(clvs)} batieron al cierre".replace(".", ","))
+    if best := max((lg for lg in decided if lg.result == "win"), key=units_profit, default=None):
+        price = f"{best.price:.2f}".replace(".", ",")
+        lines.append(f"🔥 Mejor: {best.bet or best.title} @ {price} ({_u(units_profit(best))})")
+    streak = top = 0
+    for lg in decided:
+        streak = streak + 1 if lg.result == "win" else 0
+        top = max(top, streak)
+    if top > 1:
+        lines.append(f"⚡ Mejor racha: {top} aciertos seguidos")
+    return "\n".join([*lines, "", "#NBA #apuestas"])
+
+
 def balance_embed(mine: dict, system: dict, title: str) -> dict:
     """mine: las apuestas de una persona (euros si los lleva; si no, unidades); system: todos los picks (unidades)."""
     decided = system["won"] + system["lost"]

@@ -5,7 +5,6 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from bet321.collectors import odds as odds_collector
 from bet321.db import SessionLocal
 from bet321.models import AlertSent, Game, Odds, PickLog, Player, Team
 from bet321.notify import alerts, discord
@@ -73,8 +72,8 @@ def test_selection_thresholds(feed):
         _bet(0.05, book="Bet365", price=10.5),                    # probabilidad ~10 %: muy poco probable
         _bet(0.03, book="Betway", price=2.6, gid=7),               # justa 2.52 → 39.6 %: no llega al 40 %
         _bet(0.03, book="Betway", price=2.5, gid=8),               # justa 2.43 → 41.2 %: sí
-        _bet(0.30, book="Winamax", gid=3),                         # error
-        _bet(0.25, book="Bet365", gid=4),                          # error, no value
+        _bet(0.30, book="Winamax", gid=3),                         # error de cuota (≥ 25 %): ya no sale
+        _bet(0.25, book="Bet365", gid=4),                          # ni como value
         _bet(0.40, book="Bet365", gid=5, price=11),                # error pero probabilidad < 40 %
         _bet(0.40, book="Betway", gid=6, n=4),                     # error pero pocas casas
         _bet(0.30, book="Pinnacle", gid=9),                        # error en una casa no española: no sirve
@@ -86,7 +85,6 @@ def test_selection_thresholds(feed):
     assert alerts.send_alerts(dry_run=True) == {
         "NBA_VALUE": ["value:1:h2h:None:None:home:Bet365", "value:8:h2h:None:None:home:Betway"],
         "FOOTBALL_VALUE": ["value:2:h2h:None:None:home:Winamax"],
-        "ODDS_ERRORS": ["error:3:h2h:None:None:home:Winamax", "error:4:h2h:None:None:home:Bet365"],
         "SUREBETS": ["surebet:1:totals:None:220.5"],
     }
 
@@ -145,25 +143,6 @@ def test_old_balance_messages_are_removed(monkeypatch):
     monkeypatch.setattr(discord, "delete_message", lambda url, mid, **k: deleted.append(mid) or True)
     assert alerts._clean_old("BALANCE", NOW, alerts.BALANCE_DAYS) == ["1"] and deleted == ["1"]  # el panel de ahora se queda
 
-
-def test_history_keeps_the_last_week(monkeypatch):
-    deleted = []
-
-    class Reply:
-        is_success = True
-
-        @staticmethod
-        def json():
-            return [{"id": "viejo", "timestamp": (NOW - timedelta(days=8)).isoformat()},
-                    {"id": "semana", "timestamp": (NOW - timedelta(days=6)).isoformat()},
-                    {"id": "hoy", "timestamp": NOW.isoformat()}]
-
-    monkeypatch.setenv("DISCORD_WEBHOOK_HISTORY", "https://discord.test/HISTORY")
-    monkeypatch.setattr(discord, "channel_of", lambda url: "c8")
-    monkeypatch.setattr(discord, "_bot", lambda *a, **k: Reply())
-    monkeypatch.setattr(discord, "delete_message", lambda url, mid, **k: deleted.append(mid) or True)
-    assert alerts._clean_old("HISTORY", NOW, alerts.HISTORY_DAYS) == ["viejo"]  # 7 días: el de hace 6 se queda
-    assert deleted == ["viejo"]
 
 
 def test_missing_webhook_skips_channel(feed, posts, monkeypatch):
@@ -257,18 +236,6 @@ def test_real_feed_and_started_games_excluded(real_odds):
         "NBA_VALUE": [f"value:{real_odds}:h2h:None:None:home:Bet365"],
     }  # la surebet del 4,8 % ya no llega al 25 %
 
-
-def test_summary(real_odds, posts, monkeypatch):
-    monkeypatch.setattr(odds_collector, "credits", {"remaining": 123})
-    assert alerts.send_summary() is True
-    ((url, payload),) = posts
-    (embed,) = payload["embeds"]
-    assert url.endswith("DAILY_SUMMARY") and embed["color"] == 0x737373 and embed["footer"] == discord.FOOTER
-    fields = {f["name"]: f["value"] for f in embed["fields"]}
-    assert fields["Partidos con cuotas"].startswith("NBA:") and "1 mañana" in fields["Partidos con cuotas"]
-    assert fields["Top 5 valor (tus casas)"].startswith("**+7.8%** Boston Celtics @ 2.20 · Bet365")
-    assert fields["Surebets"] == "0" and fields["Créditos The Odds API"] == "123"  # 4,8 % < 25 %
-    assert alerts.send_summary() is False and len(posts) == 1  # summary:{fecha} ya enviado
 
 
 def test_no_news_channels(feed, session):

@@ -585,43 +585,6 @@ def render_balance(mine: dict, system: dict, title: str) -> bytes:
     return _png(img)
 
 
-def render_day(day_label: str, games: dict[str, tuple[int, int]], top: list[tuple[str, float, str, float]],
-               surebets: int, record: dict) -> bytes:
-    """Resumen del día (1200x675): partidos con cuotas, mejores apuestas de valor, surebets e historial.
-
-    top: (apuesta, cuota, casa, EV).
-    """
-    W, H, m = 1200, 675, 48
-    img = _background(W, H)
-    _logo(img, 960, 330, 230, alpha=26)
-    _header(img, W, m, f"Resumen del día · {day_label}")
-    _tiles(img, 100, [(f"{lg} hoy / mañana", f"{t} / {n}") for lg, (t, n) in games.items()] or [("Partidos", "0")], W, m)
-    _text(img, (m, 240), "MEJORES APUESTAS DE VALOR EN TUS CASAS", _nfont(20, "SemiBold"), DIM, "lm")
-    d = ImageDraw.Draw(img)
-    f, fs = _nfont(24, "SemiBold"), _nfont(19, "Regular")
-    for i, (bet, price, book, ev) in enumerate(top[:5]):
-        y = 278 + i * 50
-        c = _book_colors(book)[0]
-        _neon(img, lambda dd, col, cw, y=y: dd.ellipse((m, y + 4, m + 14, y + 18), fill=col), c, None, 4, 2)
-        evs = f"{ev:+.1%}".replace(".", ",").replace("%", " %")
-        _text(img, (W - m, y + 11), evs, f, N_GREEN, "rm")
-        right = d.textlength(evs, font=f) + 30
-        info = f"@ {price:.2f} · {book}".replace(".", ",", 1)
-        _text(img, (W - m - right, y + 11), info, fs, DIM, "rm")
-        _text(img, (m + 28, y + 11), _fit(d, _clean(bet), f, W - 2 * m - 60 - right - d.textlength(info, font=fs)), f, TXT, "lm")
-    if not top:
-        _text(img, (m + 28, 289), "Hoy no hay apuestas con valor en tus casas", f, DIM, "lm")
-    decided = record["won"] + record["lost"]
-    _tiles(img, H - 180, [
-        ("Surebets", str(surebets)),
-        ("Picks: récord", f"{record['won']} - {record['lost']}"),
-        ("Acierto", f"{record['won'] / decided:.0%}".replace("%", " %") if decided else "-"),
-        ("Unidades", _signed(record["units"])),
-    ], W, m, h=90)  # fmt: skip
-    _text(img, (W / 2, H - 26), "+18 · No es una recomendación de apuesta · jugarbien.es", _nfont(16, "Regular"), DIM, "mm")
-    return _png(img)
-
-
 def _head_crop(photo):
     """Cabeza y hombros: cuadrado arriba en el centro, con aire encima para que el círculo no corte la cabeza."""
     if photo.width > photo.height * 1.2:  # ESPN (NBA), apaisada con la cabeza ya grande: todo el alto, o corta la barbilla

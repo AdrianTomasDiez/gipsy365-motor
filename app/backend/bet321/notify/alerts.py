@@ -2,13 +2,12 @@ import argparse
 import logging
 import os
 from collections import defaultdict
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select
 
 from bet321.analysis.value import SPANISH_BOOKS
-from bet321.collectors import odds as odds_collector
 from bet321.db import Base, SessionLocal, engine
 from bet321.models import AlertSent, Game, Odds, PickLog, Player
 from bet321.notify import card, discord, images, worker
@@ -16,7 +15,6 @@ from bet321.odds_api import (
     FOOTBALL_PROP_STATS,
     PROP_STATS,
     list_arbitrage,
-    list_games,
     value_bets,
 )
 from bet321 import tracking
@@ -26,12 +24,11 @@ from bet321.players_api import player_games
 log = logging.getLogger(__name__)
 
 VALUE_MIN_EV = 0.03
-ERROR_MIN_EV = 0.25  # por encima, a #errores-de-cuota y no a value
+ERROR_MIN_EV = 0.25  # por encima casi siempre es un fallo de datos: no sale (el canal de errores se borró el 03/12)
 MIN_BOOKS = 5
 MIN_PROB = 0.40  # perfil equilibrado: EV positivo no basta, la apuesta tiene que acertarse a menudo (cuota justa ≤ 2.50)
 SUREBET_MIN_PROFIT = 0.25  # el usuario: solo las que de verdad compensan (10 € → +2,50 €), típicas de los superaumentos
 MAX_PER_CHANNEL = 10
-SUMMARY_TOP = 5
 MADRID = ZoneInfo("Europe/Madrid")
 CHANNELS = {"nba": "NBA_VALUE", "football": "FOOTBALL_VALUE"}
 PICK_CHANNELS = {"nba": "PICKS_NBA", "football": "PICKS_FOOTBALL"}
@@ -68,10 +65,9 @@ def _candidates(session, out: defaultdict) -> dict:
         # nombre exacto: "Winamax (FR)" no se puede apostar desde España; un error de cuota ahí tampoco sirve
         if bet["bookmaker"] not in SPANISH_BOOKS:
             continue
-        error = bet["ev"] >= ERROR_MIN_EV
-        key = _key("error" if error else "value", bet, bet["side"], bet["bookmaker"])
-        channel = "ODDS_ERRORS" if error else CHANNELS[bet["game"]["sport"]]
-        out[channel].append((key, bet["ev"], bet))
+        if bet["ev"] >= ERROR_MIN_EV:
+            continue
+        out[CHANNELS[bet["game"]["sport"]]].append((_key("value", bet, bet["side"], bet["bookmaker"]), bet["ev"], bet))
     for pick in find_picks(session):  # uno por jugador y partido: otra línea del mismo jugador no se repite
         key = f"pick:{pick['game']['id']}:{pick['player']['id'] if pick['player'] else 'team'}"
         out[PICK_CHANNELS[pick["game"]["sport"]]].append((key, pick["edge"], pick))
@@ -86,26 +82,25 @@ def _embed(channel: str, item: dict) -> dict:
         return discord.surebet_embed(item)
     if channel in PICK_CHANNELS.values():
         return discord.pick_embed(item)
-    return discord.bet_embed(item, error=channel == "ODDS_ERRORS")
+    return discord.bet_embed(item)
 
 
 def _image(session, channel: str, item: dict) -> bytes | None:
-    """Tarjeta PNG para picks, value y errores de cuota; en props lleva los últimos 10 partidos del jugador."""
+    """Tarjeta PNG para picks y value; en props lleva los últimos 10 partidos del jugador."""
     if channel in PICK_CHANNELS.values():
         try:
             return card.render_pick(item, **images.for_pick(session, item))
         except Exception:
             log.exception("Pick card render failed")
             return None
-    if channel not in (*CHANNELS.values(), "ODDS_ERRORS"):
+    if channel not in CHANNELS.values():
         return None
     try:
         games, stat = None, None
         if item["player"]:
             stat = (FOOTBALL_PROP_STATS if item["game"]["sport"] == "football" else PROP_STATS).get(item["market"])
             games = stat and player_games(session, item["player"]["id"], 10)["games"]
-        return card.render_value(item, **images.for_bet(session, item), games=games, stat=stat,
-                                 error=channel == "ODDS_ERRORS")
+        return card.render_value(item, **images.for_bet(session, item), games=games, stat=stat)
     except Exception:  # sin imagen el aviso sigue valiendo
         log.exception("Card render failed")
         return None
@@ -191,7 +186,7 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
                 _store(s, channel, result[channel])  # su commit guarda también los picks
                 _register(s)  # que el Worker lea las ✅ aunque el PC se duerma
                 continue
-            # value, errores y surebets: un mensaje por aviso, con su tarjeta, como en los canales de picks
+            # value y surebets: un mensaje por aviso, con su tarjeta, como en los canales de picks
             result[channel] = []
             marks = []  # el id de cada mensaje y su hora de inicio, para borrarlo en cuanto empiece (clean_channels)
             for i, (key, _, item) in enumerate(shown):
@@ -310,6 +305,82 @@ def post_history(session, done: list, now: datetime | None = None) -> bool:
             session.execute(delete(AlertSent).where(AlertSent.key == old))
     _store(session, "HISTORY", [f"history:{label}:{mid}"])
     return True
+
+
+WEEKS = 3  # cierres semanales por mes (días 1-7, 8-14 y 15-21); del 22 al final va todo al cierre del mes
+MONTHS_ES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre",
+             "Noviembre", "Diciembre"]
+
+
+def open_from(day: date) -> date:
+    """Primer día del tramo del historial que sigue abierto (con resúmenes diarios) el día `day`."""
+    return day.replace(day=7 * min((day.day - 1) // 7, WEEKS) + 1)
+
+
+def _period_logs(session, start: date, end: date) -> list[PickLog]:
+    """Picks liquidados cuyo partido acabó entre `start` y `end` (hora de Madrid), por orden de inicio."""
+    since = datetime.combine(start - timedelta(days=1), time(), UTC)
+    until = datetime.combine(end + timedelta(days=2), time(), UTC)
+    rows = session.execute(select(PickLog, Game.start_time).join(Game, Game.id == PickLog.game_id).where(
+        PickLog.result.is_not(None), Game.start_time >= tracking._naive(since), Game.start_time < tracking._naive(until)
+    ).order_by(Game.start_time)).all()  # fmt: skip
+    return [lg for lg, st in rows if start <= tracking.end_day(lg.sport, st) <= end]
+
+
+def _is_inside(key: str, start: date, end: date) -> bool:
+    """¿Es de ese tramo el resumen diario de la clave history:dd/mm[–dd/mm]:id? (cuenta su primer día)"""
+    label = key.split(":")[1]
+    return int(label[3:5]) == start.month and start.day <= int(label[:2]) <= end.day
+
+
+def close_history(now: datetime | None = None) -> int:
+    """📊 historial: al acabar una semana (días 1-7, 8-14 y 15-21) sus resúmenes diarios se cambian por uno semanal, y
+    al acabar el mes, todo el mes (diarios y semanales) por uno mensual. Como se publica antes que los diarios
+    siguientes, el canal queda: cierres de meses, cierres de semanas del mes y los días de la semana en curso.
+
+    shortcut: un pick liquidado después de cerrar su semana no sale en el semanal; sí en el mensual.
+    """
+    if not (url := _webhook("HISTORY")):
+        return 0
+    today = (now or datetime.now(UTC)).astimezone(MADRID).date()
+    first = today.replace(day=1)
+    prev = (first - timedelta(days=1)).replace(day=1)
+    todo = [(f"history-month:{prev:%Y-%m}", prev, first - timedelta(days=1), f"{MONTHS_ES[prev.month - 1]} {prev.year}")]
+    for k in range(WEEKS):
+        start = first + timedelta(days=7 * k)
+        if today >= start + timedelta(days=7):
+            todo.append((f"history-week:{first:%Y-%m}:{k + 1}", start, start + timedelta(days=6),
+                         f"Semana {k + 1} · {start:%d/%m}–{start + timedelta(days=6):%d/%m}"))
+    done = 0
+    with SessionLocal() as s:
+        for key, start, end, title in todo:
+            if s.scalar(select(AlertSent.id).where(AlertSent.key.like(f"{key}:%"))):
+                continue
+            mid = "-"  # tramo sin picks: no se publica nada, pero queda cerrado
+            if logs := _period_logs(s, start, end):
+                days = defaultdict(float)
+                starts = dict(s.execute(select(Game.id, Game.start_time).where(Game.id.in_({lg.game_id for lg in logs}))).all())
+                for lg in logs:
+                    days[tracking.end_day(lg.sport, starts[lg.game_id]).day] += tracking.units_profit(lg)
+                files = []
+                try:
+                    files.append(("calendario.png", card.render_calendar(start.year, start.month, dict(days), sum(days.values()),
+                                                                         f"Gipsy365 · {title}")))  # fmt: skip
+                except Exception:  # sin imagen el texto sigue valiendo
+                    log.exception("History close image failed")
+                if not (mid := discord.send_files(url, f"```\n{discord.period_text(logs, title)}\n```", files)):
+                    continue  # se reintenta en la próxima pasada
+            # fuera lo que este cierre resume: los diarios del tramo y, si es el mes, sus cierres semanales
+            olds = [k for k in s.scalars(select(AlertSent.key).where(AlertSent.key.like("history:%"))) if _is_inside(k, start, end)]
+            if key.startswith("history-month:"):
+                olds += s.scalars(select(AlertSent.key).where(AlertSent.key.like(f"history-week:{start:%Y-%m}:%")))
+            for old in olds:
+                old_mid = old.rsplit(":", 1)[-1]
+                if old_mid == "-" or discord.delete_message(url, old_mid):
+                    s.execute(delete(AlertSent).where(AlertSent.key == old))
+            _store(s, "HISTORY", [f"{key}:{mid}"])
+            done += 1
+    return done
 
 
 def _wx(lg: PickLog, game: Game, player: str | None) -> dict | None:
@@ -434,13 +505,12 @@ def clean_forum(now: datetime | None = None, sport: str | None = None) -> int:
 
 BALANCE_DAYS = 2  # en los canales de balance se ve el panel de ahora y los resultados de los últimos días
 ALERT_DAYS = 2  # respaldo: un aviso con más de 2 días es de un partido ya jugado (los nuevos se borran al empezar)
-HISTORY_DAYS = 7  # 📊 historial: una semana de resúmenes con imagen, y los más viejos se van
 
 
 def clean_channels(now: datetime | None = None) -> int:
-    """Deja cada canal con lo que todavía sirve: los avisos con tarjeta (💰 value, 🚨 errores y ✅ surebets) se borran
-    en cuanto empieza su partido, de 📊 historial salen los resúmenes de más de una semana y de los canales de balance,
-    los paneles y resultados viejos."""
+    """Deja cada canal con lo que todavía sirve: los avisos con tarjeta (💰 value y ✅ surebets) se borran en cuanto
+    empieza su partido, y de los canales de balance salen los paneles y resultados viejos. 📊 historial va aparte
+    (close_history)."""
     now = now or datetime.now(UTC)
     gone = 0
     with SessionLocal() as s:
@@ -454,8 +524,7 @@ def clean_channels(now: datetime | None = None) -> int:
                 s.execute(delete(AlertSent).where(AlertSent.key == key))
                 gone += 1
         s.commit()
-    retention = [*((channel, ALERT_DAYS) for channel in (*CHANNELS.values(), "ODDS_ERRORS", "SUREBETS")),
-                 ("HISTORY", HISTORY_DAYS),
+    retention = [*((channel, ALERT_DAYS) for channel in (*CHANNELS.values(), "SUREBETS")),
                  *((who["channel"], BALANCE_DAYS) for who in tracking.BETTORS.values())]  # fmt: skip
     removed = [mid for channel, days in retention for mid in _clean_old(channel, now, days)]
     gone += len(removed)
@@ -588,14 +657,17 @@ def update_panels() -> int:
 
 def post_daily_history(now: datetime | None = None) -> bool:
     """#historial una vez al día (por la mañana): un resumen por cada día con picks liquidados en las últimas 24 h
-    (si se liquidan de golpe picks de varios días, cada día sale aparte)."""
+    (si se liquidan de golpe picks de varios días, cada día sale aparte). Los días de una semana o un mes ya cerrados
+    no salen: ya están en su cierre (close_history)."""
     now = now or datetime.now(UTC)
+    opened = open_from(now.astimezone(MADRID).date())
     with SessionLocal() as s:
         rows = s.execute(select(PickLog, Game.start_time).join(Game, Game.id == PickLog.game_id)
                          .where(PickLog.settled_at > tracking._naive(now - timedelta(hours=24)))).all()  # fmt: skip
         days = defaultdict(list)
         for lg, start in rows:
-            days[tracking.end_day(lg.sport, start)].append(lg)
+            if (day := tracking.end_day(lg.sport, start)) >= opened:
+                days[day].append(lg)
         return all([post_history(s, days[d], now) for d in sorted(days)]) and bool(days)
 
 
@@ -668,80 +740,11 @@ def safe_send_alerts() -> dict[str, list[str]]:
         return {}
 
 
-def _summary_data(session, now: datetime | None = None) -> tuple:
-    """Lo que llevan el resumen diario y su imagen: partidos con cuotas, mejores de valor, surebets e historial."""
-    today = (now or datetime.now(UTC)).astimezone(MADRID).date()
-    days = {today: 0, today + timedelta(days=1): 1}
-    counts = defaultdict(lambda: [0, 0])
-    for g in list_games(session, None, 2):
-        day = days.get(datetime.fromisoformat(g["start_time"]).astimezone(MADRID).date())
-        if g["odds_count"] and day is not None:
-            counts[discord.LEAGUES.get(g["league"], g["league"])][day] += 1
-    found = candidates(session)
-    top = sorted(found["NBA_VALUE"] + found["FOOTBALL_VALUE"], key=lambda i: -i[1])[:SUMMARY_TOP]
-    rec = tracking.record(session)  # canal público: el historial de la herramienta, no la banca de nadie
-    return today, counts, [b for _, _, b in top], len(found["SUREBETS"]), rec
-
-
-def _bet(b: dict) -> str:
-    try:
-        return discord.bet_text(b)
-    except (KeyError, TypeError):  # mercados raros (2Up...): su etiqueta
-        return b["label"]
-
-
-def summary_image(session, now: datetime | None = None) -> bytes | None:
-    today, counts, top, surebets, rec = _summary_data(session, now)
-    try:
-        return card.render_day(f"{today:%d/%m}", {k: tuple(v) for k, v in counts.items()},
-                               [(_bet(b), b["price"], b["bookmaker"], b["ev"]) for b in top], surebets, rec)  # fmt: skip
-    except Exception:  # sin imagen el resumen sigue valiendo
-        log.exception("Summary image failed")
-        return None
-
-
-def summary_embed(session, now: datetime | None = None) -> dict:
-    today, counts, top, surebets, rec = _summary_data(session, now)
-    fields = [
-        {"name": "Partidos con cuotas", "value": "\n".join(f"{league}: {t} hoy · {m} mañana" for league, (t, m) in counts.items()) or "Ninguno"},
-        {"name": f"Top {SUMMARY_TOP} valor (tus casas)", "value": "\n".join(
-            f"**{b['ev']:+.1%}** {b['label']} @ {b['price']:.2f} · {b['bookmaker']} · {discord.match(b['game'])}"
-            for b in top) or "Ninguna"},
-        {"name": "Surebets", "value": str(surebets), "inline": True},
-    ]  # fmt: skip
-    fields.append({"name": "Historial de picks", "value": f"{rec['won']}-{rec['lost']} · {rec['units']:+.2f} u".replace(".", ","),
-                   "inline": True})  # fmt: skip
-    if (remaining := odds_collector.credits.get("remaining")) is not None:
-        fields.append({"name": "Créditos The Odds API", "value": str(remaining), "inline": True})
-    return {"title": f"Resumen diario · {today:%d/%m/%Y}", "color": discord.SUMMARY, "fields": fields,
-            "footer": discord.FOOTER}
-
-
-def send_summary(dry_run: bool = False) -> bool:
-    key = f"summary:{datetime.now(MADRID).date()}"
-    with SessionLocal() as s:
-        if s.scalar(select(AlertSent.id).where(AlertSent.key == key)):
-            log.info("Daily summary already sent")
-            return False
-        embed = summary_embed(s)
-        if dry_run:
-            print(embed)
-            return False
-        if not (url := _webhook("DAILY_SUMMARY")) or not discord.send(url, [embed], images=[summary_image(s)]):
-            return False
-        _store(s, "DAILY_SUMMARY", [key])
-    return True
-
-
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true", help="no envía ni guarda en alerts_sent")
-    parser.add_argument("--summary", action="store_true", help="envía ahora el resumen diario")
     args = parser.parse_args()
     Base.metadata.create_all(engine)
-    if args.summary:
-        print("summary sent:", send_summary(args.dry_run))
-    else:
-        for channel, keys in send_alerts(args.dry_run).items():
-            print(f"{channel}: {len(keys)}", *keys, sep="\n  ")
+    for channel, keys in send_alerts(args.dry_run).items():
+        print(f"{channel}: {len(keys)}", *keys, sep="\n  ")

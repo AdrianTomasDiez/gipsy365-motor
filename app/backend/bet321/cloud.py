@@ -111,10 +111,10 @@ def morning(now: datetime) -> None:
     sch._step(espn_nba.sync_recent)
     sch._step(espn_football.sync_recent)
     sch._step(alerts.settle_and_report)
-    sch._step(alerts.post_daily_history)
+    sch._step(alerts.close_history, now)  # antes que los diarios: el cierre se queda arriba del canal
+    sch._step(alerts.post_daily_history, now)
     sch._step(alerts.clean_forum, now, "football")  # fútbol, por la mañana; la NBA a las 19:00 (NBA_CLEAN)
     sch._step(prune_odds, now)
-    sch._step(alerts.send_summary)
 
 
 def tick(now: datetime | None = None) -> list[str]:
