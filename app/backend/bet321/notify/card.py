@@ -351,8 +351,10 @@ def render_value(bet: dict, photo=None, home_logo=None, away_logo=None, games: l
     _logo(img, m + 22, 50, 22)
     _ntext(img, (m + 56, 50), APP, _nfont(34), ORANGE, ORANGE_CORE, "lm", wide=6, near=2)
     color, core = (N_RED, N_RED_CORE) if error else (N_GREEN, N_GREEN_CORE)
-    _panel(img, (m, 78, m + 230, 106), color, core, 9, wide=5, near=2)
-    _text(img, (m + 115, 92), "ERROR DE CUOTA" if error else "VALOR DETECTADO", _nfont(15, "SemiBold"), color, "mm")
+    label, f = "ERROR DE CUOTA" if error else "VALOR DETECTADO", _nfont(15, "SemiBold")
+    badge = d.textlength(label, font=f) + 44  # el texto y su aire a los lados
+    _panel(img, (m, 78, m + badge, 106), color, core, 9, wide=5, near=2)
+    _text(img, (m + badge / 2, 92), label, f, color, "mm")
 
     # el partido arriba a la derecha, con los escudos (igual que en la tarjeta de un pick)
     x0 = 400
