@@ -355,6 +355,15 @@ def send_one(url: str, embed: dict, image: bytes | None = None, thread_name: str
     return str(data["channel_id"]), str(data["id"])
 
 
+def channel_of(url: str) -> str | None:
+    """Canal al que apunta un webhook (GET al propio webhook; la URL no se registra nunca)."""
+    try:
+        r = httpx.get(url, timeout=15)
+        return str(r.json()["channel_id"]) if r.is_success else None
+    except (httpx.HTTPError, KeyError, ValueError):
+        return None
+
+
 def _bot(method: str, path: str, body: dict | None = None) -> httpx.Response | None:
     """Llamada a la API de Discord con el bot (reacciones, foros). Sin token o con error de red devuelve None."""
     token = os.environ.get("DISCORD_BOT_TOKEN")

@@ -140,7 +140,8 @@ def tick(now: datetime | None = None) -> list[str]:
         sch._step(alerts.safe_send_alerts)  # picks nuevos (los de Bet365, Betway o bwin, confirmados con OddsPapi) (y los registra en el Worker)
     sch._step(alerts.check_placed)  # ✅ en vivo y las que guardó el Worker con el PC apagado
     sch._step(alerts.update_panels)  # el panel de balance de cada uno, con lo que tiene en juego
-    return did + ["Winamax", "LeoVegas y Paf", "bajas", "picks", "✅"]
+    sch._step(alerts.clean_channels, now)  # fuera de los canales los avisos de partidos ya empezados y lo viejo
+    return did + ["Winamax", "LeoVegas y Paf", "bajas", "picks", "✅", "limpieza"]
 
 
 if __name__ == "__main__":

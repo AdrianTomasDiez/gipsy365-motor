@@ -110,6 +110,42 @@ def test_dedupe_and_failure(feed, posts, session):
     assert alerts.send_alerts() == {} and len(posts) == n
 
 
+def test_sent_alerts_remember_when_to_delete_them(feed, posts, session):
+    feed["bets"] = [_bet(0.05)]
+    alerts.send_alerts()
+    kickoff = int((NOW + timedelta(days=1)).timestamp())  # el partido de _bet es mañana
+    assert f"msg:NBA_VALUE:1:{kickoff}" in set(session.scalars(select(AlertSent.key)))
+
+
+def test_alerts_go_when_their_game_starts(session, monkeypatch):
+    deleted = []
+    monkeypatch.setattr(discord, "delete_message", lambda url, mid, **k: deleted.append(mid) or True)
+    past, future = int((NOW - timedelta(hours=1)).timestamp()), int((NOW + timedelta(days=1)).timestamp())
+    session.add_all([AlertSent(key=f"msg:NBA_VALUE:m1:{past}", channel="NBA_VALUE", sent_at=NOW),
+                     AlertSent(key=f"msg:SUREBETS:m2:{future}", channel="SUREBETS", sent_at=NOW)])
+    session.commit()
+    assert alerts.clean_channels(NOW) == 1  # el del partido ya empezado; el de mañana se queda
+    assert deleted == ["m1"] and list(session.scalars(select(AlertSent.key))) == [f"msg:SUREBETS:m2:{future}"]
+
+
+def test_old_balance_messages_are_removed(monkeypatch):
+    deleted = []
+
+    class Reply:
+        is_success = True
+
+        @staticmethod
+        def json():
+            return [{"id": "1", "timestamp": (NOW - timedelta(days=5)).isoformat()},
+                    {"id": "2", "timestamp": NOW.isoformat()}]
+
+    monkeypatch.setenv("DISCORD_WEBHOOK_BALANCE", "https://discord.test/BALANCE")
+    monkeypatch.setattr(discord, "channel_of", lambda url: "c9")
+    monkeypatch.setattr(discord, "_bot", lambda *a, **k: Reply())
+    monkeypatch.setattr(discord, "delete_message", lambda url, mid, **k: deleted.append(mid) or True)
+    assert alerts._clean_balance_channel("BALANCE", NOW) == 1 and deleted == ["1"]  # el panel de ahora se queda
+
+
 def test_missing_webhook_skips_channel(feed, posts, monkeypatch):
     monkeypatch.delenv("DISCORD_WEBHOOK_NBA_VALUE")
     feed["bets"] = [_bet(0.05)]

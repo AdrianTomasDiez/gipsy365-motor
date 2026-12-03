@@ -8,18 +8,22 @@ def _pick(edge, start="2026-12-02T01:00:00+00:00", sport="nba"):
 
 
 def test_star_is_the_best_pick_of_each_matchday_once(session, monkeypatch):
-    posts = []
+    posts, deleted = [], []
     monkeypatch.setenv("DISCORD_WEBHOOK_STAR_NBA", "https://discord.test/star-nba")
     monkeypatch.setenv("DISCORD_WEBHOOK_STAR_FOOTBALL", "https://discord.test/star-futbol")
     monkeypatch.setattr(alerts.discord, "pick_embed", lambda p: {"title": "x"})
     monkeypatch.setattr(alerts.discord, "bet_text", lambda p: f"edge {p['edge']}")
     monkeypatch.setattr(alerts, "_image", lambda *a: None)
-    monkeypatch.setattr(alerts.discord, "send_one", lambda url, embed, image=None: posts.append(embed["title"]) or ("c", "m"))
+    monkeypatch.setattr(alerts.discord, "delete_message", lambda url, mid, **k: deleted.append(mid) or True)
+    monkeypatch.setattr(alerts.discord, "send_one", lambda url, embed, image=None: posts.append(embed["title"]) or ("c", f"m{len(posts)}"))
     alerts._post_star(session, [("PICKS_NBA", _pick(0.10)), ("PICKS_NBA", _pick(0.21)),
                                 ("PICKS_FOOTBALL", _pick(0.15, sport="football"))])
     assert sorted(posts) == ["⭐ PICK ESTRELLA · edge 0.15", "⭐ PICK ESTRELLA · edge 0.21"]  # una por deporte
     alerts._post_star(session, [("PICKS_NBA", _pick(0.30))])  # misma jornada: ya hay estrella
-    assert len(posts) == 2
+    assert len(posts) == 2 and deleted == []
+    # jornada siguiente: la estrella nueva sustituye a la de anoche en el canal (ya se jugó)
+    alerts._post_star(session, [("PICKS_NBA", _pick(0.40, start="2026-12-03T01:00:00+00:00"))])
+    assert posts[-1] == "⭐ PICK ESTRELLA · edge 0.4" and deleted == ["m1"]
 
 
 def test_tweets_channel_gets_summary_and_threads_of_five(session, monkeypatch):

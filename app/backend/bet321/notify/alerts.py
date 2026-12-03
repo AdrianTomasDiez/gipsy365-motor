@@ -5,7 +5,7 @@ from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from bet321.analysis.value import SPANISH_BOOKS
 from bet321.collectors import odds as odds_collector
@@ -44,6 +44,11 @@ STRONG_EV = 0.06  # valor prudente (tracking.conservative_prob) de un pick muy b
 def _key(kind: str, item: dict, *extra) -> str:
     player = item["player"] and item["player"]["id"]
     return ":".join(map(str, (kind, item["game"]["id"], item["market"], player, item["line"], *extra)))
+
+
+def _kickoff(item: dict) -> int:
+    """Cuándo empieza el partido del aviso: el mensaje del canal deja de servir en ese momento."""
+    return int(datetime.fromisoformat(item["game"]["start_time"]).timestamp())
 
 
 def candidates(session) -> dict[str, list[tuple[str, float, dict]]]:
@@ -188,12 +193,15 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
                 continue
             # value, errores y surebets: un mensaje por aviso, con su tarjeta, como en los canales de picks
             result[channel] = []
+            marks = []  # el id de cada mensaje y su hora de inicio, para borrarlo en cuanto empiece (clean_channels)
             for i, (key, _, item) in enumerate(shown):
                 content = f"…y {extra} más en la web" if extra and i == len(shown) - 1 else None
-                if discord.send_one(url, _embed(channel, item), _image(s, channel, item), content=content) is None:
+                where = discord.send_one(url, _embed(channel, item), _image(s, channel, item), content=content)
+                if where is None:
                     break  # el resto se reintenta en la próxima ejecución
                 result[channel].append(key)
-            _store(s, channel, result[channel])
+                marks.append(f"msg:{channel}:{where[1]}:{_kickoff(item)}")
+            _store(s, channel, result[channel] + marks)
         if not dry_run and sent_picks:
             _post_star(s, sent_picks)
             post_tweets(s, sent_picks)
@@ -263,8 +271,12 @@ def _post_star(session, sent: list[tuple[str, dict]]) -> None:
             continue
         channel, pick = max(items, key=lambda i: i[1]["edge"])
         embed = discord.pick_embed(pick) | {"title": f"⭐ PICK ESTRELLA · {discord.bet_text(pick)}"}
-        if discord.send_one(url, embed, _image(session, channel, pick)):
-            _store(session, star, [key])
+        if where := discord.send_one(url, embed, _image(session, channel, pick)):
+            # un canal, una estrella: la de la jornada anterior se borra (ya se jugó)
+            for old in list(session.scalars(select(AlertSent.key).where(AlertSent.key.like(f"star-msg:{sport}:%")))):
+                if discord.delete_message(url, old.rsplit(":", 1)[-1]):
+                    session.execute(delete(AlertSent).where(AlertSent.key == old))
+            _store(session, star, [key, f"star-msg:{sport}:{where[1]}"])
 
 
 def post_history(session, done: list, now: datetime | None = None) -> bool:
@@ -290,7 +302,14 @@ def post_history(session, done: list, now: datetime | None = None) -> bool:
         images.append(("calendario.png", card.render_calendar(now.year, now.month, days, month["units"], "Historial Gipsy365")))
     except Exception:  # sin imágenes el texto sigue valiendo
         log.exception("History images failed")
-    return discord.send_files(url, f"```\n{tweet}\n```", images)
+    if not (mid := discord.send_files(url, f"```\n{tweet}\n```", images)):
+        return False
+    # un mensaje por día: el resumen de ese mismo día que ya estaba (con los números de antes) se borra
+    for old in list(session.scalars(select(AlertSent.key).where(AlertSent.key.like(f"history:{label}:%")))):
+        if discord.delete_message(url, old.rsplit(":", 1)[-1]):
+            session.execute(delete(AlertSent).where(AlertSent.key == old))
+    _store(session, "HISTORY", [f"history:{label}:{mid}"])
+    return True
 
 
 def _wx(lg: PickLog, game: Game, player: str | None) -> dict | None:
@@ -411,6 +430,42 @@ def clean_forum(now: datetime | None = None, sport: str | None = None) -> int:
                 _store(s, PICK_CHANNELS[lg.sport], [f"forum-deleted:{lg.id}"])
                 gone += 1
     return gone
+
+
+BALANCE_DAYS = 2  # en los canales de balance se ve el panel de ahora y los resultados de los últimos días
+
+
+def clean_channels(now: datetime | None = None) -> int:
+    """Deja cada canal con lo que todavía sirve: los avisos con tarjeta (💰 value, 🚨 errores y ✅ surebets) se borran
+    en cuanto empieza su partido, y de los canales de balance salen los paneles y resultados viejos."""
+    now = now or datetime.now(UTC)
+    gone = 0
+    with SessionLocal() as s:
+        rows = s.execute(select(AlertSent.key, AlertSent.channel).where(AlertSent.key.like("msg:%"))).all()
+        for key, _ in rows:
+            _, channel, mid, kickoff = key.split(":")  # msg:canal:id_del_mensaje:hora_de_inicio
+            if int(kickoff) > now.timestamp():
+                continue  # el partido aún no ha empezado: el aviso sigue valiendo
+            url = _webhook(channel)
+            if url and discord.delete_message(url, mid):
+                s.execute(delete(AlertSent).where(AlertSent.key == key))
+                gone += 1
+        s.commit()
+    gone += sum(_clean_balance_channel(who["channel"], now) for who in tracking.BETTORS.values())
+    if gone:
+        log.info("Old messages removed: %d", gone)
+    return gone
+
+
+def _clean_balance_channel(channel: str, now: datetime) -> int:
+    """Borra del canal privado de balance lo que ya no es el panel vigente ni un resultado reciente."""
+    url = _webhook(channel)
+    cid = url and discord.channel_of(url)
+    r = cid and discord._bot("GET", f"/channels/{cid}/messages?limit=50")
+    if r is None or not r.is_success:
+        return 0
+    old = [m for m in r.json() if datetime.fromisoformat(m["timestamp"]) < now - timedelta(days=BALANCE_DAYS)]
+    return sum(bool(discord.delete_message(url, m["id"])) for m in old)
 
 
 def report_results(s) -> int:
