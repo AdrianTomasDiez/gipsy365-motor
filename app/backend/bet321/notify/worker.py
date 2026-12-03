@@ -26,6 +26,11 @@ def register(picks: list[dict]) -> bool:
     return not picks or _call("PUT", "/picks", picks) is not None
 
 
+def status(odds: dict) -> bool:
+    """odds: {"used": n, "limit": m} de OddsPAPI del mes. El panel de estado del Worker lo enseña."""
+    return _call("PUT", "/status", {"odds": odds}) is not None
+
+
 def placed() -> dict[str, list[str]] | None:
     """Mensaje -> ids de Discord con ✅ vistos por última vez antes del partido. None si no responde."""
     return _call("GET", "/placed")

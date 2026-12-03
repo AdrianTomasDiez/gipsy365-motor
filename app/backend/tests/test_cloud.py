@@ -25,6 +25,23 @@ def test_tick_runs_morning_and_each_slot_once(monkeypatch):
     assert "safe_send_alerts" in calls
 
 
+def test_each_pass_feeds_the_status_panel(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cloud.sch, "_step", lambda fn, *a: calls.append(fn.__name__))
+    monkeypatch.setattr(cloud, "_slots", lambda now: [])
+    cloud.tick(NOW + timedelta(minutes=15))
+    assert "clean_channels" in calls and "report_status" in calls
+
+
+def test_report_status_pushes_the_odds_api_usage(monkeypatch):
+    from bet321.collectors import oddspapi
+
+    sent = []
+    monkeypatch.setattr(oddspapi, "account", lambda: (71, 250))
+    monkeypatch.setattr(cloud.worker, "status", lambda odds: sent.append(odds) or True)
+    assert cloud.report_status() is True and sent == [{"used": 71, "limit": 250}]
+
+
 def test_settles_as_soon_as_a_pick_game_should_be_over(session, monkeypatch):
     from bet321.models import Game, PickLog, Team
 

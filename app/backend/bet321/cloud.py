@@ -23,7 +23,7 @@ from bet321 import tracking
 from bet321.collectors import espn, espn_football, espn_nba, kambi, winamax
 from bet321.db import Base, SessionLocal, add_missing_columns, engine
 from bet321.models import AlertSent, Game, Odds, PickLog
-from bet321.notify import alerts
+from bet321.notify import alerts, worker
 
 log = logging.getLogger(__name__)
 
@@ -95,6 +95,18 @@ def prune_odds(now: datetime) -> int:
     return n
 
 
+def report_status() -> bool:
+    """Pasa al Worker las peticiones de OddsPAPI del mes para su panel de estado (GET /account no gasta cuota)."""
+    from bet321.collectors import oddspapi
+
+    try:
+        used, limit = oddspapi.account()
+    except Exception:  # sin el dato, el panel sigue enseñando la pasada
+        log.exception("OddsPapi account failed")
+        return False
+    return worker.status({"used": used, "limit": limit})
+
+
 def morning(now: datetime) -> None:
     sch._step(espn_nba.sync_recent)
     sch._step(espn_football.sync_recent)
@@ -141,6 +153,7 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(alerts.check_placed)  # ✅ en vivo y las que guardó el Worker con el PC apagado
     sch._step(alerts.update_panels)  # el panel de balance de cada uno, con lo que tiene en juego
     sch._step(alerts.clean_channels, now)  # fuera de los canales los avisos de partidos ya empezados y lo viejo
+    sch._step(report_status)  # el panel de estado del Worker enseña las peticiones de OddsPAPI que quedan
     return did + ["Winamax", "LeoVegas y Paf", "bajas", "picks", "✅", "limpieza"]
 
 
