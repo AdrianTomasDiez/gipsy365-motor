@@ -2,11 +2,10 @@ import math
 from collections.abc import Collection
 
 # Casas con licencia en España: las únicas que se muestran y avisan. Las demás solo cuentan para la cuota justa.
-# Paf se lee solo como referencia (el usuario no puede abrir cuenta, 01/12): nunca sale como casa de un pick.
 # shortcut: LeoVegas y Paf son la misma plataforma (Kambi) y casi siempre dan la misma cuota: cuentan doble en el
 # consenso de la cuota justa; si se nota, contar solo una de las dos al calcularlo
 SHARP = "Pinnacle"  # la casa de referencia: margen bajo y no limita a los que ganan; su cuota justa es la mejor estimación
-SPANISH_BOOKS = ("Bet365", "Betway", "Winamax", "Betfair Sportsbook", "bwin", "LeoVegas")
+SPANISH_BOOKS = ("Bet365", "Betway", "Winamax", "Betfair Sportsbook", "bwin", "LeoVegas", "Paf")
 
 # Los exchanges cobran comisión sobre la ganancia neta; sin descontarla parecen tener valor siempre.
 # shortcut: comisiones estándar aproximadas, comprobar las de la cuenta real del usuario
