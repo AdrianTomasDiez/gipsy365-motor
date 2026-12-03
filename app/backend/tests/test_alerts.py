@@ -143,7 +143,7 @@ def test_old_balance_messages_are_removed(monkeypatch):
     monkeypatch.setattr(discord, "channel_of", lambda url: "c9")
     monkeypatch.setattr(discord, "_bot", lambda *a, **k: Reply())
     monkeypatch.setattr(discord, "delete_message", lambda url, mid, **k: deleted.append(mid) or True)
-    assert alerts._clean_balance_channel("BALANCE", NOW) == 1 and deleted == ["1"]  # el panel de ahora se queda
+    assert alerts._clean_old("BALANCE", NOW, alerts.BALANCE_DAYS) == 1 and deleted == ["1"]  # el panel de ahora se queda
 
 
 def test_missing_webhook_skips_channel(feed, posts, monkeypatch):
