@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import delete, func, select
 
 from bet321.analysis.value import SPANISH_BOOKS
+from bet321.collectors import moviodds
 from bet321.db import Base, SessionLocal, engine
 from bet321.models import AlertSent, Game, Odds, PickLog, Player
 from bet321.notify import card, discord, images, worker
@@ -141,10 +142,12 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
     with SessionLocal() as s:
         seen = set(s.scalars(select(AlertSent.key)))
         found_now = candidates(s)
-        if not dry_run and _confirm(s, found_now, seen):  # cuotas de OddsPapi recién pedidas: buscar otra vez
+        moved = set() if dry_run else _moved(s, found_now)
+        if not dry_run and _confirm(s, found_now, seen, moved=moved):  # cuotas de OddsPapi recién pedidas: buscar otra vez
             found_now = candidates(s)
+            moved = _moved(s, found_now)
         for channel, items in found_now.items():
-            items = sorted((i for i in items if i[0] not in seen), key=lambda i: -i[1])
+            items = sorted((i for i in items if i[0] not in seen and i[0] not in moved), key=lambda i: -i[1])
             if channel in PICK_CHANNELS.values():  # los de más ventaja hasta el tope de unidades de la jornada
                 used = _units_by_matchday(s)
                 shown = []
@@ -699,10 +702,23 @@ CONFIRM_AFTER = timedelta(minutes=30)
 CONFIRM_SLACK = -10  # solo si vamos 10 peticiones por debajo del ritmo del mes: las franjas de partidos van antes
 
 
-def _confirm(s, found: dict, seen: set[str], now: datetime | None = None) -> bool:
+def _moved(s, found: dict) -> set[str]:
+    """Claves de los avisos y picks de Bet365 (NBA) cuyo mercado ha movido Bet365 (según MoviOdds) después de nuestra
+    última descarga de bet365.es: su cuota ya no es la de la casa. Una petición a MoviOdds, solo si hay alguno."""
+    items = [(key, item) for channel, rows in found.items() if channel != "SUREBETS" for key, _, item in rows
+             if item.get("bookmaker") == "Bet365" and item["game"]["sport"] == "nba"]  # fmt: skip
+    last = items and s.scalar(select(func.max(Odds.fetched_at)).where(Odds.bookmaker == "Bet365"))
+    if not last or not (matches := moviodds.snapshot()):
+        return set()
+    last = last.replace(tzinfo=UTC)
+    return {key for key, item in items if (t := moviodds.last_change(matches, item)) and t > last}
+
+
+def _confirm(s, found: dict, seen: set[str], now: datetime | None = None, moved: set[str] = frozenset()) -> bool:
     """Antes de mandar un pick de una casa de OddsPapi (Bet365, Betway, bwin: solo se descargan antes de cada grupo de
     partidos), vuelve a pedir esa casa si su última descarga tiene más de 30 min: así el pick sale con la cuota de
-    ahora, o no sale si ya no tiene valor. Una vez por pick y dentro del ritmo del mes. True si se pidió alguna."""
+    ahora, o no sale si ya no tiene valor. También si MoviOdds dice que Bet365 lo ha movido (`moved`). Una vez por pick
+    y dentro del ritmo del mes. True si se pidió alguna."""
     from bet321.collectors import oddspapi  # perezoso: solo hace falta aquí
 
     now = now or datetime.now(UTC)
@@ -713,7 +729,7 @@ def _confirm(s, found: dict, seen: set[str], now: datetime | None = None) -> boo
             book = pick["bookmaker"]
             if book in slugs and key not in seen and f"confirm:{key}" not in seen:
                 last = s.scalar(select(func.max(Odds.fetched_at)).where(Odds.bookmaker == book))
-                if last is None or now - last.replace(tzinfo=UTC) > CONFIRM_AFTER:
+                if last is None or now - last.replace(tzinfo=UTC) > CONFIRM_AFTER or key in moved:
                     todo.setdefault(slugs[book], []).append(key)
     if not todo or not os.environ.get("ODDSPAPI_KEY"):
         return False

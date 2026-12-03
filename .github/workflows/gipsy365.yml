@@ -28,6 +28,7 @@ jobs:
       MODE: ${{ inputs.mode }}  # por variable y no en el comando: nada de lo que llegue se ejecuta como shell
       ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
       ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
+      MOVIODDS_KEYS: ${{ secrets.MOVIODDS_KEYS }}
       DISCORD_WEBHOOK_PICKS_NBA: ${{ secrets.DISCORD_WEBHOOK_PICKS_NBA }}
       DISCORD_WEBHOOK_PICKS_FOOTBALL: ${{ secrets.DISCORD_WEBHOOK_PICKS_FOOTBALL }}
       DISCORD_WEBHOOK_NBA_VALUE: ${{ secrets.DISCORD_WEBHOOK_NBA_VALUE }}

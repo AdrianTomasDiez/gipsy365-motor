@@ -350,3 +350,25 @@ def test_oddspapi_picks_are_confirmed_once_before_sending(feed, posts, session, 
     seen = set(session.scalars(select(AlertSent.key)))
     assert alerts._confirm(session, found, seen) is False and synced == ["bet365.es"]  # cada pick, una sola vez
     assert posts == []  # confirmar no manda nada
+
+
+def test_bet365_moved_on_moviodds_is_not_sent(feed, posts, session, monkeypatch):
+    # bet365.es se bajó hace 1 h; MoviOdds dice que Bet365 movió el ganador y el prop de Tatum después: no salen
+    session.add_all([Team(id=1, sport="nba", league="nba", name="A", short_name="A"),
+                     Team(id=2, sport="nba", league="nba", name="B", short_name="B")])
+    session.flush()
+    session.add(Game(id=1, sport="nba", league="nba", start_time=NOW.replace(tzinfo=None), home_team_id=1, away_team_id=2, status="scheduled"))
+    session.flush()
+    session.add(Odds(game_id=1, market="h2h", side="home", bookmaker="Bet365", price=2.0,
+                     fetched_at=(NOW - timedelta(hours=1)).replace(tzinfo=None)))
+    session.commit()
+    feed["bets"] = [_bet(0.05), _bet(0.05, player={"id": 7, "name": "Jayson Tatum"}), _bet(0.05, book="Winamax", gid=2)]
+    ts = lambda h: (NOW - timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%S.123456789Z")
+    quotes = [{"group_name": "Game", "line": "To Win", "ts": ts(0.5)}, {"group_name": "Threes Made", "line": "Jayson Tatum", "ts": ts(0.2)}]
+    match = {"home": "BOS Celtics", "away": "MIA Heat", "kickoff_utc": ts(-24), "quotes": quotes}
+    monkeypatch.setattr(alerts.moviodds, "snapshot", lambda: [match])
+    monkeypatch.setattr(alerts, "_confirm", lambda *a, **k: False)
+    assert alerts.send_alerts() == {"NBA_VALUE": ["value:2:h2h:None:None:home:Winamax"]}  # los dos de Bet365, movidos
+
+    quotes[0]["ts"] = ts(2)  # el ganador no se ha movido desde nuestra descarga: ya sale; el prop de Tatum, no
+    assert alerts.send_alerts() == {"NBA_VALUE": ["value:1:h2h:None:None:home:Bet365"]}
