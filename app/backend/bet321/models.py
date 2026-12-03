@@ -126,6 +126,8 @@ class PickLog(Base):
     bookmaker: Mapped[str]
     price: Mapped[float]
     prob: Mapped[float]
+    raw_prob: Mapped[float | None]  # probabilidad estadística pura (sin encoger al mercado)
+    prudent_prob: Mapped[float | None]  # probabilidad prudente (mercado + 1/4 de la diferencia)
     units: Mapped[float]
     stake: Mapped[float]  # euros
     result: Mapped[str | None]  # win / loss / push / void; None = pendiente

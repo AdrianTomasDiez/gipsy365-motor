@@ -29,8 +29,8 @@ MIN_PRUDENT_EV = 0.04  # +4 % desde el 01/12 (antes +2 %): pasan menos y queda s
 BOOK_MIN_EV = {"LeoVegas": 0.03, "Winamax": 0.05, "Betway": 0.05, "Bet365": 0.05}
 # robos, tapones y triples: en negativo (03/12); fuera hasta tener más datos (se reabren quitándolos de aquí)
 PAUSED_MARKETS = ("player_steals", "player_blocks", "player_threes")
-# casas que se descargan cada minuto: su cuota es la de ahora; si pagan casi lo mismo que la mejor, mandan ellas
-FRESH_BOOKS, FRESH_MARGIN = ("Winamax", "LeoVegas"), 0.97
+# casas que se descargan cada 15 min: su cuota es la de ahora; si pagan casi lo mismo que la mejor, mandan ellas
+FRESH_BOOKS, FRESH_MARGIN = ("Winamax", "LeoVegas", "Paf"), 0.97
 TEAM_MAX_GAP, PROP_WARN_GAP = 0.15, 0.20  # la racha tiene que seguir viva y no ser solo de 5 partidos
 WITHIN = timedelta(hours=36)
 STALE = timedelta(days=21)  # sin jugar en 3 semanas: lesión larga o traspaso que no sabemos

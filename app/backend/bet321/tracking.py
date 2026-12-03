@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from bet321.analysis.insights import hits
-from bet321.analysis.value import fair_probs, net_price, sides_for
+from bet321.analysis.value import SHARP, devig, fair_probs, net_price, sides_for
 from bet321.models import Game, Odds, PickBet, PickLog, PlayerGameStats
 from bet321.notify.card import stat_value
 from bet321.notify.discord import MARKETS, PROPS, bet_text
@@ -141,6 +141,7 @@ def log(session: Session, key: str, pick: dict, now: datetime, where: tuple[str,
         key=key, sent_at=now, game_id=pick["game"]["id"], sport=pick["game"]["sport"], market=pick["market"],
         player_id=player and player["id"], stat=pick["stat"] if player else None, side=pick["bet_side"],
         line=pick["bet_line"], title=title, bookmaker=pick["bookmaker"], price=pick["price"], prob=pick["prob"],
+        raw_prob=pick["prob"], prudent_prob=round(conservative_prob(pick), 4),
         units=pick["units"], stake=0.0, channel_id=where and where[0], message_id=where and where[1],
         bet=bet_text(pick), min_price=round(1 / conservative_prob(pick), 2),
     ))  # fmt: skip
@@ -260,8 +261,8 @@ def outcome(market: str, side: str, line: float | None, home: int, away: int) ->
 
 def closing(session: Session, log_: PickLog, start: datetime) -> tuple[float | None, float | None]:
     """(cuota de cierre en la casa del pick, probabilidad justa de nuestro lado al cierre) con la última
-    descarga de cada casa entre el envío del pick y el inicio (antes contaba la misma foto del pick: CLV 0). shortcut: "cierre" = última actualización antes del partido,
-    que puede ser de 1-3 h antes (6 actualizaciones al día)."""
+    descarga de cada casa entre el envío del pick y el inicio. Si Pinnacle está al cierre, manda su
+    probabilidad justa sin margen; si no, el consenso de casas (o Pinnacle antes del inicio si no hubo descarga posterior)."""
     rows = session.scalars(select(Odds).where(
         Odds.game_id == log_.game_id, Odds.market == log_.market,
         Odds.player_id.is_(None) if log_.player_id is None else Odds.player_id == log_.player_id,
@@ -276,7 +277,24 @@ def closing(session: Session, log_: PickLog, start: datetime) -> tuple[float | N
     for o in rows:
         if o.fetched_at == last[o.bookmaker]:
             books.setdefault(o.bookmaker, {})[o.side] = net_price(o.bookmaker, o.price)
-    fair, _ = fair_probs(books, sides_for(log_.market, books))
+    sides = sides_for(log_.market, books)
+    if SHARP in books and all(s in books[SHARP] for s in sides):
+        fair = devig({s: books[SHARP][s] for s in sides})
+    else:
+        fair, _ = fair_probs(books, sides)
+    if fair is None:
+        sharp_rows = session.scalars(select(Odds).where(
+            Odds.game_id == log_.game_id, Odds.market == log_.market, Odds.bookmaker == SHARP,
+            Odds.player_id.is_(None) if log_.player_id is None else Odds.player_id == log_.player_id,
+            Odds.line.is_(None) if log_.line is None else Odds.line == log_.line,
+            Odds.fetched_at < _naive(start),
+        ).order_by(Odds.fetched_at.desc())).all()  # fmt: skip
+        if sharp_rows:
+            latest = sharp_rows[0].fetched_at
+            sharp_book = {o.side: o.price for o in sharp_rows if o.fetched_at == latest}
+            sharp_sides = sides_for(log_.market, {SHARP: sharp_book})
+            if sharp_sides and all(s in sharp_book for s in sharp_sides):
+                fair = devig({s: sharp_book[s] for s in sharp_sides})
     return books.get(log_.bookmaker, {}).get(log_.side), fair and fair.get(log_.side)
 
 

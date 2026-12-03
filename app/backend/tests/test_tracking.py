@@ -379,3 +379,35 @@ def test_history_closes_weeks_and_months(session, monkeypatch):
     assert alerts.close_history(datetime(2026, 12, 8, 9, tzinfo=UTC)) == 1 and "Semana 1 · 01/12–07/12" in sent[-1]
     assert deleted[-1] == "d2" and "✅ 1 aciertos · ❌ 0 fallos (100%)" in sent[-1]
     assert alerts.open_from(datetime(2026, 12, 8).date()).day == 8 and alerts.open_from(datetime(2026, 12, 30).date()).day == 22
+
+
+
+def test_paf_in_fresh_books_and_raw_prudent_prob_and_pinnacle_clv(session):
+    from bet321.models import Odds
+    from bet321.picks import prefer_fresh
+
+    side = {"best": {"bookmaker": "Betway", "price": 2.00}, "prices": [
+        {"bookmaker": "Betway", "price": 2.00},
+        {"bookmaker": "Paf", "price": 1.95},
+    ]}
+    assert prefer_fresh(side)["best"]["bookmaker"] == "Paf"
+
+    start = NOW - timedelta(hours=12)
+    _setup(session, score=(110, 100), start=start)
+    session.add(PlayerGameStats(player_id=1, game_id=1, team_id=1, stats={"pts": 15}))
+    # Pinnacle descargada antes del pick (sin descarga posterior al pick)
+    at_pin = start - timedelta(hours=11)
+    session.add(Odds(game_id=1, market="player_points", player_id=1, line=8.5, side="over", bookmaker="Pinnacle", price=1.70, fetched_at=at_pin))
+    session.add(Odds(game_id=1, market="player_points", player_id=1, line=8.5, side="under", bookmaker="Pinnacle", price=2.20, fetched_at=at_pin))
+    pick = {
+        "game": {"id": 1, "sport": "nba"}, "market": "player_points", "player": {"id": 1, "name": "Test"},
+        "stat": "pts", "side": "over", "line": 8.5, "bet_side": "over", "bet_line": 8.5, "label": "Más de 8.5", "title": "A vs B",
+        "bookmaker": "Paf", "price": 1.95, "prob": 0.70, "market_prob": 0.50, "units": 1.0,
+    }
+    tracking.log(session, "k:paf", pick, start - timedelta(hours=10))
+    session.commit()
+    lg = session.scalar(select(PickLog).where(PickLog.key == "k:paf"))
+    assert lg.raw_prob == 0.70
+    assert lg.prudent_prob == pytest.approx(0.55, abs=1e-4)
+    (done,) = tracking.settle(session, NOW)
+    assert done.close_prob is not None and done.clv > 0
