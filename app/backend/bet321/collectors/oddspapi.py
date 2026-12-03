@@ -87,10 +87,22 @@ def fixture_rows(fixture: dict) -> list[dict]:
             if known is None:
                 continue
             key, line, sides = known
+            # bet365.es en España solo ofrece logros de 1 vía en jugador (sin over/under); OddsPapi mezcla líneas 2-way
+            two_way_players = set()
+            if slug == "bet365.es" and key.startswith("player_"):
+                two_way_players = {
+                    pid
+                    for oid, outcome in market["outcomes"].items()
+                    if sides.get(oid) == "under"
+                    for pid, p in outcome.get("players", {}).items()
+                    if p.get("active") and p.get("price")
+                }
             for outcome_id, outcome in market["outcomes"].items():
                 side = sides.get(outcome_id)
                 for player_id, p in outcome.get("players", {}).items():
                     if side is None or not p.get("active") or not p.get("price"):
+                        continue
+                    if slug == "bet365.es" and key.startswith("player_") and (side == "under" or player_id in two_way_players):
                         continue
                     rows.append({
                         "market": key, "side": side, "line": None if key.startswith("h2h") else line,

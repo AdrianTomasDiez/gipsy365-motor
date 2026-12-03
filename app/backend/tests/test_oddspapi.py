@@ -86,3 +86,25 @@ def test_confirming_picks_needs_room_below_the_monthly_pace():
     day10 = datetime(2026, 12, 10, tzinfo=UTC)  # ritmo: 250 · 10/31 ≈ 81
     assert budget_ok(85, 250, day10) and not budget_ok(85, 250, day10, -10)  # la franja sí; confirmar, no
     assert budget_ok(70, 250, day10, -10)
+
+
+
+def test_bet365_skips_two_way_player_over_under_but_keeps_logros_and_betway():
+    two_way = {
+        "111708": {
+            "outcomes": {
+                "111708": {"players": {
+                    "p1": {"active": True, "price": 1.9, "playerName": "James, LeBron"},
+                    "p2": {"active": True, "price": 2.4, "playerName": "Davis, Anthony"},
+                }},
+                "111709": {"players": {"p1": {"active": True, "price": 1.85, "playerName": "James, LeBron"}}},
+            }
+        }
+    }
+    fx = {"bookmakerOdds": {"bet365.es": {"markets": two_way}, "betway.es": {"markets": two_way}}}
+    rows = {(r["bookmaker"], r["player"], r["side"], r["line"]) for r in fixture_rows(fx)}
+    assert ("Bet365", "Anthony Davis", "over", 19.5) in rows
+    assert ("Bet365", "LeBron James", "over", 19.5) not in rows
+    assert ("Bet365", "LeBron James", "under", 19.5) not in rows
+    assert ("Betway", "LeBron James", "over", 19.5) in rows
+    assert ("Betway", "LeBron James", "under", 19.5) in rows
