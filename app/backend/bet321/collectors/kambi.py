@@ -130,6 +130,8 @@ def sync() -> dict:
                     if game is None:
                         unknown.add(ev["name"])
                         continue
+                    if (game.external_ids or {}).get("kambi") != ev["id"]:
+                        game.external_ids = (game.external_ids or {}) | {"kambi": ev["id"]}
                     try:
                         offers = _get(f"{code}/betoffer/event/{ev['id']}.json").get("betOffers", [])
                     except httpx.HTTPError as e:

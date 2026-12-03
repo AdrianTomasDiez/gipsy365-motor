@@ -37,16 +37,36 @@ def match(game: dict) -> str:
     return f"{game['home']['name']} – {game['away']['name']}"
 
 
+def match_url(item: dict) -> str | None:
+    """Enlace directo al partido en la casa del aviso/pick cuando conocemos su id externo."""
+    ids = (item.get("game") or {}).get("external_ids") or {}
+    book = item.get("bookmaker")
+    if book == "Winamax" and ids.get("winamax"):
+        return f"https://www.winamax.es/apuestas-deportivas/match/{ids['winamax']}"
+    if book == "LeoVegas" and ids.get("kambi"):
+        return f"https://www.leovegas.es/apuestas#event/{ids['kambi']}"
+    if book == "Paf" and ids.get("kambi"):
+        return f"https://www.paf.es/apuestas#event/{ids['kambi']}"
+    return None
+
+
 def _base(title: str, color: int, item: dict) -> dict:
     game = item["game"]
     ts = int(datetime.fromisoformat(game["start_time"]).timestamp())
+    url = match_url(item)
+    fields = [
+        {"name": "Partido", "value": f"{match(game)} · {LEAGUES.get(game['league'], game['league'])}"},
+        {"name": "Inicio", "value": f"<t:{ts}:f> (<t:{ts}:R>)"},
+        {"name": "Mercado", "value": market_label(item["market"], item["player"])},
+    ]
+    if url:
+        fields.append({"name": "Enlace directo", "value": f"[Abrir partido en {item['bookmaker']}]({url})", "inline": True})
+    if fetched := item.get("fetched_at"):
+        fts = int(fetched.replace(tzinfo=UTC).timestamp()) if fetched.tzinfo is None else int(fetched.timestamp())
+        fields.append({"name": "Cuota actualizada", "value": f"<t:{fts}:R>", "inline": True})
     return {
-        "title": title, "color": color, "url": GAME_URL.format(game["id"]), "footer": FOOTER,
-        "fields": [
-            {"name": "Partido", "value": f"{match(game)} · {LEAGUES.get(game['league'], game['league'])}"},
-            {"name": "Inicio", "value": f"<t:{ts}:f> (<t:{ts}:R>)"},
-            {"name": "Mercado", "value": market_label(item["market"], item["player"])},
-        ],
+        "title": title, "color": color, "url": url or GAME_URL.format(game["id"]), "footer": FOOTER,
+        "fields": fields,
     }  # fmt: skip
 
 
@@ -92,6 +112,7 @@ BOOK_COLORS = {
     "Bet365": ((2, 123, 91), (255, 223, 27)), "Winamax": ((227, 0, 27), (255, 255, 255)),
     "Betway": ((0, 0, 0), (0, 168, 38)), "bwin": ((0, 0, 0), (255, 204, 0)),
     "Betfair Sportsbook": ((255, 184, 12), (0, 0, 0)), "LeoVegas": ((255, 102, 0), (255, 255, 255)),
+    "Paf": ((0, 150, 136), (255, 255, 255)),
 }  # fmt: skip
 STAT_SHORT = {
     "player_points": "puntos", "player_rebounds": "rebotes", "player_assists": "asistencias", "player_threes": "triples",

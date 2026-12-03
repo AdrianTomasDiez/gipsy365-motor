@@ -78,7 +78,18 @@ def _candidates(session, out: defaultdict) -> dict:
     return out
 
 
-def _embed(channel: str, item: dict) -> dict:
+def _with_freshness(session, item: dict) -> dict:
+    book = item.get("bookmaker")
+    if not book or "fetched_at" in item or session is None:
+        return item
+    cache = session.info.setdefault("book_fetched", {})
+    if book not in cache:
+        cache[book] = session.scalar(select(func.max(Odds.fetched_at)).where(Odds.bookmaker == book))
+    return {**item, "fetched_at": cache[book]} if cache[book] else item
+
+
+def _embed(channel: str, item: dict, session=None) -> dict:
+    item = _with_freshness(session, item)
     if channel == "SUREBETS":
         return discord.surebet_embed(item)
     if channel in PICK_CHANNELS.values():
@@ -179,7 +190,7 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
                 result[channel] = []
                 for key, _, pick in shown:
                     # foro: cada pick es una publicación con lo sencillo; los detalles, dentro
-                    where = discord.send_one(url, _embed(channel, pick), _image(s, channel, pick), thread_name=discord.pick_title(pick))
+                    where = discord.send_one(url, _embed(channel, pick, s), _image(s, channel, pick), thread_name=discord.pick_title(pick))
                     if where is None:
                         break  # el resto se reintenta en la próxima ejecución
                     discord.send_one(url, discord.pick_details_embed(pick), thread_id=where[0])
@@ -196,7 +207,7 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
             marks = []  # el id de cada mensaje y su hora de inicio, para borrarlo en cuanto empiece (clean_channels)
             for i, (key, _, item) in enumerate(shown):
                 content = f"…y {extra} más en la web" if extra and i == len(shown) - 1 else None
-                where = discord.send_one(url, _embed(channel, item), _image(s, channel, item), content=content)
+                where = discord.send_one(url, _embed(channel, item, s), _image(s, channel, item), content=content)
                 if where is None:
                     break  # el resto se reintenta en la próxima ejecución
                 result[channel].append(key)

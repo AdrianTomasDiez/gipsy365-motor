@@ -46,7 +46,7 @@ def _team(team: Team) -> dict:
 
 def _game(game: Game, home: Team, away: Team) -> dict:
     return {"id": game.id, "sport": game.sport, "league": game.league, "start_time": _iso(game.start_time),
-            "home": _team(home), "away": _team(away)}
+            "home": _team(home), "away": _team(away), "external_ids": game.external_ids or {}}
 
 
 def _games_query():
