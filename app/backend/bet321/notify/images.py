@@ -76,3 +76,17 @@ def for_pick(session, pick: dict) -> dict:
         photo = logos[1] if away and named == away.name else logos[0]
     return {"photo": photo, "home_logo": logos[0], "away_logo": logos[1]}
 
+
+def for_bet(session, bet: dict) -> dict:
+    """Fotos para card.render_value: la del jugador o el escudo del equipo al que se apuesta, y los dos escudos."""
+    game = bet["game"]
+    home, away = session.get(Team, game["home"]["id"]), session.get(Team, game["away"]["id"])
+    logos = (team_logo(home), team_logo(away))
+    if bet.get("player"):
+        player = session.get(Player, bet["player"]["id"])
+        team = player and session.get(Team, player.team_id)
+        photo = player_photo(player, game["sport"], team) or team_logo(team)
+    else:  # equipo: el escudo del lado apostado; en más/menos, el logo de Gipsy365
+        photo = {"home": logos[0], "away": logos[1]}.get(bet["side"])
+    return {"photo": photo, "home_logo": logos[0], "away_logo": logos[1]}
+

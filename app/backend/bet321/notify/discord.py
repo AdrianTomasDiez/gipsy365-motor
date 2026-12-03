@@ -50,12 +50,24 @@ def _base(title: str, color: int, item: dict) -> dict:
     }  # fmt: skip
 
 
+def _pct(x: float, sign: bool = False) -> str:
+    return (f"{x:+.1%}" if sign else f"{x:.1%}").replace(".", ",")
+
+
+def _price(x: float) -> str:
+    return f"{x:.2f}".replace(".", ",")
+
+
 def bet_embed(bet: dict, error: bool = False) -> dict:
-    title = "Posible error de cuota" if error else "Apuesta de valor"
-    embed = _base(title, ERROR if error else VALUE, bet)
+    """Aviso de value (o error de cuota) con el mismo lenguaje que un pick: apuesta, cuota y ventaja."""
+    title = "🚨 Posible error de cuota" if error else "💎 Apuesta de valor"
+    name = bet["player"]["name"] if bet["player"] else match(bet["game"])
+    embed = _base(f"{title} · {name}", ERROR if error else VALUE, bet)
     embed["description"] = (
-        f"**{bet['label']}** ({market_label(bet['market'], bet['player'])}) a **{bet['price']:.2f}** en {bet['bookmaker']}. "
-        f"La cuota justa es {bet['fair_price']:.2f} ({1 / bet['fair_price']:.0%} de acierto): ventaja de **{bet['ev']:+.1%}**."
+        f"**{copy_line(bet)}**\n\n"
+        f"La cuota le da un {_pct(1 / bet['price'])}; el consenso de {bet['n_books']} casas, "
+        f"un **{_pct(1 / bet['fair_price'])}** (cuota justa {_price(bet['fair_price'])}). "
+        f"Ventaja: **{_pct(bet['ev'], True)}**."
     )
     if error:
         embed["description"] += "\nCuota anómala: la casa puede anularla como «error palpable»."
@@ -64,9 +76,11 @@ def bet_embed(bet: dict, error: bool = False) -> dict:
     embed["fields"] += [
         {"name": "Selección", "value": bet["label"], "inline": True},
         {"name": "Casa", "value": bet["bookmaker"], "inline": True},
-        {"name": "Cuota", "value": f"{bet['price']:.2f}", "inline": True},
-        {"name": "Cuota justa", "value": f"{bet['fair_price']:.2f}", "inline": True},
-        {"name": "EV", "value": f"{bet['ev']:+.1%}", "inline": True},
+        {"name": "Cuota", "value": _price(bet["price"]), "inline": True},
+        {"name": "Cuota justa", "value": _price(bet["fair_price"]), "inline": True},
+        {"name": "Prob. casa", "value": _pct(1 / bet["price"]), "inline": True},
+        {"name": "Prob. consenso", "value": _pct(1 / bet["fair_price"]), "inline": True},
+        {"name": "Ventaja (EV)", "value": _pct(bet["ev"], True), "inline": True},
         {"name": "Casas", "value": str(bet["n_books"]), "inline": True},
     ]  # fmt: skip
     return embed
@@ -97,8 +111,8 @@ def bet_text(pick: dict) -> str:
     if pick["player"]:
         return f"{sign}{_n(line)} {STAT_SHORT.get(market, market)} {pick['player']['name']}"
     home, away = game["home"], game["away"]
-    if market == "h2h":
-        return f"Gana {(home if side == 'home' else away)['name']}"
+    if market in ("h2h", "h2h_2up"):
+        return "Empate" if side == "draw" else f"Gana {(home if side == 'home' else away)['name']}"
     if market == "spreads":
         hcap = line if side == "home" else -line
         return f"{(home if side == 'home' else away)['name']} {'+' if hcap > 0 else '−'}{_n(abs(hcap))}"
@@ -321,15 +335,18 @@ def send_files(url: str, content: str, images: list[tuple[str, bytes]]) -> str |
 
 
 def send_one(url: str, embed: dict, image: bytes | None = None, thread_name: str | None = None,
-             thread_id: str | None = None) -> tuple[str, str] | None:
+             thread_id: str | None = None, content: str | None = None) -> tuple[str, str] | None:
     """Un mensaje con un solo embed (las reacciones son por mensaje). Devuelve (canal, mensaje) o None.
 
     En un foro: thread_name crea una publicación (el canal devuelto es la publicación); thread_id escribe dentro.
+    content: texto suelto encima del embed (p. ej. "…y 3 más en la web").
     """
     files = {"files[0]": ("card0.png", image, "image/png")} if image else None
     if image:
         embed = {**embed, "image": {"url": "attachment://card0.png"}}
     payload = {"embeds": [embed]} | ({"thread_name": thread_name[:100]} if thread_name else {})
+    if content:
+        payload["content"] = content
     query = "?wait=true" + (f"&thread_id={thread_id}" if thread_id else "")  # wait: Discord devuelve el mensaje creado
     r = _post_raw(url + query, payload, files)
     if r is None or not r.is_success:

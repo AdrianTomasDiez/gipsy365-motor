@@ -99,7 +99,8 @@ def _image(session, channel: str, item: dict) -> bytes | None:
         if item["player"]:
             stat = (FOOTBALL_PROP_STATS if item["game"]["sport"] == "football" else PROP_STATS).get(item["market"])
             games = stat and player_games(session, item["player"]["id"], 10)["games"]
-        return card.render(item, games, stat)
+        return card.render_value(item, **images.for_bet(session, item), games=games, stat=stat,
+                                 error=channel == "ODDS_ERRORS")
     except Exception:  # sin imagen el aviso sigue valiendo
         log.exception("Card render failed")
         return None
@@ -185,10 +186,13 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
                 _store(s, channel, result[channel])  # su commit guarda también los picks
                 _register(s)  # que el Worker lea las ✅ aunque el PC se duerma
                 continue
-            content = f"…y {extra} más en la web" if extra > 0 else None
-            embeds = [_embed(channel, item) for _, _, item in shown]
-            n = discord.send(url, embeds, content, [_image(s, channel, item) for _, _, item in shown])
-            result[channel] = [k for k, _, _ in shown[:n]]
+            # value, errores y surebets: un mensaje por aviso, con su tarjeta, como en los canales de picks
+            result[channel] = []
+            for i, (key, _, item) in enumerate(shown):
+                content = f"…y {extra} más en la web" if extra and i == len(shown) - 1 else None
+                if discord.send_one(url, _embed(channel, item), _image(s, channel, item), content=content) is None:
+                    break  # el resto se reintenta en la próxima ejecución
+                result[channel].append(key)
             _store(s, channel, result[channel])
         if not dry_run and sent_picks:
             _post_star(s, sent_picks)

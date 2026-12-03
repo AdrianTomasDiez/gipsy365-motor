@@ -36,7 +36,8 @@ def posts(monkeypatch):
 
 def _game(gid=1, sport="nba", league="nba"):
     return {"id": gid, "sport": sport, "league": league, "start_time": (NOW + timedelta(days=1)).isoformat(),
-            "home": {"name": "Boston Celtics"}, "away": {"name": "Miami Heat"}}
+            "home": {"id": gid * 10 + 1, "name": "Boston Celtics", "short_name": "BOS"},
+            "away": {"id": gid * 10 + 2, "name": "Miami Heat", "short_name": "MIA"}}
 
 
 def _bet(ev, book="Bet365", price=2.0, n=5, gid=1, sport="nba", side="home", player=None):
@@ -119,12 +120,12 @@ def test_cap_sorted_and_more_line(feed, posts):
     feed["bets"] = [_bet(0.03 + i / 1000, gid=i) for i in range(13)]
     sent = alerts.send_alerts()["NBA_VALUE"]
     assert len(sent) == 10 and sent[0].startswith("value:12:")  # mayor EV primero
-    ((url, payload),) = posts
-    assert url.endswith("NBA_VALUE") and len(payload["embeds"]) == 10
-    assert payload["content"] == "…y 3 más en la web"
-    # cada aviso de value lleva su tarjeta PNG como imagen del embed
-    assert len(payload["files"]) == 10 and payload["files"]["files[0]"][1][1:4] == b"PNG"
-    assert payload["embeds"][0]["image"] == {"url": "attachment://card0.png"}
+    # un mensaje por aviso, como en los canales de picks, con su tarjeta PNG
+    assert len(posts) == 10
+    assert all(url.endswith("NBA_VALUE?wait=true") and len(p["embeds"]) == 1 for url, p in posts)
+    assert all(p["files"]["files[0]"][1][1:4] == b"PNG" for _, p in posts)
+    assert posts[0][1]["embeds"][0]["image"] == {"url": "attachment://card0.png"}
+    assert [p.get("content") for _, p in posts] == [None] * 9 + ["…y 3 más en la web"]
 
 
 def test_card_counts_hits_for_the_bet_side():
@@ -134,7 +135,7 @@ def test_card_counts_hits_for_the_bet_side():
               "stats": {"pts": 10, "reb": 5, "ast": v}} for i, v in enumerate([3, 0, 1])]
     assert [card.stat_value(g["stats"], "pra") for g in games] == [18, 15, 16]
     assert card.hit(3, "over", 2.5) and card.hit(2, "under", 2.5) and not card.hit(3, "under", 2.5)
-    png = card.render(_bet(0.05, player={"id": 1, "name": "Tyler Herro"}), games, "ast")
+    png = card.render_value(_bet(0.05, side="over", player={"id": 1, "name": "Tyler Herro"}), games=games, stat="ast")
     assert png[1:4] == b"PNG"
 
 
@@ -150,18 +151,22 @@ def test_send_batches_and_retries_429(posts, monkeypatch):
 
 
 def test_embeds():
-    value = discord.bet_embed(_bet(0.05, player={"id": 7, "name": "Jayson Tatum"}))
-    assert value["color"] == 0x22C55E and value["title"] == "Apuesta de valor"
+    value = discord.bet_embed(_bet(0.05, side="over", player={"id": 7, "name": "Jayson Tatum"}))
+    assert value["color"] == 0x22C55E and value["title"] == "💎 Apuesta de valor · Jayson Tatum"
     assert value["url"] == "http://localhost:5173/?view=games&game=1"
     assert value["footer"]["text"] == "+18 · No es una recomendación de apuesta · jugarbien.es"
+    assert value["description"].startswith("**+2,5 triples Jayson Tatum @ 2,00 (Bet365)**")
+    assert "52,5%" in value["description"] and "Ventaja: **+5,0%**" in value["description"]
     ts = int((NOW + timedelta(days=1)).timestamp())
     assert {f["name"]: f["value"] for f in value["fields"]} == {
         "Partido": "Boston Celtics – Miami Heat · NBA", "Inicio": f"<t:{ts}:f> (<t:{ts}:R>)",
         "Mercado": "Triples de Jayson Tatum", "Selección": "Boston Celtics", "Casa": "Bet365",
-        "Cuota": "2.00", "Cuota justa": "1.90", "EV": "+5.0%", "Casas": "5"}  # fmt: skip
+        "Cuota": "2,00", "Cuota justa": "1,90", "Prob. casa": "50,0%", "Prob. consenso": "52,5%",
+        "Ventaja (EV)": "+5,0%", "Casas": "5"}  # fmt: skip
 
     error = discord.bet_embed(_bet(0.3), error=True)
     assert error["color"] == 0xEF4444 and "error palpable" in error["description"]
+    assert error["title"] == "🚨 Posible error de cuota · Boston Celtics – Miami Heat"
 
     sure = discord.surebet_embed(_arb(0.025))
     assert sure["color"] == 0x3B82F6 and sure["title"] == "Surebet +2.50%"

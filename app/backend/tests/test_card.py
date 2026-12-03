@@ -2,7 +2,12 @@ import io
 
 from PIL import Image
 
-from bet321.notify.card import render_calendar, render_pick, render_summary
+from bet321.notify.card import (
+    render_calendar,
+    render_pick,
+    render_summary,
+    render_value,
+)
 
 
 def _games(n: int, stats: dict) -> list[dict]:
@@ -12,7 +17,7 @@ def _games(n: int, stats: dict) -> list[dict]:
 
 
 def _pick(**over) -> dict:
-    team = lambda i, name: {"id": i, "name": name, "short_name": name[:3].upper()}  # noqa: E731
+    team = lambda i, name: {"id": i, "name": name, "short_name": name[:3].upper()}
     pick = {
         "game": {"id": 1, "sport": "nba", "league": "nba", "start_time": "2026-11-30T01:00:00+00:00",
                  "home": team(1, "New Orleans Pelicans"), "away": team(2, "Portland Trail Blazers")},
@@ -56,6 +61,27 @@ def test_render_pick_minimal():
     for key in ("units", "pros", "cons"):
         del pick[key]
     assert _png(render_pick(pick)).size == (1200, 675)
+
+
+def _bet(**over) -> dict:
+    bet = {
+        "game": {"id": 1, "sport": "nba", "league": "nba", "start_time": "2026-11-30T01:00:00+00:00",
+                 "home": {"id": 1, "name": "New Orleans Pelicans", "short_name": "NOP"},
+                 "away": {"id": 2, "name": "Portland Trail Blazers", "short_name": "POR"}},
+        "market": "player_threes", "player": {"id": 1, "name": "Derik Queen"}, "line": 2.5, "side": "over",
+        "label": "Más de 2.5", "bookmaker": "Bet365", "price": 2.05, "fair_price": 1.90, "ev": 0.078,
+        "n_books": 6,
+    }  # fmt: skip
+    return bet | over
+
+
+def test_render_value_player():
+    assert _png(render_value(_bet(), games=_games(12, {"fg3m": 3}), stat="fg3m")).size == (1200, 675)
+
+
+def test_render_value_team():
+    bet = _bet(player=None, market="h2h", line=None, side="home", label="New Orleans Pelicans")
+    assert _png(render_value(bet)).size == (1200, 675)
 
 
 def test_render_calendar():
