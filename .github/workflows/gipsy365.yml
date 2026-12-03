@@ -41,6 +41,7 @@ jobs:
       DISCORD_WEBHOOK_STAR_FOOTBALL: ${{ secrets.DISCORD_WEBHOOK_STAR_FOOTBALL }}
       DISCORD_WEBHOOK_TWEETS_NBA: ${{ secrets.DISCORD_WEBHOOK_TWEETS_NBA }}
       DISCORD_WEBHOOK_TWEETS_FOOTBALL: ${{ secrets.DISCORD_WEBHOOK_TWEETS_FOOTBALL }}
+      DISCORD_WEBHOOK_STATUS: ${{ secrets.DISCORD_WEBHOOK_STATUS }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6

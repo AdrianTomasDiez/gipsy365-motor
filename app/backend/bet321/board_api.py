@@ -145,3 +145,9 @@ def bankroll(session: SessionDep):
                    "profit": tracking.euros_profit(mine[lg.id], lg) if lg.id in mine and lg.result else None,
                    "close_price": lg.close_price, "clv": lg.clv, "placed": lg.id in mine} for lg in logs],  # fmt: skip
     }
+
+
+@router.get("/clv-health")
+def clv_health(session: SessionDep):
+    """Página "Salud" de la web: CLV y unidades por casa, mercado y tamaño del pick."""
+    return tracking.health(session)

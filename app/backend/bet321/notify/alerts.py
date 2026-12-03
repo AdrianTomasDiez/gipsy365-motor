@@ -146,6 +146,8 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
         if not dry_run and _confirm(s, found_now, seen, moved=moved):  # cuotas de OddsPapi recién pedidas: buscar otra vez
             found_now = candidates(s)
             moved = _moved(s, found_now)
+        if not dry_run:
+            moved |= _stale(s, found_now)
         for channel, items in found_now.items():
             items = sorted((i for i in items if i[0] not in seen and i[0] not in moved), key=lambda i: -i[1])
             if channel in PICK_CHANNELS.values():  # los de más ventaja hasta el tope de unidades de la jornada
@@ -485,9 +487,40 @@ def settle_and_report() -> int:
                 discord.note_pick(lg.channel_id, lg.message_id, f"{icon} {text.upper()} · {_post_name(lg)}",
                                   f"{icon} **{text}**{value} · {_c(lg.price)} {lg.bookmaker} · {discord.units_text(lg.units)}")
         report_results(s)
+        if done:
+            health_report(s)
     clean_tweets()  # los tweets cuyos picks ya acabaron salen de #tweets
     log.info("Settled %d picks", len(done))
     return len(done)
+
+
+REVIEW_EVERY = 50  # cada 50 picks con CLV, un repaso en #estado (y apuntar lo que se decida en Decisiones)
+
+
+def _clv_line(r: dict) -> str:
+    clv = "—" if r["clv"] is None else f"{r['clv'] * 100:+.1f} %".replace(".", ",")
+    units = f"{r['units']:+.2f} u".replace(".", ",")
+    return f"**{r['name']}**: CLV {clv} · {r['beat']}/{r['clv_n']} batieron · {units}"
+
+
+def health_report(s) -> None:
+    """#estado: aviso si el CLV de los últimos 30 picks baja del −2 % (uno cada 10 picks nuevos mientras siga) y un
+    repaso por casa y mercado cada 50 picks con CLV."""
+    if not (url := _webhook("STATUS")):
+        return
+    h = tracking.health(s)
+    n, seen = h["total"]["clv_n"], set(s.scalars(select(AlertSent.key).where(AlertSent.key.like("health:%"))))
+    todo = []
+    if h["alert"] and (key := f"health:alert:{n // 10}") not in seen:
+        todo.append((key, {"title": "🚨 CLV de los últimos 30 picks por debajo del −2 %", "color": 0xE74C3C,
+                           "description": _clv_line(h["last30"]) + "\nMira en la web (pestaña Salud) qué casas y mercados van en rojo."}))
+    if n >= REVIEW_EVERY and (key := f"health:review:{n // REVIEW_EVERY}") not in seen:
+        rows = [_clv_line(h["total"]), "", "**Por casa**", *map(_clv_line, h["by_book"]), "", "**Por mercado**",
+                *map(_clv_line, h["by_market"])]
+        todo.append((key, {"title": f"📊 Repaso del CLV ({n} picks)", "color": 0x3498DB, "description": "\n".join(rows)[:4000]}))
+    for key, embed in todo:
+        if discord.send(url, [embed]):
+            _store(s, "STATUS", [key])
 
 
 def clean_forum(now: datetime | None = None, sport: str | None = None) -> int:
@@ -698,7 +731,9 @@ def send_balance(now: datetime | None = None) -> bool:
     return sent
 
 
-CONFIRM_AFTER = timedelta(minutes=30)
+CONFIRM_AFTER = timedelta(minutes=10)  # igual que STALE_AFTER: lo que se confirma es lo que si no, no saldría
+STALE_AFTER = timedelta(minutes=10)
+STALE_BOOKS = ("bwin", "Betway")  # solo por OddsPapi y sin alarma de MoviOdds: una cuota vieja ya puede no estar
 CONFIRM_SLACK = -10  # solo si vamos 10 peticiones por debajo del ritmo del mes: las franjas de partidos van antes
 
 
@@ -712,6 +747,17 @@ def _moved(s, found: dict) -> set[str]:
         return set()
     last = last.replace(tzinfo=UTC)
     return {key for key, item in items if (t := moviodds.last_change(matches, item)) and t > last}
+
+
+def _stale(s, found: dict, now: datetime | None = None) -> set[str]:
+    """Claves de los avisos y picks de bwin o Betway cuya última descarga de esa casa tiene más de 10 min."""
+    now = now or datetime.now(UTC)
+    last = {}
+    for book in STALE_BOOKS:
+        t = s.scalar(select(func.max(Odds.fetched_at)).where(Odds.bookmaker == book))
+        last[book] = t and t.replace(tzinfo=UTC)
+    return {key for channel, rows in found.items() if channel != "SUREBETS" for key, _, item in rows
+            if item.get("bookmaker") in STALE_BOOKS and (last[item["bookmaker"]] is None or now - last[item["bookmaker"]] > STALE_AFTER)}
 
 
 def _confirm(s, found: dict, seen: set[str], now: datetime | None = None, moved: set[str] = frozenset()) -> bool:

@@ -25,11 +25,35 @@ MIN_L5, MIN_L20 = 0.6, 0.55
 MIN_PRUDENT_EV = 0.04  # +4 % desde el 01/12 (antes +2 %): pasan menos y queda sitio para los de la tarde
 # si las estadísticas superan por mucho a la probabilidad justa del mercado (consenso sin margen), el mercado
 # suele saber algo (bajas, descansos): en equipos se descarta; en props se avisa como razón en contra
+# 03/12, con 53 picks: CLV −3 % en Winamax, Betway y Bet365 y +5 % en LeoVegas: más ventaja donde perdemos al cierre
+BOOK_MIN_EV = {"LeoVegas": 0.03, "Winamax": 0.05, "Betway": 0.05, "Bet365": 0.05}
+# robos, tapones y triples: en negativo (03/12); fuera hasta tener más datos (se reabren quitándolos de aquí)
+PAUSED_MARKETS = ("player_steals", "player_blocks", "player_threes")
+# casas que se descargan cada minuto: su cuota es la de ahora; si pagan casi lo mismo que la mejor, mandan ellas
+FRESH_BOOKS, FRESH_MARGIN = ("Winamax", "LeoVegas"), 0.97
 TEAM_MAX_GAP, PROP_WARN_GAP = 0.15, 0.20  # la racha tiene que seguir viva y no ser solo de 5 partidos
 WITHIN = timedelta(hours=36)
 STALE = timedelta(days=21)  # sin jugar en 3 semanas: lesión larga o traspaso que no sabemos
 SKIP_STATUS = ("Out", "Doubtful")
 BUCKET = 10  # "las 10 defensas que más/menos conceden"
+
+
+def prefer_fresh(side: dict) -> dict:
+    """El lado con `best` cambiado a una casa de cada minuto si paga al menos el 97 % de la mejor cuota."""
+    best = side["best"]
+    fresh = next((x for x in side["prices"] if x["bookmaker"] in FRESH_BOOKS), None)  # prices va de mayor a menor
+    if best and fresh and best["bookmaker"] not in FRESH_BOOKS and fresh["price"] >= best["price"] * FRESH_MARGIN:
+        return {**side, "best": fresh}
+    return side
+
+
+def min_ev(bookmaker: str) -> float:
+    return BOOK_MIN_EV.get(bookmaker, MIN_PRUDENT_EV)
+
+
+def beats_sharp(price: float, sharp_prob: float | None) -> bool:
+    """La casa paga más que la cuota justa de Pinnacle (sin Pinnacle en ese mercado, no se puede mirar: pasa)."""
+    return sharp_prob is None or price * sharp_prob > 1
 
 
 def _alternatives(side: dict, prob: float) -> list[dict]:
@@ -113,7 +137,7 @@ def analyze(game: dict, market: dict, side: dict, games: list[dict], team_id: in
     implied = 1 / best["price"]
     prob = insights.probability(rates, implied, len(games))
     avg, med = insights.summary(splits["L10"])
-    market_prob = side.get("fair_prob")
+    market_prob = side.get("sharp_prob") or side.get("fair_prob")  # Pinnacle si está: la mejor cuota justa
     pros, cons = reasons(
         stat_es=stat_es, side=way, line=line, splits=splits, rates=rates, minutes=[g.get("minutes") for g in games],
         opponent=opponent, mate=mate and mate["name"], venue=contexts["venue"], sport=game["sport"],
@@ -124,7 +148,7 @@ def analyze(game: dict, market: dict, side: dict, games: list[dict], team_id: in
         cons = [f"Las casas le dan un {market_prob:.0%}: puede que sepan algo (bajas, minutos, rotaciones)."] + cons[:2]
     return {
         "game": game, "market": market["market"], "player": market["player"], "line": line, "side": way,
-        "pros": pros, "cons": cons, "market_prob": market_prob,
+        "pros": pros, "cons": cons, "market_prob": market_prob, "sharp_prob": side.get("sharp_prob"),
         "bet_side": way, "bet_line": line, "alternatives": _alternatives(side, prob),
         "label": side["label"], "bookmaker": best["bookmaker"], "price": best["price"],
         "implied": implied, "prob": prob, "edge": prob - implied,
@@ -147,7 +171,8 @@ def is_pick(a: dict, n_games: int) -> bool:
     pct = {k: h / n if n else 0 for k, h, n in a["rates"]}
     return (MIN_PRICE <= a["price"] <= MAX_PRICE and n_games >= MIN_GAMES and a["prob"] >= MIN_PROB
             and a["edge"] >= MIN_EDGE and pct["L5"] >= MIN_L5 and pct["L20"] >= MIN_L20
-            and prudent_ev(a["prob"], a["price"], a.get("market_prob")) >= MIN_PRUDENT_EV)  # fmt: skip
+            and a["market"] not in PAUSED_MARKETS and beats_sharp(a["price"], a.get("sharp_prob"))
+            and prudent_ev(a["prob"], a["price"], a.get("market_prob")) >= min_ev(a["bookmaker"]))  # fmt: skip
 
 
 def evaluate(game: dict, market: dict, side: dict, games: list[dict], team_id: int | None, stat: str, season: str,
@@ -208,7 +233,7 @@ def prop_rows(session: Session, sport: str | None = None, within: timedelta = WI
             tables[(game["sport"], season)] = season_rows(session, game["sport"], season)
         if (game["sport"], stat) not in tables:
             tables[(game["sport"], stat)] = defense(tables[(game["sport"], season)], stat)
-        for side in market["sides"]:
+        for side in map(prefer_fresh, market["sides"]):
             mates = absent.get(team_id) if game["sport"] == "nba" else None
             if a := analyze(game, market, side, games, team_id, stat, season, tables[(game["sport"], stat)], mates):
                 yield a, len(games)
@@ -345,7 +370,9 @@ def team_pick(game: dict, market: dict, side: dict, games: dict[int, list[dict]]
         if chart is None:  # la imagen enseña el primer equipo: el apostado (o el local en más/menos)
             chart = (team, splits, team_way, team_line, rates, value)
     prob = sum(probs) / len(probs)
-    if prob < MIN_PROB or prob - implied < MIN_EDGE or prudent_ev(prob, best["price"], side.get("fair_prob")) < MIN_PRUDENT_EV:
+    market_prob = side.get("sharp_prob") or side.get("fair_prob")
+    if (prob < MIN_PROB or prob - implied < MIN_EDGE or not beats_sharp(best["price"], side.get("sharp_prob"))
+            or prudent_ev(prob, best["price"], market_prob) < min_ev(best["bookmaker"])):
         return None
     if side.get("fair_prob") and prob - side["fair_prob"] > TEAM_MAX_GAP:
         return None  # los mercados de equipo son muy eficientes: tanta diferencia es información que no vemos
@@ -362,7 +389,7 @@ def team_pick(game: dict, market: dict, side: dict, games: dict[int, list[dict]]
         "bookmaker": best["bookmaker"], "price": best["price"], "implied": implied, "prob": prob, "edge": prob - implied,
         "rates": [[k, *rates_out[k]] for k in ("L5", "L10", "L20", "H2H", "Temporada")],
         "average": avg, "median": med, "stat": "v", "opponent": None, "insights": sentences[:3], "games": shown,
-        "pros": pros, "cons": cons, "market_prob": side.get("fair_prob"),
+        "pros": pros, "cons": cons, "market_prob": market_prob, "sharp_prob": side.get("sharp_prob"),
     }  # fmt: skip
 
 
@@ -383,7 +410,7 @@ def find_team_picks(session: Session, sport: str | None = None) -> list[dict]:
                 if t not in cache:
                     cache[t] = team_games(session, t)
             season = _season(sp, start.date())
-            for side in market["sides"]:
+            for side in map(prefer_fresh, market["sides"]):
                 pick = team_pick(game, market, side, cache, names, shorts, season, absent if sp == "nba" else None)
                 if pick and (game["id"] not in best or pick["edge"] > best[game["id"]]["edge"]):
                     best[game["id"]] = pick

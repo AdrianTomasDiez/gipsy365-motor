@@ -6,6 +6,7 @@ como mucho un 10 % de la banca apostado al día.
 """
 
 import json
+from collections import defaultdict
 import os
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -17,7 +18,7 @@ from bet321.analysis.insights import hits
 from bet321.analysis.value import fair_probs, net_price, sides_for
 from bet321.models import Game, Odds, PickBet, PickLog, PlayerGameStats
 from bet321.notify.card import stat_value
-from bet321.notify.discord import bet_text
+from bet321.notify.discord import MARKETS, PROPS, bet_text
 
 UNIT_PCT = 0.01  # 1 u = 1 % de la banca del lunes, lo habitual entre profesionales (antes 2 %)
 MIN_UNITS, MAX_UNITS = 0.5, 3.0
@@ -103,20 +104,34 @@ def conservative_prob(pick: dict) -> float:
     return market + TRUST * (pick["prob"] - market)
 
 
-def units_for(pick: dict, settled: int = 0) -> float:
+def units_for(pick: dict, kelly: float = KELLY_STAKE, cap: float = MAX_UNITS) -> float:
     """Unidades con Kelly a 1/4 sobre la probabilidad conservadora, en pasos de 0,5 entre 0,5 y 3 (1 u = 1 % de la
     banca). Sustituye a los escalones del 29/11, que con probabilidades infladas daban casi siempre 1,5 u."""
     p, price = conservative_prob(pick), pick["price"]
-    kelly = (p * price - 1) / (price - 1)  # fracción de la banca que diría Kelly completo
-    units = round(kelly * KELLY_STAKE / UNIT_PCT * 2) / 2
+    # (p·cuota − 1) / (cuota − 1): la fracción de la banca que diría Kelly completo
+    units = round((p * price - 1) / (price - 1) * kelly / UNIT_PCT * 2) / 2
     if any(w in c for c in pick.get("cons") or [] for w in WARNINGS):
         units -= 0.5
-    return min(MAX_UNITS, max(MIN_UNITS, units))
+    return min(cap, max(MIN_UNITS, units))
+
+
+CLV_MIN_N = 10  # picks con CLV de ese mercado o casa para fiarse de su media
+TRUSTED_PICKS = 150  # hasta tener tantos picks con CLV y su media positiva, ningún pick pasa de CAP_UNITS
+CAP_UNITS = 1.5  # 03/12: los picks de 2 u eran los de peor CLV (−6,5 %)
+
+
+def _mean(xs: list[float]) -> float | None:
+    return sum(xs) / len(xs) if xs else None
 
 
 def pick_units(session: Session, pick: dict) -> float:
-    """Unidades del pick según la confianza (lo que sale en el mensaje y mide el historial)."""
-    return units_for(pick, session.scalar(select(func.count()).where(PickLog.result.is_not(None))))
+    """Unidades del pick (lo que sale en el mensaje y mide el historial): Kelly a 1/4, a 1/8 si su mercado o su casa
+    van con CLV negativo (10 picks o más), y como mucho 1,5 u hasta tener 150 picks con CLV medio positivo."""
+    rows = session.execute(select(PickLog.market, PickLog.bookmaker, PickLog.clv).where(PickLog.clv.is_not(None))).all()
+    groups = ([c for m, _, c in rows if m == pick["market"]], [c for _, b, c in rows if b == pick["bookmaker"]])
+    losing = any(len(g) >= CLV_MIN_N and _mean(g) < 0 for g in groups)
+    trusted = len(rows) >= TRUSTED_PICKS and _mean([c for *_, c in rows]) > 0
+    return units_for(pick, KELLY_STAKE / 2 if losing else KELLY_STAKE, MAX_UNITS if trusted else CAP_UNITS)
 
 
 def log(session: Session, key: str, pick: dict, now: datetime, where: tuple[str, str] | None = None) -> None:
@@ -403,3 +418,31 @@ if __name__ == "__main__":
         found = fix_price(s, args.texto, args.cuota, who)
     print("Corregida:" if len(found) == 1 else "Ninguna coincide." if not found else "Varias coinciden, afina el texto:")
     print("\n".join(found))
+
+
+ALERT_CLV, ALERT_LAST = -0.02, 30  # aviso en #estado si el CLV medio de los últimos 30 picks baja del −2 %
+
+
+def _health_row(name: str, logs: list[PickLog]) -> dict:
+    clvs = [lg.clv for lg in logs if lg.clv is not None]
+    return {"name": name, "picks": len(logs), "clv_n": len(clvs), "clv": _mean(clvs), "beat": sum(c > 0 for c in clvs),
+            "units": round(sum(units_profit(lg) for lg in logs), 2)}
+
+
+def health(session: Session) -> dict:
+    """CLV y unidades de los picks liquidados: total, últimos 30 con CLV, por casa, por mercado y por unidades."""
+    logs = list(session.scalars(select(PickLog).where(PickLog.result.is_not(None)).order_by(PickLog.sent_at)))
+    last = [lg for lg in logs if lg.clv is not None][-ALERT_LAST:]
+
+    def by(key) -> list[dict]:
+        groups = defaultdict(list)
+        for lg in logs:
+            groups[key(lg)].append(lg)
+        return sorted((_health_row(k, v) for k, v in groups.items()), key=lambda r: -r["picks"])
+
+    recent = _health_row("Últimos 30", last)
+    return {"total": _health_row("Total", logs), "last30": recent,
+            "alert": len(last) >= ALERT_LAST and recent["clv"] < ALERT_CLV,
+            "by_book": by(lambda lg: lg.bookmaker),
+            "by_market": by(lambda lg: PROPS.get(lg.market) or MARKETS.get(lg.market, lg.market)),
+            "by_units": by(lambda lg: f"{lg.units:g} u".replace(".", ","))}  # fmt: skip

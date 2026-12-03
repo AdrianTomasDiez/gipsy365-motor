@@ -5,6 +5,7 @@ from collections.abc import Collection
 # Paf se lee solo como referencia (el usuario no puede abrir cuenta, 01/12): nunca sale como casa de un pick.
 # shortcut: LeoVegas y Paf son la misma plataforma (Kambi) y casi siempre dan la misma cuota: cuentan doble en el
 # consenso de la cuota justa; si se nota, contar solo una de las dos al calcularlo
+SHARP = "Pinnacle"  # la casa de referencia: margen bajo y no limita a los que ganan; su cuota justa es la mejor estimación
 SPANISH_BOOKS = ("Bet365", "Betway", "Winamax", "Betfair Sportsbook", "bwin", "LeoVegas")
 
 # Los exchanges cobran comisión sobre la ganancia neta; sin descontarla parecen tener valor siempre.
@@ -92,6 +93,8 @@ def analyze_group(
     """
     expected = sides_for(market, books)
     fair, n_books = fair_probs(reference if reference is not None else books, expected)
+    pin = (reference if reference is not None else books).get(SHARP)
+    sharp = devig({s: pin[s] for s in expected}) if pin and all(s in pin for s in expected) else {}
     sides = []
     for side in expected:
         if not any(side in p for p in books.values()):
@@ -103,7 +106,7 @@ def analyze_group(
             key=lambda x: (-x["price"], x["bookmaker"]),
         )
         sides.append({"side": side, "label": labels[side], "fair_prob": prob,
-                      "fair_price": prob and 1 / prob, "prices": prices,
+                      "fair_price": prob and 1 / prob, "prices": prices, "sharp_prob": sharp.get(side),
                       "best": next((x for x in prices if bettable is None or x["bookmaker"] in bettable), None)})
     arb = None
     if reference is None and len(sides) == len(expected) and all(s["best"] for s in sides):

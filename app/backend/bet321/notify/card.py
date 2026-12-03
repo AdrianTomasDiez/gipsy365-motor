@@ -272,11 +272,14 @@ def render_pick(pick: dict, photo=None, home_logo=None, away_logo=None) -> bytes
 
     # naranja: lo que dice la casa (y la cuota que "debería" pagar); verde: nuestras estadísticas y el stake
     units = pick.get("units")
-    tiles = [("CUOTA SEGÚN ESTADÍSTICAS", f"{1 / pick['prob']:.2f}".replace(".", ","), ORANGE, ORANGE_CORE),
+    from bet321.tracking import conservative_prob  # perezoso: tracking importa este módulo
+
+    tiles = [("CUOTA MÍNIMA", f"{1 / conservative_prob(pick):.2f}".replace(".", ","), N_GREEN, N_GREEN_CORE),
+             ("CUOTA SEGÚN ESTADÍSTICAS", f"{1 / pick['prob']:.2f}".replace(".", ","), ORANGE, ORANGE_CORE),
              ("PROB. CASA", f"{pick['implied']:.0%}", ORANGE, ORANGE_CORE),
              ("PROB. ESTADÍSTICA", f"{pick['prob']:.0%}", N_GREEN, N_GREEN_CORE),
              ("STAKE", units_text(units).upper() if units else "-", N_GREEN, N_GREEN_CORE)]  # fmt: skip
-    tw = (W - 2 * m - 3 * 16) / 4
+    tw = (W - 2 * m - (len(tiles) - 1) * 16) / len(tiles)
     for i, (label, value, c, core) in enumerate(tiles):
         x0 = m + i * (tw + 16)
         _panel(img, (x0, 335, x0 + tw, 435), c, core, 14, wide=6, near=2)
@@ -397,7 +400,7 @@ def render_value(bet: dict, photo=None, home_logo=None, away_logo=None, games: l
              ("PROB. CASA", f"{1 / bet['price']:.0%}", ORANGE, ORANGE_CORE),
              ("PROB. CONSENSO", f"{1 / bet['fair_price']:.0%}", N_GREEN, N_GREEN_CORE),
              ("VALOR", f"{bet['ev']:+.1%}".replace(".", ","), N_GREEN, N_GREEN_CORE)]  # fmt: skip
-    tw = (W - 2 * m - 3 * 16) / 4
+    tw = (W - 2 * m - (len(tiles) - 1) * 16) / len(tiles)
     for i, (label, value, c, core) in enumerate(tiles):
         x0 = m + i * (tw + 16)
         _panel(img, (x0, 335, x0 + tw, 435), c, core, 14, wide=6, near=2)
