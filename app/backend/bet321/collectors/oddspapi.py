@@ -85,6 +85,7 @@ def fixture_rows(fixture: dict) -> list[dict]:
     for slug, book in fixture.get("bookmakerOdds", {}).items():
         if slug not in BOOKS:
             continue
+        bfid = str(book.get("bookmakerFixtureId") or "")
         for market_id, market in book.get("markets", {}).items():
             known = MARKETS.get(market_id)
             if known is None:
@@ -104,6 +105,9 @@ def fixture_rows(fixture: dict) -> list[dict]:
                 side = sides.get(outcome_id)
                 for player_id, p in outcome.get("players", {}).items():
                     if side is None or not p.get("active") or not p.get("price"):
+                        continue
+                    # OddsPapi a veces deja mercados huérfanos de un eventId antiguo (p. ej. bwin.es) con otro /events/<id>
+                    if bfid and (m := re.search(r"/events/([^/?]+)", str(p.get("betslip") or ""))) and m.group(1) != bfid:
                         continue
                     if slug == "bet365.es" and key.startswith("player_") and (side == "under" or player_id in two_way_players):
                         continue

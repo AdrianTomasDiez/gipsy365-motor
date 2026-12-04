@@ -108,3 +108,31 @@ def test_bet365_skips_two_way_player_over_under_but_keeps_logros_and_betway():
     assert ("Bet365", "LeBron James", "under", 19.5) not in rows
     assert ("Betway", "LeBron James", "over", 19.5) in rows
     assert ("Betway", "LeBron James", "under", 19.5) in rows
+
+
+def test_bwin_skips_ghost_outcomes_from_old_event_id():
+    fx = {
+        "bookmakerOdds": {
+            "bwin.es": {
+                "bookmakerFixtureId": "6:51879",
+                "markets": {
+                    "11246": {  # totals 220.5 huérfano de un eventId numérico antiguo
+                        "outcomes": {
+                            "11246": {"players": {"0": {"active": True, "price": 1.75, "betslip": "https://sports.bwin.es/en/sports/events/20148842?options=20148842-1"}}},
+                            "11247": {"players": {"0": {"active": True, "price": 2.1, "betslip": "https://sports.bwin.es/en/sports/events/20148842?options=20148842-2"}}},
+                        }
+                    },
+                    "11248": {  # totals 221.5 vigente del partido actual
+                        "outcomes": {
+                            "11248": {"players": {"0": {"active": True, "price": 1.9, "betslip": "https://sports.bwin.es/en/sports/events/6:51879?options=6:51879-1"}}},
+                            "11249": {"players": {"0": {"active": True, "price": 1.9, "betslip": "https://sports.bwin.es/en/sports/events/6:51879?options=6:51879-2"}}},
+                        }
+                    },
+                },
+            }
+        }
+    }
+    assert _rows(fx) == {
+        ("totals", "over", 221.5, 1.9, None),
+        ("totals", "under", 221.5, 1.9, None),
+    }
