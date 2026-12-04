@@ -32,6 +32,8 @@ MORNING = time(10, 0)  # hora de Madrid: los partidos de la noche americana ya h
 AHEAD = timedelta(minutes=15)  # una pasada cada 15 min: se actualiza en la pasada justo antes de la franja
 LATE = timedelta(minutes=15)  # o en la primera después, si GitHub se retrasó
 ODDSPAPI_TURNS = ["betway.es", "bwin.es"]  # se turnan la segunda casa de OddsPapi (Bet365 va siempre)
+# casas de prueba (solo referencia): 1 petición al día rotando para ver en cuál salen más picks antes de abrir cuenta
+ODDSPAPI_TRIAL = ["888sport.es", "codere.es", "pokerstars.es"]
 
 
 # conexiones cortas: Neon corta una conexión que se queda abierta sin hacer nada mientras se sincroniza (1/12)
@@ -138,7 +140,12 @@ def tick(now: datetime | None = None) -> list[str]:
         sports = set().union(*(sp for _, sp in due))
         with SessionLocal() as s:
             used = s.scalar(select(AlertSent.id).where(AlertSent.key.like("cloud:slot:%")).order_by(AlertSent.id.desc()))
-        sch._step(sch.oddspapi.run_scheduled, ["bet365.es", ODDSPAPI_TURNS[(used or 0) % 2]])
+        books = ["bet365.es", ODDSPAPI_TURNS[(used or 0) % 2]]
+        trial_key = f"cloud:trial:{madrid.date()}"
+        if not _done(trial_key):
+            books.append(ODDSPAPI_TRIAL[madrid.date().toordinal() % len(ODDSPAPI_TRIAL)])
+            _mark(trial_key)
+        sch._step(sch.oddspapi.run_scheduled, books)
         for sport in sorted(sports):
             sch._step(sch.odds.run_scheduled, sport)
         for at, _ in due:

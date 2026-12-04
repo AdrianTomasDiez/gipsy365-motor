@@ -24,7 +24,10 @@ log = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)  # httpx registra la URL completa, que lleva la clave
 
 BASE_URL = "https://api.oddspapi.io/v4"
-BOOKS = {"bet365.es": "Bet365", "betfair.es": "Betfair Sportsbook", "betway.es": "Betway", "bwin.es": "bwin"}
+BOOKS = {
+    "bet365.es": "Bet365", "betfair.es": "Betfair Sportsbook", "betway.es": "Betway", "bwin.es": "bwin",
+    "888sport.es": "888sport", "codere.es": "Codere", "pokerstars.es": "PokerStars",
+}  # las 3 últimas son solo referencia hasta que el usuario abra cuenta (no van en SPANISH_BOOKS)
 TOURNAMENTS = "132,8,7"  # NBA, LaLiga, Champions
 SPORTS = {11: "nba", 10: "football"}
 MIN_GAP = 1.5  # s entre dos llamadas cualesquiera (límite por endpoint: 0.5-1 s)

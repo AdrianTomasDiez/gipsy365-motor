@@ -4,9 +4,10 @@ import argparse
 import json
 import logging
 import os
+import re
 import threading
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -16,6 +17,7 @@ from bet321.collectors.odds import _name_key, store_odds_snapshot
 from bet321.collectors.oddspapi import same_team
 from bet321.db import Base, SessionLocal, engine
 from bet321.models import Game, Odds, Player, Team
+from bet321.players_api import _fold
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +41,11 @@ MARKETS = {
     ("nba", 923): "player_rebounds",
     ("nba", 924): "player_threes",
     ("nba", 9053): "player_points_rebounds_assists",
+    ("nba", 9060): "player_points",  # logros (1 vía "N+"): mismo formato over total=N-0.5
+    ("nba", 9067): "player_assists",
+    ("nba", 9068): "player_rebounds",
+    ("nba", 9070): "player_threes",
+    ("nba", 9178): "player_points_rebounds_assists",
     ("nba", 9174): "player_steals",
     ("nba", 9175): "player_blocks",
     ("football", 1): "h2h",
@@ -158,6 +165,28 @@ def link(s, matches: dict[int, dict]) -> dict[int, Game]:
     return linked
 
 
+def _tokens(name: str) -> list[str]:
+    return [t for t in re.split(r"[^a-z0-9]+", _fold(name)) if t]
+
+
+def _match_football_player(name: str, roster: list[tuple[int, list[str]]]) -> int | None:
+    """Empareja un futbolista por apodo/apellido dentro de los dos equipos del partido (solo si es único)."""
+    wt = _tokens(name)
+    if not wt:
+        return None
+    wset = set(wt)
+    hits = [pid for pid, pt in roster if set(pt) <= wset or wset <= set(pt)]
+    if not hits and len(wt) >= 2:
+        # mismo apellido (≥4 letras) e inicial del nombre ("Daniel Ceballos" vs "Dani Ceballos", "Abdelkabir Abqar" vs "Abdel Abqar")
+        hits = [
+            pid for pid, pt in roster
+            if len(pt) >= 2 and pt[0][0] == wt[0][0] and (
+                (len(wt[-1]) >= 4 and wt[-1] in pt[1:]) or (len(pt[-1]) >= 4 and pt[-1] in wt[1:])
+            )
+        ]
+    return hits[0] if len(hits) == 1 else None
+
+
 def store(states: list[dict], fetched_at: datetime) -> dict:
     matches = upcoming(states, fetched_at)
     merged = {k: {kk: v for st in states for kk, v in st.get(k, {}).items()} for k in ("bets", "outcomes", "odds")}
@@ -165,9 +194,13 @@ def store(states: list[dict], fetched_at: datetime) -> dict:
     with SessionLocal() as s:
         games = link(s, matches)
         players = {"nba": {}, "football": {}}
+        by_team: dict[int, list[tuple[int, list[str]]]] = defaultdict(list)
         for p, sport in s.execute(select(Player, Team.sport).outerjoin(Team, Team.id == Player.team_id)):
             players[sport or "nba"][_name_key(p.name)] = p.id  # sin equipo: hoy solo hay jugadores NBA
-        items = []
+            if sport == "football" and p.team_id is not None:
+                if pt := _tokens(p.name):
+                    by_team[p.team_id].append((p.id, pt))
+        dedup: dict[tuple, tuple[int, dict]] = {}
         for bet in merged["bets"].values():
             if not bet:  # Winamax manda null cuando retira un mercado
                 continue
@@ -176,17 +209,23 @@ def store(states: list[dict], fetched_at: datetime) -> dict:
             if game is None:
                 continue
             sport = SPORTS[m["srTournamentId"]]
+            roster = (by_team.get(game.home_team_id, []) + by_team.get(game.away_team_id, [])) if sport == "football" else None
             for r in bet_rows(bet, merged, sport):
                 name = r.pop("player")
                 if name is not None:
                     r["player_id"] = players[sport].get(_name_key(name))
+                    if r["player_id"] is None and roster:
+                        r["player_id"] = _match_football_player(name, roster)
                     if r["player_id"] is None:
                         skipped += 1
                         unmatched.add(name)
                         continue
-                items.append((game.id, r))
-                by_market[r["market"]] += 1
-        store_odds_snapshot(s, fetched_at, items)
+                key = (game.id, r["bookmaker"], r["market"], r.get("player_id"), r.get("line"), r["side"])
+                if key not in dedup or r["price"] > dedup[key][1]["price"]:
+                    if key not in dedup:
+                        by_market[r["market"]] += 1
+                    dedup[key] = (game.id, r)
+        store_odds_snapshot(s, fetched_at, list(dedup.values()))
         s.commit()
     if unmatched:
         log.info("Winamax: skipped %d prop rows of %d unknown players: %s", skipped, len(unmatched), sorted(unmatched)[:30])

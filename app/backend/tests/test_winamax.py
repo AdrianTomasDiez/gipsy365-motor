@@ -30,6 +30,7 @@ def test_nba_moneyline_spreads_totals_and_prop_skip_halves_quarters():
         ("spreads", "home", -7.5, 5.2, None), ("spreads", "away", -7.5, 1.15, None),
         ("totals", "over", 217.5, 1.88, None), ("totals", "under", 217.5, 1.88, None),
         ("player_points", "over", 19.5, 1.78, "Desmond Bane"), ("player_points", "under", 19.5, 1.86, "Desmond Bane"),
+        ("player_points", "over", 9.5, 1.02, "Desmond Bane"),
     }  # fmt: skip
 
 
@@ -58,7 +59,7 @@ def test_store_links_game_and_skips_unknown_players(session):
     session.commit()
     removed = {"bets": {"999": None}}  # Winamax manda null al retirar un mercado: no debe romper nada
     result = store([NBA, SOCCER, removed], datetime(2026, 11, 28, 12, tzinfo=UTC))
-    assert result == {"matches": 2, "linked": 1, "rows": 10, "skipped_players": 0}  # Celta-Villarreal no existe
+    assert result == {"matches": 2, "linked": 1, "rows": 11, "skipped_players": 0}  # Celta-Villarreal no existe
     session.expire_all()
     assert session.get(Game, game.id).external_ids == {"winamax": 73719768}
     assert {o.bookmaker for o in session.query(Odds)} == {"Winamax"}
