@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 from sqlalchemy import select
 
-from bet321.collectors.odds import _name_key
+from bet321.collectors.odds import _name_key, store_odds_snapshot
 from bet321.collectors.oddspapi import same_team
 from bet321.db import SessionLocal
 from bet321.models import Game, Odds, Player, Team
@@ -137,6 +137,7 @@ def sync() -> dict:
                     except httpx.HTTPError as e:
                         log.warning("Kambi %s event %s: %s", book, ev["id"], type(e).__name__)
                         continue
+                    items = []
                     for offer in offers:
                         for r in offer_rows(offer, sport, ev["homeName"], ev["awayName"]):
                             name = r.pop("player")
@@ -144,8 +145,9 @@ def sync() -> dict:
                                 r["player_id"] = players[sport].get(_name_key(name))
                                 if r["player_id"] is None:
                                     continue
-                            s.add(Odds(game_id=game.id, fetched_at=fetched_at, bookmaker=book, **r))
+                            items.append((game.id, {"bookmaker": book, **r}))
                             counts[book] += 1
+                    store_odds_snapshot(s, fetched_at, items)
             s.commit()
     if unknown:
         log.info("Kambi: %d events without a game: %s", len(unknown), sorted(unknown)[:10])

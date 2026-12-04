@@ -4,7 +4,8 @@ import os
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session, aliased
 
 from bet321.db import Base, SessionLocal, engine
 from bet321.models import Game, Odds, Player, Team
@@ -145,6 +146,33 @@ def link_football(s, events: list[dict], league: str) -> dict[str, Game]:
     return {ev["id"]: games[ev["id"]] for ev in events}
 
 
+def store_odds_snapshot(session: Session, fetched_at: datetime, items: list[tuple[int, dict]]) -> tuple[int, int]:
+    """Guarda una descarga sin duplicar filas idénticas a la anterior: si (partido, casa, mercado,
+    jugador, línea, lado) mantiene precio y ref, actualiza `fetched_at` en vez de insertar otra fila;
+    así `_latest()` sigue viendo todas las líneas activas y las retiradas dejan de verse."""
+    if not items:
+        return 0, 0
+    game_ids = {gid for gid, _ in items}
+    books = {r["bookmaker"] for _, r in items}
+    last = func.max(Odds.fetched_at).over(partition_by=(Odds.game_id, Odds.bookmaker)).label("last")
+    sub = select(Odds, last).where(Odds.game_id.in_(game_ids), Odds.bookmaker.in_(books)).subquery()
+    odds_alias = aliased(Odds, sub)
+    prev = {}
+    for o in session.scalars(select(odds_alias).where(sub.c.fetched_at == sub.c.last)):
+        prev[(o.game_id, o.bookmaker, o.market, o.player_id, o.line, o.side)] = o
+    inserted = bumped = 0
+    for gid, r in items:
+        key = (gid, r["bookmaker"], r["market"], r.get("player_id"), r.get("line"), r["side"])
+        old = prev.pop(key, None)
+        if old is not None and old.price == r["price"] and old.ref == r.get("ref"):
+            old.fetched_at = fetched_at
+            bumped += 1
+        else:
+            session.add(Odds(game_id=gid, fetched_at=fetched_at, **r))
+            inserted += 1
+    return inserted, bumped
+
+
 def sync_featured(sport_key: str, markets: str | None = None) -> int:
     """Una foto de h2h/spreads/totals de la región eu. Cuesta mercados × 1 región créditos. Devuelve filas guardadas."""
     events = _get(f"/sports/{sport_key}/odds", regions="eu", markets=markets or FEATURED[sport_key])
@@ -156,14 +184,16 @@ def sync_featured(sport_key: str, markets: str | None = None) -> int:
             linked = link_nba(s, events)
         else:
             linked = link_football(s, events, FOOTBALL_LEAGUES[sport_key])
-        rows = 0
+        items = []
         for ev in events:
             if ev["id"] not in linked:
                 continue
+            gid = linked[ev["id"]].id
             for r in event_rows(ev):
                 r.pop("player")
-                s.add(Odds(game_id=linked[ev["id"]].id, fetched_at=fetched_at, **r))
-                rows += 1
+                items.append((gid, r))
+        store_odds_snapshot(s, fetched_at, items)
+        rows = len(items)
         s.commit()
     log.info("%s: %d events, %d linked, %d odds rows", sport_key, len(events), len(linked), rows)
     return rows
@@ -186,7 +216,7 @@ def fetch_event_props(game_id: int, manual: bool = True) -> dict | None:
         player_ids = {_name_key(p.name): p.id for p in sorted(players, key=lambda p: p.team_id in in_game)}
         rows, unmatched = prop_rows(event, player_ids)
         fetched_at = datetime.now(UTC)
-        s.add_all(Odds(game_id=game_id, fetched_at=fetched_at, **r) for r in rows)
+        store_odds_snapshot(s, fetched_at, [(game_id, r) for r in rows])
         s.commit()
     if unmatched:
         log.warning("Game %s props: %d unmatched players: %s", game_id, len(unmatched), sorted(unmatched))

@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 from sqlalchemy import select
 
-from bet321.collectors.odds import _name_key
+from bet321.collectors.odds import _name_key, store_odds_snapshot
 from bet321.collectors.oddspapi import same_team
 from bet321.db import Base, SessionLocal, engine
 from bet321.models import Game, Odds, Player, Team
@@ -167,6 +167,7 @@ def store(states: list[dict], fetched_at: datetime) -> dict:
         players = {"nba": {}, "football": {}}
         for p, sport in s.execute(select(Player, Team.sport).outerjoin(Team, Team.id == Player.team_id)):
             players[sport or "nba"][_name_key(p.name)] = p.id  # sin equipo: hoy solo hay jugadores NBA
+        items = []
         for bet in merged["bets"].values():
             if not bet:  # Winamax manda null cuando retira un mercado
                 continue
@@ -183,8 +184,9 @@ def store(states: list[dict], fetched_at: datetime) -> dict:
                         skipped += 1
                         unmatched.add(name)
                         continue
-                s.add(Odds(game_id=game.id, fetched_at=fetched_at, **r))
+                items.append((game.id, r))
                 by_market[r["market"]] += 1
+        store_odds_snapshot(s, fetched_at, items)
         s.commit()
     if unmatched:
         log.info("Winamax: skipped %d prop rows of %d unknown players: %s", skipped, len(unmatched), sorted(unmatched)[:30])

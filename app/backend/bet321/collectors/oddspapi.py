@@ -15,7 +15,7 @@ from pathlib import Path
 import httpx
 from sqlalchemy import select
 
-from bet321.collectors.odds import _name_key, _utc
+from bet321.collectors.odds import _name_key, _utc, store_odds_snapshot
 from bet321.db import Base, SessionLocal, engine
 from bet321.models import Game, Odds, Player, Team
 from bet321.players_api import _fold
@@ -174,7 +174,7 @@ def store(fixtures: list[dict], offline: bool = False) -> dict:
         players = {sport: {} for sport in SPORTS.values()}
         for p, sport in s.execute(select(Player, Team.sport).outerjoin(Team, Team.id == Player.team_id)):
             players[sport or "nba"][_name_key(p.name)] = p.id  # sin equipo: hoy solo hay jugadores NBA
-        football_props = 0
+        football_props, items = 0, []
         for fx in fixtures:
             stats["fixtures"][fx["tournamentId"]] += 1
             game = linked.get(fx["fixtureId"])
@@ -192,8 +192,9 @@ def store(fixtures: list[dict], offline: bool = False) -> dict:
                     stats["players_matched" if r["player_id"] else "players_unmatched"].add(name)
                     if r["player_id"] is None:
                         continue
-                s.add(Odds(game_id=game.id, fetched_at=fetched_at, **r))
+                items.append((game.id, r))
                 stats["rows"][r["market"]] += 1
+        store_odds_snapshot(s, fetched_at, items)
         s.commit()
     if football_props:
         log.info("Skipped %d football prop rows: no football players in the DB yet", football_props)
