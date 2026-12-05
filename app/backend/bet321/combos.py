@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 
 MADRID = card.MADRID
 NBA_BETS = {"player_points": "PUNTOS", "player_rebounds": "REBOTES", "player_assists": "ASISTENCIAS",
-            "player_threes": "TRIPLES", "player_points_rebounds_assists": "PTS+REB+AST"}  # fmt: skip
+            "player_threes": "TRIPLES", "player_steals": "ROBOS", "player_blocks": "TAPONES"}  # fmt: skip
 FOOTBALL_BETS = {"player_goals": "MARCA", "player_shots_on_target": "TIROS A PUERTA"}
 MIN_PRICE, MAX_PRICE, MIN_PROB = 1.30, 2.20, 0.60
 MAX_LEGS, MIN_LEGS = {"nba": 4, "football": 3}, 3

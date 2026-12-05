@@ -61,7 +61,9 @@ MARKETS = {
 }
 H2H = {"1": "home", "x": "draw", "2": "away"}
 # logros ("N+"): se guardan igual que el "más de" de los 2 vías; ref los distingue porque son los que se pueden combinar
-LOGROS, LOGRO = {9060, 9067, 9068, 9070, 9178}, "logro"
+# en MyMatch solo se combinan los logros sueltos (puntos, rebotes, asistencias, triples, robos y tapones), no los de
+# PTS+REB+AST (9178): ese solo vale para apuestas simples
+LOGROS, LOGRO = {9060, 9067, 9068, 9070, 9174, 9175}, "logro"
 # shortcut: nombres en español que same_team no empareja; añadir aquí los que salgan en "Unmatched Winamax match"
 ALIASES = {"Sporting Portugal": "Sporting", "Club Brujas": "Club Brugge"}
 HEADERS = {

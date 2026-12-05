@@ -56,7 +56,8 @@ def test_pick_legs_one_per_game_only_logros_and_filters(session, monkeypatch):
 
 
 def test_leg_texts():
-    assert combos._bet("nba", "player_points_rebounds_assists", 29.5) == "30+ PTS+REB+AST"
+    assert combos._bet("nba", "player_points_rebounds_assists", 29.5) is None  # no se combina en Winamax
+    assert combos._bet("nba", "player_blocks", 2.5) == "3+ TAPONES"
     assert combos._bet("nba", "player_threes", 2.5) == "3+ TRIPLES"
     assert combos._bet("football", "player_goals", 0.5) == "MARCA"
     assert combos._bet("football", "player_goals", 1.5) is None
