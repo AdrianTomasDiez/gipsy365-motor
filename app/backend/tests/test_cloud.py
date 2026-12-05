@@ -18,11 +18,8 @@ def test_tick_runs_morning_and_each_slot_once(monkeypatch):
     assert did[0] == "Winamax" and "settle_and_report" not in calls and "run_scheduled" not in calls
     assert {"sync", "sync_injuries", "check_placed"} <= set(calls)
     calls.clear()
-    cloud.tick(NOW + timedelta(minutes=15))  # :45, sin franja: picks no (cada 30 min), lo demás sí
-    assert "safe_send_alerts" not in calls and "check_placed" in calls
-    calls.clear()
-    cloud.tick(NOW + timedelta(minutes=30))  # :00: sí busca picks
-    assert "safe_send_alerts" in calls
+    cloud.tick(NOW + timedelta(minutes=15))  # :45, sin franja: también busca picks (en cada pasada)
+    assert "safe_send_alerts" in calls and "check_placed" in calls
 
 
 def test_each_pass_feeds_the_status_panel(monkeypatch):

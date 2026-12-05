@@ -155,8 +155,7 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(kambi.sync)  # LeoVegas y Paf: gratis y sin límite
     sch._step(espn.sync_injuries)
     sch._step(alerts.withdraw_lost)  # antes de los picks nuevos: los retirados dejan hueco
-    if due or now.minute % 30 < 15:  # cada 30 min (y en las franjas): Neon gratis solo deja 5 GB de descarga al mes
-        sch._step(alerts.safe_send_alerts)  # picks nuevos (los de Bet365, Betway o bwin, confirmados con OddsPapi) (y los registra en el Worker)
+    sch._step(alerts.safe_send_alerts)  # en cada pasada: sin Neon ya no hay cuota de descarga que ahorrar  # picks nuevos (los de Bet365, Betway o bwin, confirmados con OddsPapi) (y los registra en el Worker)
     sch._step(alerts.check_placed)  # ✅ en vivo y las que guardó el Worker con el PC apagado
     sch._step(alerts.update_panels)  # el panel de balance de cada uno, con lo que tiene en juego
     sch._step(alerts.clean_channels, now)  # fuera de los canales los avisos de partidos ya empezados y lo viejo

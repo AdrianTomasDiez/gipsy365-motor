@@ -43,6 +43,18 @@ def test_stale_bwin_and_betway_are_not_sent(session):
     assert alerts._stale(session, found, now) == {"a"}
 
 
+def test_stale_bet365_pick_waits_but_value_alert_does_not(session):
+    # un pick de Bet365 que no se pudo reconfirmar no sale con la cuota vieja; el aviso de value lo filtra MoviOdds
+    _setup(session)
+    now = datetime(2026, 12, 3, 20, 0, tzinfo=UTC)
+    session.add(Odds(game_id=1, market="player_points", bookmaker="Bet365", side="over", price=2.0,
+                     fetched_at=now - timedelta(hours=3)))
+    session.commit()
+    found = {"PICKS_NBA": [("p", 0.1, {"bookmaker": "Bet365"})], "NBA_VALUE": [("v", 0.1, {"bookmaker": "Bet365"})]}
+    assert alerts._stale(session, found, now) == {"p"}
+    assert alerts._stale(session, found, now - timedelta(hours=2, minutes=55)) == set()  # recién bajada: sale
+
+
 def test_units_capped_and_halved_with_negative_clv(session):
     _setup(session)
     pick = {"prob": 0.80, "market_prob": 0.52, "price": 1.92, "market": "player_points", "bookmaker": "Bet365"}

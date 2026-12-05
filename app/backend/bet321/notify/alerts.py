@@ -745,6 +745,9 @@ def send_balance(now: datetime | None = None) -> bool:
 CONFIRM_AFTER = timedelta(minutes=10)  # igual que STALE_AFTER: lo que se confirma es lo que si no, no saldría
 STALE_AFTER = timedelta(minutes=10)
 STALE_BOOKS = ("bwin", "Betway")  # solo por OddsPapi y sin alarma de MoviOdds: una cuota vieja ya puede no estar
+# un pick tampoco sale con una cuota vieja de Bet365 (MoviOdds no ve todos sus mercados): si no se pudo reconfirmar
+# (sin peticiones o fallo de OddsPapi), espera a la próxima descarga
+PICK_STALE_BOOKS = (*STALE_BOOKS, "Bet365")
 CONFIRM_SLACK = -10  # solo si vamos 10 peticiones por debajo del ritmo del mes: las franjas de partidos van antes
 
 
@@ -761,14 +764,17 @@ def _moved(s, found: dict) -> set[str]:
 
 
 def _stale(s, found: dict, now: datetime | None = None) -> set[str]:
-    """Claves de los avisos y picks de bwin o Betway cuya última descarga de esa casa tiene más de 10 min."""
+    """Claves de los avisos y picks de bwin o Betway (y picks de Bet365) cuya última descarga de esa casa tiene más de
+    10 min."""
     now = now or datetime.now(UTC)
     last = {}
-    for book in STALE_BOOKS:
+    for book in PICK_STALE_BOOKS:
         t = s.scalar(select(func.max(Odds.fetched_at)).where(Odds.bookmaker == book))
         last[book] = t and t.replace(tzinfo=UTC)
+    picks_ = set(PICK_CHANNELS.values())
     return {key for channel, rows in found.items() if channel != "SUREBETS" for key, _, item in rows
-            if item.get("bookmaker") in STALE_BOOKS and (last[item["bookmaker"]] is None or now - last[item["bookmaker"]] > STALE_AFTER)}
+            if item.get("bookmaker") in (PICK_STALE_BOOKS if channel in picks_ else STALE_BOOKS)
+            and (last[item["bookmaker"]] is None or now - last[item["bookmaker"]] > STALE_AFTER)}
 
 
 def _confirm(s, found: dict, seen: set[str], now: datetime | None = None, moved: set[str] = frozenset()) -> bool:
