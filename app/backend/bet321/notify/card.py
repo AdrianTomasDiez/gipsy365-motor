@@ -687,7 +687,8 @@ def render_combo(title: str, date_label: str, legs: list[dict], book: str = "Win
         _paste_logo(img, leg.get("home_logo"), gx, cy, 46)
         _text(img, (gx + 92, cy), f"{leg['home']} vs {leg['away']}", _nfont(22, "SemiBold"), DIM, "mm")
         _paste_logo(img, leg.get("away_logo"), gx + 184, cy, 46)
-        _ntext(img, (W - m - 34, cy), f"{leg['price']:.2f}".replace(".", ","), _nfont(38), TXT, (255, 255, 255), "rm", wide=3, near=1)
+        if leg.get("price"):  # en un MyMatch Winamax solo da la cuota del partido, no la de cada selección
+            _ntext(img, (W - m - 34, cy), f"{leg['price']:.2f}".replace(".", ","), _nfont(38), TXT, (255, 255, 255), "rm", wide=3, near=1)
     d.line([(fx, y), (W - m - 30, y)], fill=N_GREEN, width=2)
     if final:  # la cuota que dio la casa al montarla; nunca la multiplicación de las cuotas sueltas
         _text(img, (fx, y + 30), "CUOTA TOTAL", _nfont(18, "SemiBold"), DIM, "lm")
