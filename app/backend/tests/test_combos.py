@@ -49,7 +49,7 @@ def test_pick_legs_one_per_game_only_logros_and_filters(session, monkeypatch):
     monkeypatch.setattr(combos, "prop_rows", lambda *a, **k: ((r, 20) for r in rows))
     legs = combos.pick_legs(session, "nba", DAY)
     assert [(leg["player_id"], leg["price"], leg["bet"]) for leg in legs] == [
-        (11, 1.50, "20+ PUNTOS"), (32, 1.40, "20+ PUNTOS"), (22, 2.00, "20+ PUNTOS")]
+        (11, 1.50, "+20 PUNTOS"), (32, 1.40, "+20 PUNTOS"), (22, 2.00, "+20 PUNTOS")]
     assert legs[0]["home"] == "AAA" and legs[0]["away_id"] == 2
     rows.remove(rows[5])  # sin la del partido 3 solo quedan 2: no hay combinada
     assert combos.pick_legs(session, "nba", DAY) == []
@@ -57,11 +57,11 @@ def test_pick_legs_one_per_game_only_logros_and_filters(session, monkeypatch):
 
 def test_leg_texts():
     assert combos._bet("nba", "player_points_rebounds_assists", 29.5) is None  # no se combina en Winamax
-    assert combos._bet("nba", "player_blocks", 2.5) == "3+ TAPONES"
-    assert combos._bet("nba", "player_threes", 2.5) == "3+ TRIPLES"
+    assert combos._bet("nba", "player_blocks", 2.5) == "+3 TAPONES"
+    assert combos._bet("nba", "player_threes", 2.5) == "+3 TRIPLES"
     assert combos._bet("football", "player_goals", 0.5) == "MARCA"
     assert combos._bet("football", "player_goals", 1.5) is None
-    assert combos._bet("football", "player_shots_on_target", 1.5) == "2+ TIROS A PUERTA"
+    assert combos._bet("football", "player_shots_on_target", 1.5) == "+2 TIROS A PUERTA"
 
 
 class Reply:
@@ -109,7 +109,7 @@ def test_tick_runs_the_drafts(monkeypatch):
     assert "drafts" in calls
 
 
-@pytest.mark.parametrize("bad", ["", "1:2", "x:2:5", "1:1.0:5", "1:2:-1", "1:2000:5", "1:2:20000"])
+@pytest.mark.parametrize("bad", ["", "1", "x:2", "1:1.0", "1:2000", "1:2:5"])
 def test_combo_value_is_validated(bad):
     with pytest.raises(SystemExit):
         combos.parse(bad)
@@ -122,20 +122,27 @@ def test_publish_is_idempotent(session, monkeypatch):
     monkeypatch.setenv("DISCORD_WEBHOOK_COMBOS_NBA", "https://hook")
     monkeypatch.setattr(combos, "render", lambda s, c: b"png")
     monkeypatch.setattr(combos.discord, "send_files", lambda url, text, imgs: sent.append(text) or "1")
-    assert combos.parse("7:8,75:5") == (7, 8.75, 5.0)
-    assert combos.publish("7:8.75:5") == "publicada"
-    assert combos.publish("7:8.75:5") == "ya publicada"
+    deleted = []
+    monkeypatch.setenv("DISCORD_COMBO_DRAFT_CHANNEL", "99")
+    monkeypatch.setattr(combos.discord, "_bot", lambda method, path, *a: deleted.append((method, path)) or type("R", (), {"is_success": True})())
+    with SessionLocal() as s:
+        s.get(Combo, 7).draft_message_id = "555"
+        s.commit()
+    assert combos.parse("7:8,75") == (7, 8.75)
+    assert combos.publish("7:8.75") == "publicada"
+    assert combos.publish("7:8.75") == "ya publicada"
+    assert deleted == [("DELETE", "/channels/99/messages/555")]  # el borrador se va del canal al publicar
     assert sent == ["🎲 Combinada NBA de hoy · cuota 8,75 en Winamax"]
     with SessionLocal() as s:
         c = s.get(Combo, 7)
-        assert (c.price, c.stake) == (8.75, 5.0) and c.posted_at is not None
+        assert c.price == 8.75 and c.posted_at is not None and c.draft_message_id is None
 
 
 def test_render_combo_draft_and_final():
     from bet321.notify.card import render_combo
 
-    legs = [{"name": "Luka Dončić", "bet": "25+ PUNTOS", "price": 1.55, "home": "LAL", "away": "BOS"}] * 3
-    for png in (render_combo("Combinada NBA", "05/12", legs), render_combo("Combinada NBA", "05/12", legs, price=8.75, stake=5)):
+    legs = [{"name": "Luka Dončić", "bet": "+25 PUNTOS", "price": 1.55, "prob": 0.7, "rates": {"L5": [4, 5], "L10": [7, 10], "L20": [12, 20]}, "home": "LAL", "away": "BOS"}] * 3
+    for png in (render_combo("Combinada NBA", "05/12", legs), render_combo("Combinada NBA", "05/12", legs, price=8.75)):
         assert png.startswith(b"\x89PNG")
 
 

@@ -634,16 +634,19 @@ def _money(x: float) -> str:
     return f"{x:.2f}".replace(".", ",") + " €"
 
 
-def render_combo(title: str, date_label: str, legs: list[dict], book: str = "Winamax", price: float | None = None,
-                 stake: float | None = None) -> bytes:
+COMBO_STAKE = 10  # el retorno se enseña para 10 €, como en el balance (1 u = 10 €)
+
+
+def render_combo(title: str, date_label: str, legs: list[dict], book: str = "Winamax", price: float | None = None) -> bytes:
     """Combinada "fun bet" en un solo boleto: las fotos unidas por una línea verde que baja y gira hacia el pie.
 
-    Sin price es el borrador (el pie manda a montarla en la casa); con price, la final con la cuota total y el premio.
-    legs: {"name", "bet", "price", "home", "away", "photo", "home_logo", "away_logo"} (imágenes PIL o None).
+    Sin price es el borrador (el pie manda a montarla en la casa); con price, la final con la cuota total y el retorno
+    para 10 €. legs: {"name", "bet", "price", "home", "away", "photo", "home_logo", "away_logo"} (imágenes PIL o None)
+    y, si se sabe, "rates" ({"L5": [aciertos, partidos], ...}) y "prob" (para la cuota estimada).
     """
     final = price is not None
     W, m, row_h, r0, top = 1200, 44, 118, 46, 168
-    rows_top = top + 30
+    rows_top = top + 44  # cabeceras de las columnas
     foot_h = 150 if final else 80
     bottom = rows_top + row_h * len(legs) + foot_h
     H = bottom + 70
@@ -671,6 +674,10 @@ def render_combo(title: str, date_label: str, legs: list[dict], book: str = "Win
     green(lambda dd, c, cw: dd.line([(px, ys[0]), (px, ay), (px + 40, ay)], fill=c, width=cw or 7, joint="curve"))
     green(lambda dd, c, cw: dd.polygon([(px + 40, ay - 10), (px + 56, ay), (px + 40, ay + 10)], fill=c))
     fx = px + 70  # donde empieza el texto del pie
+    hx, ex, gx = 560, 915, 650  # columnas: últimos partidos, cuota estimada y partido
+    for label, x, anchor in (("ÚLTIMOS", hx, "mm"), ("CUOTA EST.", ex, "mm")):
+        _text(img, (x, top + 26), label, _nfont(16, "SemiBold"), DIM, anchor)
+    _ntext(img, (W - m - 34, top + 26), book.upper(), _nfont(17, "Bold"), bc, bcore, "rm", wide=3, near=1)
     for i, leg in enumerate(legs):
         cy = ys[i]
         if i:
@@ -679,23 +686,27 @@ def render_combo(title: str, date_label: str, legs: list[dict], book: str = "Win
         _circle_photo(img, _head_crop(photo) if photo is not None else None, px, cy, r0, (92, 104, 136))
         x = px + r0 + 30
         # nombres en Rajdhani (< 30): Orbitron no tiene č ni ć
-        s, f = _fit_size(d, _clean(leg["name"]).upper(), (28, 24, 20), 420)
+        s, f = _fit_size(d, _clean(leg["name"]).upper(), (28, 24, 20), 300)
         _ntext(img, (x, cy - 20), s, f, ORANGE, ORANGE_CORE, "lm", wide=5, near=2)
-        s, f = _fit_size(d, _clean(leg["bet"]).upper(), (32, 28, 24), 440)
+        s, f = _fit_size(d, _clean(leg["bet"]).upper(), (28, 26, 24, 22), 300, "Bold Condensed")
         _ntext(img, (x, cy + 22), s, f, N_GREEN, N_GREEN_CORE, "lm", wide=6, near=2)
-        gx = 690
-        _paste_logo(img, leg.get("home_logo"), gx, cy, 46)
-        _text(img, (gx + 92, cy), f"{leg['home']} vs {leg['away']}", _nfont(22, "SemiBold"), DIM, "mm")
-        _paste_logo(img, leg.get("away_logo"), gx + 184, cy, 46)
+        for j, k in enumerate(("L5", "L10", "L20")):  # por qué puede salir: cuántas veces lo ha hecho
+            if (r := (leg.get("rates") or {}).get(k)) and r[1]:
+                c, _ = _rate_colors(r[0] / r[1])
+                _text(img, (hx, cy + (j - 1) * 28), f"{k}  {r[0]}/{r[1]}", _nfont(19, "Bold"), c, "mm")
+        _paste_logo(img, leg.get("home_logo"), gx, cy, 40)
+        _text(img, (gx + 78, cy), f"{leg['home']} vs {leg['away']}", _nfont(20, "SemiBold"), DIM, "mm")
+        _paste_logo(img, leg.get("away_logo"), gx + 156, cy, 40)
+        if leg.get("prob"):  # la cuota que le darían nuestras estadísticas, como en los picks
+            _ntext(img, (ex, cy), f"{1 / leg['prob']:.2f}".replace(".", ","), _nfont(32), ORANGE, ORANGE_CORE, "mm", wide=5, near=2)
         if leg.get("price"):  # en un MyMatch Winamax solo da la cuota del partido, no la de cada selección
-            _ntext(img, (W - m - 34, cy), f"{leg['price']:.2f}".replace(".", ","), _nfont(38), TXT, (255, 255, 255), "rm", wide=3, near=1)
+            _ntext(img, (W - m - 34, cy), f"{leg['price']:.2f}".replace(".", ","), _nfont(36), TXT, (255, 255, 255), "rm", wide=3, near=1)
     d.line([(fx, y), (W - m - 30, y)], fill=N_GREEN, width=2)
     if final:  # la cuota que dio la casa al montarla; nunca la multiplicación de las cuotas sueltas
         _text(img, (fx, y + 30), "CUOTA TOTAL", _nfont(18, "SemiBold"), DIM, "lm")
         _ntext(img, (fx, ay), f"{price:.2f}".replace(".", ","), _nfont(84), N_GREEN, N_GREEN_CORE, "lm", wide=12, near=4)
-        stake = stake or 0.0
-        _text(img, (W - m - 34, y + 30), f"FREEBET DE {_money(stake).upper()} · PREMIO ESTIMADO", _nfont(18, "SemiBold"), DIM, "rm")
-        _ntext(img, (W - m - 34, ay), _money(stake * (price - 1)), _nfont(60), ORANGE, ORANGE_CORE, "rm", wide=10, near=3)
+        _text(img, (W - m - 34, y + 30), f"RETORNO CON {COMBO_STAKE} €", _nfont(18, "SemiBold"), DIM, "rm")
+        _ntext(img, (W - m - 34, ay), _money(COMBO_STAKE * price), _nfont(60), ORANGE, ORANGE_CORE, "rm", wide=10, near=3)
     else:  # Winamax recalcula la cuota al montarla (cuotas que se mueven): aquí no se promete ninguna
         f = _nfont(22, "SemiBold")
         _text(img, (fx, ay), "MÓNTALA EN", f, DIM, "lm")

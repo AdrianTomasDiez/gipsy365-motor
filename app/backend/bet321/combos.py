@@ -40,10 +40,10 @@ def _window(sport: str, day: date) -> tuple[datetime, datetime]:
 def _bet(sport: str, market: str, line: float) -> str | None:
     n = int(line + 0.5)  # "más de N - 0,5" = "N o más"
     if sport == "nba":
-        return f"{n}+ {NBA_BETS[market]}" if market in NBA_BETS else None
+        return f"+{n} {NBA_BETS[market]}" if market in NBA_BETS else None
     if market == "player_goals":
         return "MARCA" if n == 1 else None  # 2+ goles casi nunca llega a 1,30-2,20 con prob. 0,60
-    return f"{n}+ TIROS A PUERTA" if market == "player_shots_on_target" else None
+    return f"+{n} TIROS A PUERTA" if market == "player_shots_on_target" else None
 
 
 def pick_legs(session, sport: str, day: date) -> list[dict]:
@@ -71,7 +71,8 @@ def pick_legs(session, sport: str, day: date) -> list[dict]:
         if g["id"] in games:
             continue
         games.add(g["id"])
-        legs.append({"name": a["player"]["name"], "bet": bet, "price": price, "prob": round(a["prob"], 3),
+        rates = {k: [h, n] for k, h, n, *_ in a.get("rates", []) if k in ("L5", "L10", "L20")}  # para la tarjeta
+        legs.append({"name": a["player"]["name"], "bet": bet, "price": price, "prob": round(a["prob"], 3), "rates": rates,
                      "player_id": a["player"]["id"], "game_id": g["id"], "home": g["home"]["short_name"],
                      "away": g["away"]["short_name"], "home_id": g["home"]["id"], "away_id": g["away"]["id"]})  # fmt: skip
         if len(legs) == MAX_LEGS[sport]:
@@ -93,7 +94,7 @@ def _with_images(session, sport: str, legs: list[dict]) -> list[dict]:
 
 def render(session, combo: Combo) -> bytes:
     legs = _with_images(session, combo.sport, combo.legs)
-    return card.render_combo(TITLES[combo.sport], f"{combo.day:%d/%m}", legs, price=combo.price, stake=combo.stake)
+    return card.render_combo(TITLES[combo.sport], f"{combo.day:%d/%m}", legs, price=combo.price)
 
 
 def _key(sport: str, day: date) -> str:
@@ -132,6 +133,10 @@ def post_draft(sport: str, day: date) -> bool:
 def drafts(now: datetime) -> None:
     """Un borrador al día por deporte: fútbol desde las 11:00 y NBA desde las 17:00 (hora de Madrid)."""
     madrid = now.astimezone(MADRID)
+    with SessionLocal() as s:  # borradores de días pasados que no se publicaron: fuera
+        for combo in s.scalars(select(Combo).where(Combo.day < madrid.date(), Combo.draft_message_id.is_not(None))):
+            _delete_draft(combo)
+        s.commit()
     for sport, at in DRAFT_AT.items():
         key = _key(sport, madrid.date())
         with SessionLocal() as s:
@@ -141,21 +146,30 @@ def drafts(now: datetime) -> None:
                 alerts._store(s, "CLOUD", [key])
 
 
-def parse(value: str) -> tuple[int, float, float]:
-    """COMBO = "<id>:<cuota>:<freebet>" (lo manda el Worker desde la ventanita de Discord)."""
+def parse(value: str) -> tuple[int, float]:
+    """COMBO = "<id>:<cuota>" (lo manda el Worker desde la ventanita de Discord)."""
     try:
-        cid, price, stake = value.split(":")
-        cid, price, stake = int(cid), float(price.replace(",", ".")), float(stake.replace(",", "."))
+        cid, price = value.split(":")
+        cid, price = int(cid), float(price.replace(",", "."))
     except ValueError:
-        raise SystemExit(f"COMBO must be '<id>:<price>:<stake>', got {value!r}") from None
-    if not (1.01 <= price <= 1000 and 0 <= stake <= 10000):
-        raise SystemExit(f"COMBO out of range: price 1.01-1000, stake 0-10000 (got {price}, {stake})")
-    return cid, price, stake
+        raise SystemExit(f"COMBO must be '<id>:<price>', got {value!r}") from None
+    if not 1.01 <= price <= 1000:
+        raise SystemExit(f"COMBO out of range: price 1.01-1000 (got {price})")
+    return cid, price
+
+
+def _delete_draft(combo: Combo) -> None:
+    """Fuera del canal de borradores el de esta combinada (ya publicada o de un día pasado)."""
+    channel = os.environ.get("DISCORD_COMBO_DRAFT_CHANNEL")
+    if channel and combo.draft_message_id:
+        r = discord._bot("DELETE", f"/channels/{channel}/messages/{combo.draft_message_id}")
+        if r is not None and (r.is_success or r.status_code == 404):
+            combo.draft_message_id = None
 
 
 def publish(value: str) -> str:
     """Modo combo: la tarjeta final al canal público. Si ya se publicó, no hace nada (el Worker puede repetir)."""
-    cid, price, stake = parse(value)
+    cid, price = parse(value)
     with SessionLocal() as s:
         combo = s.get(Combo, cid)
         if combo is None:
@@ -165,11 +179,12 @@ def publish(value: str) -> str:
         url = os.environ.get(WEBHOOKS[combo.sport])
         if not url:
             raise SystemExit(f"{WEBHOOKS[combo.sport]} missing")
-        combo.price, combo.stake = price, stake
+        combo.price = price
         title = "NBA" if combo.sport == "nba" else "de fútbol"
         text = f"🎲 Combinada {title} de hoy · cuota {price:.2f} en Winamax".replace(".", ",")
         if discord.send_files(url, text, [("combinada.png", render(s, combo))]) is None:
             raise SystemExit("Discord webhook failed: combo not posted")
         combo.posted_at = datetime.now(UTC)
+        _delete_draft(combo)  # el canal de borradores queda limpio
         s.commit()
     return "publicada"
