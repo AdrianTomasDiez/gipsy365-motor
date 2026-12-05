@@ -702,20 +702,38 @@ def update_panels() -> int:
         return sum(bool((url := _webhook(who["channel"])) and _panel(s, user, url)) for user, who in tracking.BETTORS.items())
 
 
+JORNADA_MARGIN = timedelta(hours=1)  # el usuario: por si corrigen alguna estadística (un rebote mal contado)
+JORNADA_STUCK = timedelta(hours=12)  # un pick sin stats puede tardar 48 h en liquidarse: no frena el resumen
+
+
 def post_daily_history(now: datetime | None = None) -> bool:
-    """#historial una vez al día (por la mañana): un resumen por cada día con picks liquidados en las últimas 24 h
-    (si se liquidan de golpe picks de varios días, cada día sale aparte). Los días de una semana o un mes ya cerrados
-    no salen: ya están en su cierre (close_history)."""
+    """#historial en cuanto acaba una jornada de un deporte: 1 h después de su último partido con pick, con todo
+    liquidado (o 12 h después aunque quede alguno colgado). Sale el resumen de cada día (en que acabaron los partidos)
+    de esa jornada; si ese día ya tenía resumen, se cambia por uno con todo (post_history borra el de antes). Así la
+    NBA de madrugada sale hacia las 6:00 y el fútbol hacia medianoche. Los días de una semana o un mes ya cerrados no
+    salen: ya están en su cierre (close_history)."""
     now = now or datetime.now(UTC)
     opened = open_from(now.astimezone(MADRID).date())
+    posted = False
     with SessionLocal() as s:
         rows = s.execute(select(PickLog, Game.start_time).join(Game, Game.id == PickLog.game_id)
-                         .where(PickLog.settled_at > tracking._naive(now - timedelta(hours=24)))).all()  # fmt: skip
-        days = defaultdict(list)
+                         .where(Game.start_time > tracking._naive(now - timedelta(days=3)))).all()  # fmt: skip
+        jornadas = defaultdict(list)
         for lg, start in rows:
-            if (day := tracking.end_day(lg.sport, start)) >= opened:
-                days[day].append(lg)
-        return all([post_history(s, days[d], now) for d in sorted(days)]) and bool(days)
+            jornadas[(lg.sport, matchday(start))].append((lg, start))
+        for (sport, day), picks in sorted(jornadas.items()):
+            end = max(start.replace(tzinfo=UTC) for _, start in picks) + tracking.GAME_LENGTH.get(sport, timedelta(hours=2))
+            settled = [(lg, start) for lg, start in picks if lg.result is not None]
+            if not settled or now < end + (JORNADA_MARGIN if len(settled) == len(picks) else JORNADA_STUCK):
+                continue
+            key = f"jornada:{sport}:{day}:{len(settled)}"  # si luego se liquida otro, sale otra vez con él
+            if s.scalar(select(AlertSent.id).where(AlertSent.key == key)):
+                continue
+            days = sorted({d for lg, start in settled if (d := tracking.end_day(sport, start)) >= opened})
+            if all([post_history(s, _period_logs(s, d, d), now) for d in days]):
+                _store(s, "HISTORY", [key])
+                posted = True
+    return posted
 
 
 def send_balance(now: datetime | None = None) -> bool:

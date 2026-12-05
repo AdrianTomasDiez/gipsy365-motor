@@ -411,3 +411,33 @@ def test_paf_in_fresh_books_and_raw_prudent_prob_and_pinnacle_clv(session):
     assert lg.prudent_prob == pytest.approx(0.55, abs=1e-4)
     (done,) = tracking.settle(session, NOW)
     assert done.close_prob is not None and done.clv > 0
+
+
+def test_history_waits_for_the_whole_jornada(session, monkeypatch):
+    sent = []
+    monkeypatch.setattr(alerts, "open_from", lambda day: day.min)
+    monkeypatch.setattr(alerts.discord, "send_files", lambda url, content, images: sent.append(content) or "m")
+    monkeypatch.setattr(alerts.card, "render_calendar", lambda *a: b"CAL")
+    monkeypatch.setattr(alerts.card, "render_summary", lambda *a: b"SUM")
+    monkeypatch.setenv("DISCORD_WEBHOOK_HISTORY", "https://discord.test/history")
+    first = datetime(2026, 12, 6, 0, 0, tzinfo=UTC)  # 1:00 y 3:00 en Madrid: la misma jornada de la NBA
+    _setup(session, score=(110, 100), start=first)
+    session.add(Game(id=2, sport="nba", league="nba", start_time=first + timedelta(hours=2), home_team_id=1,
+                     away_team_id=2, status="scheduled"))
+    _log(session, result="win", settled_at=first + timedelta(hours=3))
+    late = _log(session, key="pick:2:1", game_id=2)
+    last_end = first + timedelta(hours=2) + tracking.GAME_LENGTH["nba"]
+    assert alerts.post_daily_history(last_end) is False and sent == []  # queda un partido de la jornada
+    late.result, late.settled_at = "loss", last_end
+    session.commit()
+    assert alerts.post_daily_history(last_end + timedelta(minutes=30)) is False  # 1 h de margen por si corrigen stats
+    assert alerts.post_daily_history(last_end + timedelta(hours=1)) is True and len(sent) == 1
+    assert "❌ 1 fallos" in sent[0] and "✅ 1 aciertos" in sent[0]
+    assert alerts.post_daily_history(last_end + timedelta(hours=2)) is False  # una vez por jornada
+
+
+def test_night_messages_are_silent():
+    assert discord.quiet(datetime(2026, 12, 7, 4, 59, tzinfo=UTC))  # lunes 5:59 en Madrid
+    assert not discord.quiet(datetime(2026, 12, 7, 5, 0, tzinfo=UTC))  # lunes 6:00
+    assert discord.quiet(datetime(2026, 12, 6, 7, 30, tzinfo=UTC))  # domingo 8:30: el fin de semana, hasta las 9
+    assert not discord.quiet(datetime(2026, 12, 6, 22, 0, tzinfo=UTC))  # domingo 23:00

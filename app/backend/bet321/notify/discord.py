@@ -352,7 +352,19 @@ def surebet_embed(arb: dict) -> dict:
     return embed
 
 
+SILENT = 1 << 12  # SUPPRESS_NOTIFICATIONS: el mensaje sale, pero el móvil no suena
+
+
+def quiet(now: datetime | None = None) -> bool:
+    """De noche los avisos salen en silencio: hasta las 6:00 entre semana (el usuario se levanta a esa hora) y hasta
+    las 9:00 el sábado y el domingo."""
+    madrid = (now or datetime.now(UTC)).astimezone(MADRID)
+    return madrid.hour < (9 if madrid.weekday() >= 5 else 6)
+
+
 def _post_raw(url: str, payload: dict, files: dict | None = None) -> httpx.Response | None:
+    if quiet():
+        payload = {**payload, "flags": payload.get("flags", 0) | SILENT}
     # con imágenes, Discord pide multipart: el JSON va en payload_json y cada archivo en files[n]
     kwargs = {"data": {"payload_json": json.dumps(payload)}, "files": files} if files else {"json": payload}
     try:

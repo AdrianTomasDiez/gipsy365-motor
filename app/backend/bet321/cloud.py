@@ -1,9 +1,10 @@
-"""Gipsy365 en la nube: lo que hacía el PC, en una pasada que GitHub Actions lanza cada hora.
+"""Gipsy365 en la nube: una pasada que el Worker de Cloudflare lanza cada 15 min, las 24 horas.
 
 Uso: python -m bet321.cloud tick
 En cada pasada:
-- la primera después de las 10:00 (hora de Madrid): resultados y calendario (ESPN), liquidar, historial, limpieza del
-  foro y resumen del día;
+- la primera después de las 5:00 (hora de Madrid): resultados y calendario (ESPN), liquidar, cierres del historial
+  (semana y mes) y limpieza del foro de fútbol;
+- el resumen de cada jornada en #historial en cuanto acaba (1 h después de su último partido);
 - en cuanto debería haber acabado el partido de algún pick pendiente: sus resultados (ESPN) y liquidar;
 - si un grupo de partidos empieza en la próxima hora: actualización completa de cuotas (OddsPapi, The Odds API,
   Winamax) y bajas;
@@ -29,7 +30,7 @@ from bet321.notify import alerts, worker
 log = logging.getLogger(__name__)
 
 NBA_CLEAN = time(19, 0)  # el usuario: los hilos de la NBA de anoche se ven hasta las 19:00, antes de la jornada nueva
-MORNING = time(10, 0)  # hora de Madrid: los partidos de la noche americana ya han terminado
+MORNING = time(5, 0)  # hora de Madrid: el fútbol de ayer ya acabó; antes del primer resumen diario de la semana
 AHEAD = timedelta(minutes=15)  # una pasada cada 15 min: se actualiza en la pasada justo antes de la franja
 LATE = timedelta(minutes=15)  # o en la primera después, si GitHub se retrasó
 ODDSPAPI_TURNS = ["betway.es", "bwin.es"]  # se turnan la segunda casa de OddsPapi (Bet365 va siempre)
@@ -115,7 +116,6 @@ def morning(now: datetime) -> None:
     sch._step(espn_football.sync_recent)
     sch._step(alerts.settle_and_report)
     sch._step(alerts.close_history, now)  # antes que los diarios: el cierre se queda arriba del canal
-    sch._step(alerts.post_daily_history, now)
     sch._step(alerts.clean_forum, now, "football")  # fútbol, por la mañana; la NBA a las 19:00 (NBA_CLEAN)
     sch._step(prune_odds, now)
 
@@ -132,6 +132,7 @@ def tick(now: datetime | None = None) -> list[str]:
         did.append("mañana")
     elif settle_now(now):
         did.append("liquidar")
+    sch._step(alerts.post_daily_history, now)  # el resumen de cada jornada, en cuanto acaba
     if madrid.time() >= NBA_CLEAN and not _done(clean := f"cloud:forum-nba:{madrid.date()}"):
         sch._step(alerts.clean_forum, now, "nba")
         _mark(clean)
