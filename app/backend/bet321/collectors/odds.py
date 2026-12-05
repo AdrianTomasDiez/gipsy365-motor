@@ -148,7 +148,7 @@ def link_football(s, events: list[dict], league: str) -> dict[str, Game]:
 
 def store_odds_snapshot(session: Session, fetched_at: datetime, items: list[tuple[int, dict]]) -> tuple[int, int]:
     """Guarda una descarga sin duplicar filas idénticas a la anterior: si (partido, casa, mercado,
-    jugador, línea, lado) mantiene precio y ref, actualiza `fetched_at` en vez de insertar otra fila;
+    jugador, línea, lado, ref) mantiene precio, actualiza `fetched_at` en vez de insertar otra fila;
     así `_latest()` sigue viendo todas las líneas activas y las retiradas dejan de verse."""
     if not items:
         return 0, 0
@@ -159,10 +159,10 @@ def store_odds_snapshot(session: Session, fetched_at: datetime, items: list[tupl
     odds_alias = aliased(Odds, sub)
     prev = {}
     for o in session.scalars(select(odds_alias).where(sub.c.fetched_at == sub.c.last)):
-        prev[(o.game_id, o.bookmaker, o.market, o.player_id, o.line, o.side)] = o
+        prev[(o.game_id, o.bookmaker, o.market, o.player_id, o.line, o.side, o.ref)] = o
     inserted = bumped = 0
     for gid, r in items:
-        key = (gid, r["bookmaker"], r["market"], r.get("player_id"), r.get("line"), r["side"])
+        key = (gid, r["bookmaker"], r["market"], r.get("player_id"), r.get("line"), r["side"], r.get("ref"))
         old = prev.pop(key, None)
         if old is not None and old.price == r["price"] and old.ref == r.get("ref"):
             old.fetched_at = fetched_at

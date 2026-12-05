@@ -60,6 +60,8 @@ MARKETS = {
     ("football", 1680): "player_cards",
 }
 H2H = {"1": "home", "x": "draw", "2": "away"}
+# logros ("N+"): se guardan igual que el "más de" de los 2 vías; ref los distingue porque son los que se pueden combinar
+LOGROS, LOGRO = {9060, 9067, 9068, 9070, 9178}, "logro"
 # shortcut: nombres en español que same_team no empareja; añadir aquí los que salgan en "Unmatched Winamax match"
 ALIASES = {"Sporting Portugal": "Sporting", "Club Brujas": "Club Brugge"}
 HEADERS = {
@@ -126,7 +128,8 @@ def bet_rows(bet: dict, state: dict, sport: str) -> list[dict]:
         else:
             side = None
         if side:
-            rows.append({"market": key, "side": side, "line": line, "bookmaker": BOOKMAKER, "price": float(price), "player": player})
+            rows.append({"market": key, "side": side, "line": line, "bookmaker": BOOKMAKER, "price": float(price), "player": player}
+                        | ({"ref": LOGRO} if sport == "nba" and bet.get("marketId") in LOGROS else {}))
     return rows
 
 
@@ -220,7 +223,8 @@ def store(states: list[dict], fetched_at: datetime) -> dict:
                         skipped += 1
                         unmatched.add(name)
                         continue
-                key = (game.id, r["bookmaker"], r["market"], r.get("player_id"), r.get("line"), r["side"])
+                # con ref: el logro y el 2 vías de la misma línea se guardan los dos (solo el logro se puede combinar)
+                key = (game.id, r["bookmaker"], r["market"], r.get("player_id"), r.get("line"), r["side"], r.get("ref"))
                 if key not in dedup or r["price"] > dedup[key][1]["price"]:
                     if key not in dedup:
                         by_market[r["market"]] += 1

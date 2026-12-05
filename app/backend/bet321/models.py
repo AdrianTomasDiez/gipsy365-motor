@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import JSON, DateTime, ForeignKey, Index, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
@@ -161,3 +161,19 @@ class PickBet(Base):
     price: Mapped[float | None]  # la cuota a la que apostó de verdad; None = la del pick
     locked: Mapped[bool | None]  # apuesta confirmada fuera de la ✅ (pick trasladado, corrección a mano): no se quita sola
     placed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Combo(Base):
+    """Combinada "fun bet" del día (Winamax): borrador en el canal privado y, al publicarla, la cuota y la freebet."""
+
+    __tablename__ = "combos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sport: Mapped[str]
+    day: Mapped[date]
+    # lo justo para volver a dibujar la tarjeta sin red (salvo fotos): nombre, apuesta, cuota, siglas e ids
+    legs: Mapped[list] = mapped_column(JSON)
+    draft_message_id: Mapped[str | None]
+    price: Mapped[float | None]  # cuota final que dio Winamax al montarla
+    stake: Mapped[float | None]  # euros de la freebet
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

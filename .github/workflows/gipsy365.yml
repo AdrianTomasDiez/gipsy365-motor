@@ -4,8 +4,11 @@ on:
   workflow_dispatch:  # lo lanza el Worker de Cloudflare cada 15 min (el horario propio de GitHub no funcionaba)
     inputs:
       mode:
-        description: "tick = pasada normal; settle = solo liquidar (de madrugada)"
+        description: "tick = pasada normal; settle = solo liquidar (de madrugada); combo = publicar la combinada (input combo)"
         default: tick
+      combo:
+        description: "<id>:<cuota>:<freebet> de la combinada a publicar (solo con mode combo; lo manda el Worker)"
+        default: ""
 concurrency:
   group: gipsy365  # nunca dos pasadas a la vez
   cancel-in-progress: false
@@ -26,6 +29,10 @@ jobs:
       WINAMAX_VIA_WORKER: "1"  # Winamax solo da cuotas desde España: se pide a través del Worker (Madrid)
       DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
       MODE: ${{ inputs.mode }}  # por variable y no en el comando: nada de lo que llegue se ejecuta como shell
+      COMBO: ${{ inputs.combo }}  # igual que MODE: por variable; bet321.combos lo valida
+      DISCORD_COMBO_DRAFT_CHANNEL: ${{ secrets.DISCORD_COMBO_DRAFT_CHANNEL }}
+      DISCORD_WEBHOOK_COMBOS_NBA: ${{ secrets.DISCORD_WEBHOOK_COMBOS_NBA }}
+      DISCORD_WEBHOOK_COMBOS_FOOTBALL: ${{ secrets.DISCORD_WEBHOOK_COMBOS_FOOTBALL }}
       ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
       ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
       MOVIODDS_KEYS: ${{ secrets.MOVIODDS_KEYS }}

@@ -415,16 +415,18 @@ def channel_of(url: str) -> str | None:
         return None
 
 
-def _bot(method: str, path: str, body: dict | None = None) -> httpx.Response | None:
-    """Llamada a la API de Discord con el bot (reacciones, foros). Sin token o con error de red devuelve None."""
+def _bot(method: str, path: str, body: dict | None = None, files: dict | None = None) -> httpx.Response | None:
+    """Llamada a la API de Discord con el bot (reacciones, foros). Sin token o con error de red devuelve None.
+    files: imágenes en multipart, como en _post_raw (el bot sí puede mandar botones; un webhook no)."""
     token = os.environ.get("DISCORD_BOT_TOKEN")
     if not token:
         return None
+    kwargs = {"data": {"payload_json": json.dumps(body)}, "files": files} if files else {"json": body}
     try:
-        r = httpx.request(method, BOT_API + path, json=body, headers={"Authorization": f"Bot {token}"}, timeout=15)
+        r = httpx.request(method, BOT_API + path, headers={"Authorization": f"Bot {token}"}, timeout=15, **kwargs)
         if r.status_code == 429:
             time.sleep(float(r.json().get("retry_after", 1)))
-            r = httpx.request(method, BOT_API + path, json=body, headers={"Authorization": f"Bot {token}"}, timeout=15)
+            r = httpx.request(method, BOT_API + path, headers={"Authorization": f"Bot {token}"}, timeout=15, **kwargs)
     except httpx.HTTPError as e:
         log.warning("Discord bot call failed: %s", type(e).__name__)
         return None

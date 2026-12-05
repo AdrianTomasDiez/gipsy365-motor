@@ -38,4 +38,4 @@ def test_winamax_logros_bet_rows():
         "outcomes": [1],
     }
     rows = bet_rows(bet, state, "nba")
-    assert rows == [{"market": "player_points", "side": "over", "line": 14.5, "bookmaker": "Winamax", "price": 1.85, "player": "Bam Adebayo"}]
+    assert rows == [{"market": "player_points", "side": "over", "line": 14.5, "bookmaker": "Winamax", "price": 1.85, "player": "Bam Adebayo", "ref": "logro"}]

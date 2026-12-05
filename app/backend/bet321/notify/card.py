@@ -628,3 +628,77 @@ def render_pick_list(title: str, rows: list[dict]) -> bytes:
         _text(img, (W - m - 10, cy), units_text(r["units"]).upper() if r.get("units") else "-", _nfont(26, "Bold"), TXT, "rm")
     _text(img, (W / 2, H - 26), "+18 · No es una recomendación de apuesta · jugarbien.es", _nfont(16, "Regular"), DIM, "mm")
     return _png(img)
+
+
+def _money(x: float) -> str:
+    return f"{x:.2f}".replace(".", ",") + " €"
+
+
+def render_combo(title: str, date_label: str, legs: list[dict], book: str = "Winamax", price: float | None = None,
+                 stake: float | None = None) -> bytes:
+    """Combinada "fun bet" en un solo boleto: las fotos unidas por una línea verde que baja y gira hacia el pie.
+
+    Sin price es el borrador (el pie manda a montarla en la casa); con price, la final con la cuota total y el premio.
+    legs: {"name", "bet", "price", "home", "away", "photo", "home_logo", "away_logo"} (imágenes PIL o None).
+    """
+    final = price is not None
+    W, m, row_h, r0, top = 1200, 44, 118, 46, 168
+    rows_top = top + 30
+    foot_h = 150 if final else 80
+    bottom = rows_top + row_h * len(legs) + foot_h
+    H = bottom + 70
+    img = _background(W, H)
+    d = ImageDraw.Draw(img)
+    _logo(img, m + 22, 52, 22)
+    _ntext(img, (m + 56, 52), APP, _nfont(34), ORANGE, ORANGE_CORE, "lm", wide=6, near=2)
+    _ntext(img, (W - m, 52), _clean(title).upper(), _nfont(34), N_GREEN, N_GREEN_CORE, "rm", wide=8, near=3)
+    bc, bcore = _book_colors(book)
+    _text(img, (m, 118), f"FUN BET · {date_label}", _nfont(20, "SemiBold"), DIM, "lm")
+    _ntext(img, (W - m, 118), book.upper(), _nfont(26, "Bold Condensed"), bc, bcore, "rm", wide=5, near=2)
+    _panel(img, (m, top, W - m, bottom), N_GREEN, N_GREEN_CORE, 22)
+    # sello de la combinada sobre el borde de arriba
+    tag, f = f"COMBINADA · {len(legs)} SELECCIONES", _nfont(20, "Bold")
+    tw = d.textlength(tag, font=f) + 40
+    box = (m + 30, top - 18, m + 30 + tw, top + 18)
+    d.rounded_rectangle(box, 18, fill=(15, 19, 32))
+    _neon(img, lambda dd, c, cw: dd.rounded_rectangle(box, 18, outline=c, width=cw or 3), N_GREEN, N_GREEN_CORE, 6, 2, 1)
+    _ntext(img, (m + 30 + tw / 2, top), tag, f, N_GREEN, N_GREEN_CORE, "mm", wide=4, near=2)
+    px = m + 30 + r0
+    ys = [int(rows_top + i * row_h + row_h / 2) for i in range(len(legs))]
+    y = rows_top + row_h * len(legs) + 10  # raya del pie
+    ay = y + (92 if final else 42)  # altura de la flecha: la cuota total o "MÓNTALA EN"
+    green = lambda fn: _neon(img, fn, N_GREEN, N_GREEN_CORE, 10, 3, 3)
+    green(lambda dd, c, cw: dd.line([(px, ys[0]), (px, ay), (px + 40, ay)], fill=c, width=cw or 7, joint="curve"))
+    green(lambda dd, c, cw: dd.polygon([(px + 40, ay - 10), (px + 56, ay), (px + 40, ay + 10)], fill=c))
+    fx = px + 70  # donde empieza el texto del pie
+    for i, leg in enumerate(legs):
+        cy = ys[i]
+        if i:
+            d.line([(px + r0 + 20, cy - row_h / 2), (W - m - 30, cy - row_h / 2)], fill=(52, 60, 86), width=2)
+        photo = leg.get("photo")
+        _circle_photo(img, _head_crop(photo) if photo is not None else None, px, cy, r0, (92, 104, 136))
+        x = px + r0 + 30
+        # nombres en Rajdhani (< 30): Orbitron no tiene č ni ć
+        s, f = _fit_size(d, _clean(leg["name"]).upper(), (28, 24, 20), 420)
+        _ntext(img, (x, cy - 20), s, f, ORANGE, ORANGE_CORE, "lm", wide=5, near=2)
+        s, f = _fit_size(d, _clean(leg["bet"]).upper(), (32, 28, 24), 440)
+        _ntext(img, (x, cy + 22), s, f, N_GREEN, N_GREEN_CORE, "lm", wide=6, near=2)
+        gx = 690
+        _paste_logo(img, leg.get("home_logo"), gx, cy, 46)
+        _text(img, (gx + 92, cy), f"{leg['home']} vs {leg['away']}", _nfont(22, "SemiBold"), DIM, "mm")
+        _paste_logo(img, leg.get("away_logo"), gx + 184, cy, 46)
+        _ntext(img, (W - m - 34, cy), f"{leg['price']:.2f}".replace(".", ","), _nfont(38), TXT, (255, 255, 255), "rm", wide=3, near=1)
+    d.line([(fx, y), (W - m - 30, y)], fill=N_GREEN, width=2)
+    if final:  # la cuota que dio la casa al montarla; nunca la multiplicación de las cuotas sueltas
+        _text(img, (fx, y + 30), "CUOTA TOTAL", _nfont(18, "SemiBold"), DIM, "lm")
+        _ntext(img, (fx, ay), f"{price:.2f}".replace(".", ","), _nfont(84), N_GREEN, N_GREEN_CORE, "lm", wide=12, near=4)
+        stake = stake or 0.0
+        _text(img, (W - m - 34, y + 30), f"FREEBET DE {_money(stake).upper()} · PREMIO ESTIMADO", _nfont(18, "SemiBold"), DIM, "rm")
+        _ntext(img, (W - m - 34, ay), _money(stake * (price - 1)), _nfont(60), ORANGE, ORANGE_CORE, "rm", wide=10, near=3)
+    else:  # Winamax recalcula la cuota al montarla (cuotas que se mueven): aquí no se promete ninguna
+        f = _nfont(22, "SemiBold")
+        _text(img, (fx, ay), "MÓNTALA EN", f, DIM, "lm")
+        _ntext(img, (fx + d.textlength("MÓNTALA EN ", font=f), ay), book.upper(), _nfont(24, "Bold"), bc, bcore, "lm", wide=4, near=2)
+        _text(img, (W - m - 34, ay), "LA CUOTA FINAL LA DA LA CASA", _nfont(18, "SemiBold"), DIM, "rm")
+    _text(img, (W / 2, H - 26), "+18 · Apuesta de diversión, sin análisis · jugarbien.es", _nfont(16, "Regular"), DIM, "mm")
+    return _png(img)

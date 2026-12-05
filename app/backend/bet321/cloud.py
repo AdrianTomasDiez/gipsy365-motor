@@ -14,12 +14,13 @@ Las marcas "cloud:..." en alerts_sent evitan repetir una tarea si GitHub lanza d
 
 import argparse
 import logging
+import os
 from datetime import UTC, datetime, time, timedelta
 
 from sqlalchemy import delete, select
 
+from bet321 import combos, tracking
 from bet321 import scheduler as sch
-from bet321 import tracking
 from bet321.collectors import espn, espn_football, espn_nba, kambi, winamax
 from bet321.db import Base, SessionLocal, add_missing_columns, engine
 from bet321.models import AlertSent, Game, Odds, PickLog
@@ -155,9 +156,10 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(kambi.sync)  # LeoVegas y Paf: gratis y sin límite
     sch._step(espn.sync_injuries)
     sch._step(alerts.withdraw_lost)  # antes de los picks nuevos: los retirados dejan hueco
-    sch._step(alerts.safe_send_alerts)  # en cada pasada: sin Neon ya no hay cuota de descarga que ahorrar  # picks nuevos (los de Bet365, Betway o bwin, confirmados con OddsPapi) (y los registra en el Worker)
+    sch._step(alerts.safe_send_alerts)  # picks nuevos en cada pasada (los de Bet365, Betway o bwin, confirmados con OddsPapi)
     sch._step(alerts.check_placed)  # ✅ en vivo y las que guardó el Worker con el PC apagado
     sch._step(alerts.update_panels)  # el panel de balance de cada uno, con lo que tiene en juego
+    sch._step(combos.drafts, now)  # borrador de la combinada del día (fútbol desde las 11:00, NBA desde las 17:00)
     sch._step(alerts.clean_channels, now)  # fuera de los canales los avisos de partidos ya empezados y lo viejo
     sch._step(report_status)  # el panel de estado del Worker enseña las peticiones de OddsPAPI que quedan
     return did + ["Winamax", "LeoVegas y Paf", "bajas", "picks", "✅", "limpieza"]
@@ -166,11 +168,13 @@ def tick(now: datetime | None = None) -> list[str]:
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["tick", "settle"])  # settle: solo liquidar (pasadas de madrugada)
+    parser.add_argument("command", choices=["tick", "settle", "combo"])  # settle: solo liquidar (madrugada); combo: publicar la combinada (env COMBO)
     command = parser.parse_args().command
     Base.metadata.create_all(engine)
     add_missing_columns()
-    if command == "settle":
+    if command == "combo":
+        print("Combinada:", combos.publish(os.environ.get("COMBO", "")))
+    elif command == "settle":
         print("Liquidar:", "hecho" if settle_now(datetime.now(UTC)) else "ningún partido acabado")
     else:
         print("Hecho:", ", ".join(tick()))
