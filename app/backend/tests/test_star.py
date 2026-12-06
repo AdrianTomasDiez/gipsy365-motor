@@ -39,12 +39,16 @@ def test_tweets_channel_gets_summary_and_threads_of_five(session, monkeypatch):
                             "price": 1.9, "bookmaker": "Winamax", "units": 1.0}) for i in range(7)]
     alerts.post_tweets(session, picks)
     # un mensaje por tweet: su resumen (de sus 5 picks) y sus tarjetas
-    assert len(sent) == 2 and sent[0][0].startswith("```\n🚨 PICKS NBA (01/12) 🚨 (1/2) 👇")
+    assert len(sent) == 2 and sent[0][0].startswith("```\n🚨 PICKS NBA (02/12) 🚨 (1/2) 👇")  # el día del partido (2:00), no la jornada
     assert sent[0][1] == 1 + 5 and sent[1][1] == 1 + 2
     assert {u for *_, u in sent} == {"https://discord.test/tweets-nba"}  # cada deporte, a su canal
     sent.clear()
     alerts.post_tweets(session, [("PICKS_FOOTBALL", picks[0][1] | {"game": picks[0][1]["game"] | {"sport": "football"}})])
     assert len(sent) == 1 and sent[0][2] == "https://discord.test/tweets-futbol"
+    sent.clear()
+    late = picks[0][1] | {"game": {"start_time": "2026-12-02T23:30:00+00:00", "sport": "nba"}}  # 00:30 del 03/12
+    alerts.post_tweets(session, [picks[0], ("PICKS_NBA", late)])
+    assert "🚨 PICKS NBA (02/12–03/12) 🚨" in sent[0][0]  # si mezcla días, los dos
 
 
 def test_tweet_is_deleted_when_all_its_picks_are_settled(session, monkeypatch):
