@@ -531,3 +531,18 @@ def test_price_state_shows_the_best_price_now_against_the_minimum(session):
     assert alerts._price_state(session, lg, now) == "✅ **1,80 en Winamax** (mín. 1,68)"
     assert "1,80 en Winamax" in alerts._open_picks(session, set(), now)
     assert alerts._open_picks(session, {lg.id}, now) == ""  # ya marcado: va en "En juego"
+
+
+def test_closing_uses_pinnacle_on_a_nearby_line(session):
+    start = datetime.now(UTC) + timedelta(minutes=5)
+    _setup(session, start=start)
+    lg = _log(session, line=4.5, sent_at=(start - timedelta(hours=3)).replace(tzinfo=None))
+    at = (start - timedelta(minutes=12)).replace(tzinfo=None)
+    for side, price in (("over", 1.70), ("under", 2.08)):  # Pinnacle solo da 3,5
+        session.add(Odds(game_id=1, market="player_points", player_id=1, line=3.5, side=side, bookmaker="Pinnacle",
+                         price=price, fetched_at=at))
+    session.commit()
+    _, prob = tracking.closing(session, lg, start)
+    over_35 = tracking.devig({"over": 1.70, "under": 2.08})["over"]
+    assert prob == pytest.approx(tracking.shifted_over(over_35, 3.5, 4.5)) and prob < over_35
+    assert tracking.shifted_over(0.5, 6.5, 6.5) == pytest.approx(0.5, abs=1e-6)  # misma línea: igual

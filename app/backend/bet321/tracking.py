@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from bet321.analysis.insights import hits
-from bet321.analysis.value import SHARP, devig, fair_probs, net_price, sides_for
+from bet321.analysis.value import SHARP, devig, fair_probs, net_price, poisson_over, sides_for
 from bet321.models import Game, Odds, PickBet, PickLog, PlayerGameStats
 from bet321.notify.card import stat_value
 from bet321.notify.discord import MARKETS, PROPS, bet_text
@@ -282,6 +282,44 @@ def outcome(market: str, side: str, line: float | None, home: int, away: int) ->
     return ("push" if margin + hcap == 0 else "win" if margin + hcap > 0 else "loss"), margin
 
 
+SHIFT_MAX = 2  # como mucho 2 de diferencia entre la línea de Pinnacle y la del pick
+
+
+def shifted_over(p_over: float, from_line: float, to_line: float) -> float:
+    """P(más de to_line) a partir de P(más de from_line), suponiendo que la estadística sigue una Poisson.
+    shortcut: Poisson se queda corta en la varianza de los puntos; vale para líneas cercanas (SHIFT_MAX)."""
+    lo, hi = 0.01, 200.0  # la media que da p_over en from_line (poisson_over crece con la media)
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if poisson_over(mid, from_line) < p_over else (lo, mid)
+    return poisson_over((lo + hi) / 2, to_line)
+
+
+def _sharp_other_line(session: Session, log_: PickLog, start: datetime) -> dict[str, float] | None:
+    """Probabilidad justa de Pinnacle en la línea del pick cuando Pinnacle da otra cercana (solo props de jugador):
+    su última descarga entre el pick y el inicio, la línea más cercana con los dos lados."""
+    if not log_.market.startswith("player_") or log_.line is None or log_.player_id is None:
+        return None
+    rows = session.scalars(select(Odds).where(
+        Odds.game_id == log_.game_id, Odds.market == log_.market, Odds.player_id == log_.player_id,
+        Odds.bookmaker == SHARP, Odds.line.between(log_.line - SHIFT_MAX, log_.line + SHIFT_MAX),
+        Odds.fetched_at < _naive(start), Odds.fetched_at > _naive(log_.sent_at),
+    )).all()  # fmt: skip
+    if not rows:
+        return None
+    latest = max(o.fetched_at for o in rows)
+    lines = defaultdict(dict)
+    for o in rows:
+        if o.fetched_at == latest:
+            lines[o.line][o.side] = o.price
+    both = [ln for ln, sides in lines.items() if {"over", "under"} <= sides.keys()]
+    if not both:
+        return None
+    line = min(both, key=lambda ln: abs(ln - log_.line))
+    over = shifted_over(devig(lines[line])["over"], line, log_.line)
+    return {"over": over, "under": 1 - over}
+
+
 def closing(session: Session, log_: PickLog, start: datetime) -> tuple[float | None, float | None]:
     """(cuota de cierre en la casa del pick, probabilidad justa de nuestro lado al cierre) con la última
     descarga de cada casa entre el envío del pick y el inicio. Si Pinnacle está al cierre, manda su
@@ -303,7 +341,7 @@ def closing(session: Session, log_: PickLog, start: datetime) -> tuple[float | N
     sides = sides_for(log_.market, books)
     if SHARP in books and all(s in books[SHARP] for s in sides):
         fair = devig({s: books[SHARP][s] for s in sides})
-    else:
+    elif not (fair := _sharp_other_line(session, log_, start)):  # Pinnacle en otra línea cercana, antes que el resto
         fair, _ = fair_probs(books, sides)
     if fair is None:
         sharp_rows = session.scalars(select(Odds).where(
