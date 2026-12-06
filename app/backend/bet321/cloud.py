@@ -1,4 +1,4 @@
-"""Gipsy365 en la nube: una pasada que el Worker de Cloudflare lanza cada 15 min, las 24 horas.
+"""Gipsy365 en la nube: una pasada que el Worker de Cloudflare lanza cada 5 min, las 24 horas.
 
 Uso: python -m bet321.cloud tick
 En cada pasada:
@@ -31,7 +31,7 @@ log = logging.getLogger(__name__)
 
 NBA_CLEAN = time(19, 0)  # el usuario: los hilos de la NBA de anoche se ven hasta las 19:00, antes de la jornada nueva
 MORNING = time(5, 0)  # hora de Madrid: el fútbol de ayer ya acabó; antes del primer resumen diario de la semana
-AHEAD = timedelta(minutes=15)  # una pasada cada 15 min: se actualiza en la pasada justo antes de la franja
+AHEAD = timedelta(minutes=5)  # una pasada cada 5 min: se actualiza en la pasada justo antes de la franja
 LATE = timedelta(minutes=15)  # o en la primera después, si GitHub se retrasó
 ODDSPAPI_TURNS = ["betway.es", "bwin.es"]  # se turnan la segunda casa de OddsPapi (Bet365 va siempre)
 # casas de prueba (solo referencia): 1 petición al día rotando para ver en cuál salen más picks antes de abrir cuenta

@@ -1,6 +1,6 @@
 """Radar: props que serían pick si su cuota sube un poco en Winamax, LeoVegas o Paf (las casas que el Worker puede
 mirar gratis). En cada pasada se le manda la lista al Worker de Cloudflare con la cuota a la que cada uno pasa a ser
-pick; el Worker las mira cada minuto y, si alguna llega, lanza una pasada sin esperar a la siguiente (cada 15 min).
+pick; el Worker las mira cada minuto y, si alguna llega, lanza una pasada sin esperar a la siguiente (cada 5 min).
 El Worker solo avisa: el que decide si es pick sigue siendo el motor, con todos sus filtros.
 """
 
