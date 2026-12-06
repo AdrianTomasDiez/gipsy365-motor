@@ -10,7 +10,7 @@ from sqlalchemy import delete, func, select
 from bet321.analysis.value import SPANISH_BOOKS
 from bet321.collectors import moviodds
 from bet321.db import Base, SessionLocal, engine
-from bet321.models import AlertSent, Game, Odds, PickLog, Player
+from bet321.models import AlertSent, Game, Injury, Odds, PickLog, Player
 from bet321.notify import card, discord, images, worker
 from bet321.odds_api import (
     FOOTBALL_PROP_STATS,
@@ -504,6 +504,84 @@ def withdraw_lost(now: datetime | None = None) -> int:
     if done:
         log.info("Withdrawn picks: %d", done)
     return done
+
+
+RISE = 0.05  # la mejor cuota sube al menos esto sobre la de salida (o sobre el último aviso): se explica en el pick
+RISE_FRESH = timedelta(minutes=40)  # solo cuotas de las últimas descargas (Winamax, Kambi y Kirolbet: cada 5 min)
+INJURY_ES = {"Out": "baja", "Doubtful": "duda", "Questionable": "duda", "Day-To-Day": "día a día"}
+
+
+def _line_prices(session, lg: PickLog, now: datetime) -> dict[str, tuple[float | None, float]]:
+    """Casa -> (cuota al salir el pick o None, cuota ahora) para la misma apuesta, solo casas españolas con cuota fresca."""
+    rows = session.scalars(select(Odds).where(
+        Odds.game_id == lg.game_id, Odds.market == lg.market, Odds.side == lg.side, Odds.bookmaker.in_(SPANISH_BOOKS),
+        Odds.player_id.is_(None) if lg.player_id is None else Odds.player_id == lg.player_id,
+        Odds.line.is_(None) if lg.line is None else Odds.line == lg.line,
+    ).order_by(Odds.fetched_at)).all()  # fmt: skip
+    before, last = {}, {}
+    for o in rows:
+        if o.fetched_at <= lg.sent_at or o.bookmaker not in before:
+            before[o.bookmaker] = o.price  # la última antes de salir el pick; si no hay, la primera después
+        last[o.bookmaker] = o
+    fresh = tracking._naive(now - RISE_FRESH)
+    return {b: (before.get(b), o.price) for b, o in last.items() if o.fetched_at >= fresh}
+
+
+def _rise_text(session, lg: PickLog, prices: dict[str, tuple[float | None, float]], book: str, price: float) -> str:
+    """El aviso dentro del pick: dónde sube, por qué puede ser, bajas y si sigue valiendo."""
+    moved = {b: now - was for b, (was, now) in prices.items() if was is not None}
+    up = [b for b, d in moved.items() if d >= 0.02]
+    down = [b for b, d in moved.items() if d <= -0.02]
+    lines = [f"📈 **Ha subido la cuota: {_c(price)} en {book}** (salió a {_c(lg.price)} en {lg.bookmaker})."]
+    lines.append("Casas ahora: " + " · ".join(
+        f"{b} {_c(now)}" + (f" ({'+' if now > was else ''}{_c(now - was)})" if was is not None and abs(now - was) >= 0.005 else "")
+        for b, (was, now) in sorted(prices.items(), key=lambda i: -i[1][1])))  # fmt: skip
+    market_wide = len(up) >= 2 and len(up) > len(down)
+    if market_wide:
+        lines.append("**Por qué:** sube en casi todas las casas: el mercado la ve **menos probable**. Suele ser por "
+                     "noticias (bajas, minutos, descansos): míralo antes de apostar más.")
+    elif down:
+        lines.append(f"**Por qué:** solo sube en {book}; {', '.join(down)} la bajan. No parece una noticia: es {book} "
+                     "que va por libre, y eso es justo una cuota mejor.")
+    else:
+        lines.append(f"**Por qué:** sube en {book} y el resto casi no se mueve: suele ser la casa ajustando su margen, "
+                     "no una noticia.")
+    if lg.player_id:
+        team = session.scalar(select(Player.team_id).where(Player.id == lg.player_id))
+        hurt = session.execute(select(Player.name, Injury.status).join(Injury, Injury.player_id == Player.id)
+                               .where(Injury.team_id == team)).all() if team else []  # fmt: skip
+        if hurt:
+            lines.append("Bajas de su equipo: " + ", ".join(f"{n} ({INJURY_ES.get(st, st)})" for n, st in hurt[:6]) + ".")
+    if lg.prudent_prob and lg.min_price:
+        edge = lg.prudent_prob * price - 1
+        if price >= lg.min_price and not market_wide:
+            lines.append(f"✅ **Sigue valiendo la pena** en {book} a {_c(price)}: ventaja {edge:+.0%} (mínimo {_c(lg.min_price)}).")
+        elif price >= lg.min_price:
+            lines.append(f"⚠️ **Con cuidado:** a {_c(price)} la ventaja sería {edge:+.0%}, pero si el mercado entero la ve "
+                         "menos probable, nuestra probabilidad también baja. Mejor no subir la apuesta.")
+    return "\n".join(lines)
+
+
+def explain_rises(now: datetime | None = None) -> int:
+    """Si la mejor cuota de un pick abierto sube RISE o más, explica dentro del pick por qué y si sigue valiendo
+    (también de los retirados: otra casa puede volver a darle valor). Un aviso por cada nueva subida de RISE."""
+    now = now or datetime.now(UTC)
+    told = 0
+    with SessionLocal() as s:
+        open_ = s.scalars(select(PickLog).join(Game, Game.id == PickLog.game_id).where(
+            PickLog.result.is_(None), PickLog.message_id.is_not(None), Game.start_time > tracking._naive(now))).all()  # fmt: skip
+        for lg in open_:
+            prices = _line_prices(s, lg, now)
+            if not prices:
+                continue
+            book, (_, price) = max(prices.items(), key=lambda i: i[1][1])
+            done = [float(k.rsplit(":", 1)[1]) for k in s.scalars(select(AlertSent.key).where(AlertSent.key.like(f"rise:{lg.id}:%")))]
+            if price < max([lg.price, *done]) + RISE - 1e-9:
+                continue
+            if discord.post_in_thread(lg.channel_id, _rise_text(s, lg, prices, book, price)):
+                _store(s, "PICKS", [f"rise:{lg.id}:{price:.2f}"])
+                told += 1
+    return told
 
 
 REPORTS_FROM = datetime(2026, 12, 1, 12, tzinfo=UTC)  # lo liquidado antes ya salió en el aviso de las 10:00

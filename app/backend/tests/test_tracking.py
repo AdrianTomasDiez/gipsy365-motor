@@ -462,3 +462,24 @@ def test_night_messages_are_silent():
     assert not discord.quiet(datetime(2026, 12, 7, 5, 0, tzinfo=UTC))  # lunes 6:00
     assert discord.quiet(datetime(2026, 12, 6, 7, 30, tzinfo=UTC))  # domingo 8:30: el fin de semana, hasta las 9
     assert not discord.quiet(datetime(2026, 12, 6, 22, 0, tzinfo=UTC))  # domingo 23:00
+
+
+def test_price_rise_is_explained_once_per_step(session, monkeypatch):
+    sent = []
+    monkeypatch.setattr(discord, "post_in_thread", lambda ch, text: sent.append(text) or True)
+    now = datetime.now(UTC)
+    _setup(session, start=now + timedelta(hours=3))
+    lg = _log(session, channel_id="t1", message_id="t1", bookmaker="LeoVegas", price=1.73, min_price=1.68,
+              prudent_prob=0.5956, sent_at=(now - timedelta(hours=5)).replace(tzinfo=None))
+    line = {"game_id": 1, "market": "player_points", "player_id": 1, "line": 8.5, "side": "over"}
+    for book, was, now_ in (("Winamax", 1.68, 1.80), ("LeoVegas", 1.75, 1.67), ("Paf", 1.75, 1.67)):
+        session.add(Odds(**line, bookmaker=book, price=was, fetched_at=(now - timedelta(hours=6)).replace(tzinfo=None)))
+        session.add(Odds(**line, bookmaker=book, price=now_, fetched_at=(now - timedelta(minutes=3)).replace(tzinfo=None)))
+    session.commit()
+    assert alerts.explain_rises(now) == 1
+    assert "1,80 en Winamax" in sent[0] and "solo sube en Winamax" in sent[0] and "Sigue valiendo" in sent[0]
+    assert alerts.explain_rises(now) == 0  # la misma subida no se repite
+    session.add(Odds(**line, bookmaker="Winamax", price=1.86, fetched_at=(now - timedelta(minutes=1)).replace(tzinfo=None)))
+    session.commit()
+    assert alerts.explain_rises(now) == 1 and "1,86" in sent[1]  # sube otro escalón: otro aviso
+    assert lg.id

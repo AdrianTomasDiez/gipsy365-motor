@@ -454,6 +454,12 @@ def strike(text: str) -> str:
     return "".join(c + "̶" if not c.isspace() else c for c in text)
 
 
+def post_in_thread(channel_id: str, text: str) -> bool:
+    """Un mensaje del bot dentro de la publicación de un pick (sin cambiar su título)."""
+    r = _bot("POST", f"/channels/{channel_id}/messages", {"content": text[:2000]})
+    return r is not None and r.is_success
+
+
 def note_pick(channel_id: str, message_id: str, name: str, text: str) -> bool:
     """Cambia un pick sin borrarlo (retirado, resultado): un mensaje dentro de su publicación y, en un foro, el título."""
     r = _bot("POST", f"/channels/{channel_id}/messages", {"content": text})
