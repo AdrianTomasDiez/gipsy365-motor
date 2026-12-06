@@ -38,3 +38,12 @@ def test_market_rows_read_game_and_player_lines():
         ("player_points", "over", 23.5, "Tyler Herro"): 1.90,  # escalera 1,82 y más/menos 1,90: la mejor
         ("player_points", "under", 23.5, "Tyler Herro"): 1.77,
     }  # fmt: skip
+
+
+def test_player_id_falls_back_to_a_unique_surname_in_the_game():
+    exact = {"tyler herro": 1}
+    roster = [("ace bailey", 2), ("wendell carter jr", 3), ("jalen williams", 4), ("cody williams", 5)]
+    assert kirolbet.player_id("Tyler Herro", exact, roster) == 1
+    assert kirolbet.player_id("Airious Bailey", exact, roster) == 2  # otro nombre de pila
+    assert kirolbet.player_id("Wendell Carter", exact, roster) == 3  # sin "Jr."
+    assert kirolbet.player_id("Jaylin Williams", exact, roster) is None  # dos Williams: no se adivina

@@ -74,6 +74,25 @@ def _player(name: str) -> str:
     return f"{first.strip()} {last.strip()}".strip()
 
 
+SUFFIXES = {"jr", "sr", "ii", "iii", "iv"}
+
+
+def _surname(key: str) -> str:
+    """Apellido de un nombre ya normalizado, sin "Jr." ni "III" (Kirolbet los quita)."""
+    words = [w for w in key.split() if w not in SUFFIXES]
+    return words[-1] if words else ""
+
+
+def player_id(name: str, exact: dict[str, int], roster: list[tuple[str, int]]) -> int | None:
+    """Por nombre exacto; si no, por apellido si solo lo tiene un jugador de los dos equipos del partido
+    (Kirolbet dice "Airious Bailey" por Ace Bailey, "Cameron Thomas" por Cam Thomas o quita el "Jr.")."""
+    key = _name_key(name)
+    if key in exact:
+        return exact[key]
+    same = [pid for k, pid in roster if _surname(k) == _surname(key)]
+    return same[0] if len(same) == 1 else None
+
+
 def market_rows(page: str, home: str, away: str) -> list[dict]:
     """Página de un partido -> filas de Odds sin game_id/fetched_at/bookmaker; "player" es el nombre o None."""
     rows = []
@@ -126,8 +145,11 @@ def sync() -> dict:
         log.warning("Kirolbet: %s", type(e).__name__)
         return {}
     with SessionLocal() as s:
-        players = {_name_key(p.name): p.id for p, sport in s.execute(
-            select(Player, Team.sport).outerjoin(Team, Team.id == Player.team_id)) if (sport or "nba") == "nba"}  # fmt: skip
+        rows = [(p, sport) for p, sport in s.execute(select(Player, Team.sport).outerjoin(Team, Team.id == Player.team_id))]
+        players = {_name_key(p.name): p.id for p, sport in rows if (sport or "nba") == "nba"}
+        teams = {}
+        for p, _ in rows:
+            teams.setdefault(p.team_id, []).append((_name_key(p.name), p.id))
         for ev in listed:
             if not fetched_at < ev["start"] < soon:
                 continue
@@ -142,11 +164,11 @@ def sync() -> dict:
             except httpx.HTTPError as e:
                 log.warning("Kirolbet event %s: %s", ev["id"], type(e).__name__)
                 continue
-            items = []
+            items, roster = [], teams.get(game.home_team_id, []) + teams.get(game.away_team_id, [])
             for r in market_rows(page, ev["home"], ev["away"]):
                 name = r.pop("player")
                 if name is not None:
-                    r["player_id"] = players.get(_name_key(name))
+                    r["player_id"] = player_id(name, players, roster)
                     if r["player_id"] is None:
                         counts["sin jugador"] += 1
                         missing.add(name)
