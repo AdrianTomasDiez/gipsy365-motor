@@ -530,6 +530,28 @@ def edit_message(url: str, message_id: str, embeds: list[dict]) -> bool:
     return r.status_code != 404
 
 
+def set_field(url: str, message_id: str, prefix: str, name: str, value: str, thread_id: str | None = None) -> bool:
+    """Pone (o cambia) un campo al principio del embed de un mensaje del webhook; el resto y la imagen se quedan.
+    prefix: cómo empieza el nombre del campo, para quitar el de antes (p. ej. "📈 Mejor cuota")."""
+    params = {"thread_id": thread_id} if thread_id else None
+    try:
+        r = httpx.get(f"{url}/messages/{message_id}", params=params, timeout=15)
+        embed = r.json()["embeds"][0] if r.is_success and r.json().get("embeds") else None
+        if embed is None:
+            return False
+        embed["fields"] = [{"name": name, "value": value, "inline": False},
+                           *(f for f in embed.get("fields", []) if not f["name"].startswith(prefix))]  # fmt: skip
+        if embed.get("image"):
+            embed["image"] = {"url": "attachment://card0.png"}  # la misma imagen que ya tiene
+        r = httpx.patch(f"{url}/messages/{message_id}", params=params, json={"embeds": [embed]}, timeout=15)
+    except httpx.HTTPError as e:
+        log.warning("Discord edit failed: %s", type(e).__name__)
+        return False
+    if r.is_error:
+        log.warning("Discord edit HTTP %s", r.status_code)
+    return r.is_success
+
+
 def edit_content(url: str, message_id: str, content: str) -> bool:
     """Cambia el texto de un mensaje del webhook (las imágenes se quedan)."""
     try:

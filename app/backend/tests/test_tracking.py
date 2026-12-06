@@ -4,7 +4,16 @@ import pytest
 from sqlalchemy import select
 
 from bet321 import tracking
-from bet321.models import Game, Odds, PickBet, PickLog, Player, PlayerGameStats, Team
+from bet321.models import (
+    AlertSent,
+    Game,
+    Odds,
+    PickBet,
+    PickLog,
+    Player,
+    PlayerGameStats,
+    Team,
+)
 from bet321.notify import alerts, discord
 
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)  # miércoles
@@ -467,6 +476,9 @@ def test_night_messages_are_silent():
 def test_price_rise_is_explained_once_per_step(session, monkeypatch):
     sent = []
     monkeypatch.setattr(discord, "post_in_thread", lambda ch, text: sent.append(text) or True)
+    fields = []
+    monkeypatch.setattr(discord, "set_field", lambda url, mid, prefix, name, value, thread_id=None: fields.append(value) or True)
+    monkeypatch.setenv("DISCORD_WEBHOOK_PICKS_NBA", "https://discord.test/picks")
     now = datetime.now(UTC)
     _setup(session, start=now + timedelta(hours=3))
     lg = _log(session, channel_id="t1", message_id="t1", bookmaker="LeoVegas", price=1.73, min_price=1.68,
@@ -478,6 +490,7 @@ def test_price_rise_is_explained_once_per_step(session, monkeypatch):
     session.commit()
     assert alerts.explain_rises(now) == 1
     assert "1,80 en Winamax" in sent[0] and "solo sube en Winamax" in sent[0] and "Sigue valiendo" in sent[0]
+    assert fields == ["**1,80 en Winamax** (salió a 1,73 en LeoVegas) · ✅ sigue valiendo (mínimo 1,68)"]  # y arriba del pick
     assert alerts.explain_rises(now) == 0  # la misma subida no se repite
     session.add(Odds(**line, bookmaker="Winamax", price=1.86, fetched_at=(now - timedelta(minutes=1)).replace(tzinfo=None)))
     session.commit()
@@ -485,16 +498,20 @@ def test_price_rise_is_explained_once_per_step(session, monkeypatch):
     assert lg.id
 
 
-def test_a_price_that_just_jumped_waits_for_the_next_download(session):
-    now = datetime.now(UTC).replace(tzinfo=None)
-    _setup(session, start=datetime.now(UTC) + timedelta(hours=3))
+
+def test_value_alert_says_when_its_price_changes(session, monkeypatch):
+    edits = []
+    monkeypatch.setattr(discord, "edit_content", lambda url, mid, text: edits.append(text) or True)
+    monkeypatch.setenv("DISCORD_WEBHOOK_NBA_VALUE", "https://discord.test/value")
+    now = datetime.now(UTC)
+    _setup(session, start=now + timedelta(hours=3))
     line = {"game_id": 1, "market": "totals", "line": 230.5, "side": "under", "bookmaker": "Paf"}
-    session.add(Odds(**line, price=1.98, fetched_at=now - timedelta(minutes=5)))
-    session.add(Odds(**line, price=2.14, fetched_at=now))  # salto en la última descarga
+    session.add(Odds(**line, price=2.14, fetched_at=(now - timedelta(minutes=6)).replace(tzinfo=None)))
+    session.add(AlertSent(key="valmsg:m1:2.14:1.95:value:1:totals:None:230.5:under:Paf", channel="NBA_VALUE", sent_at=now))
     session.commit()
-    item = {"game": {"id": 1}, "market": "totals", "line": 230.5, "side": "under", "bookmaker": "Paf", "player": None}
-    found = {"NBA_VALUE": [("k", 0.1, item)]}
-    assert alerts._blips(session, found) == {"k"}
-    session.query(Odds).filter(Odds.price == 2.14).update({"fetched_at": now + timedelta(minutes=5)})  # sigue ahí
+    assert alerts.update_values(now) == 0  # igual que al salir
+    session.add(Odds(**line, price=1.98, fetched_at=now.replace(tzinfo=None)))
     session.commit()
-    assert alerts._blips(session, found) == set()
+    assert alerts.update_values(now) == 1
+    assert "Ha bajado: Paf paga 1,98" in edits[0] and "ya no tiene valor" in edits[0]
+    assert alerts.update_values(now) == 0  # una vez por cambio

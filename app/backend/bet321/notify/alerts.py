@@ -159,7 +159,6 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
             moved = _moved(s, found_now)
         if not dry_run:
             moved |= _stale(s, found_now)
-            moved |= _blips(s, found_now)  # una cuota que acaba de subir: a ver si se mantiene
         for channel, items in found_now.items():
             items = sorted((i for i in items if i[0] not in seen and i[0] not in moved), key=lambda i: -i[1])
             if channel in PICK_CHANNELS.values():  # los de más ventaja hasta el tope de unidades de la jornada
@@ -213,6 +212,8 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
                     break  # el resto se reintenta en la próxima ejecución
                 result[channel].append(key)
                 marks.append(f"msg:{channel}:{where[1]}:{_kickoff(item)}")
+                if key.startswith("value:"):  # para editarlo si la cuota cambia (update_values)
+                    marks.append(f"valmsg:{where[1]}:{item['price']}:{item['fair_price']}:{key}")
             _store(s, channel, result[channel] + marks)
         if not dry_run and sent_picks:
             _post_star(s, sent_picks)
@@ -507,6 +508,7 @@ def withdraw_lost(now: datetime | None = None) -> int:
     return done
 
 
+BEST_FIELD = "📈 Mejor cuota"
 RISE = 0.05  # la mejor cuota sube al menos esto sobre la de salida (o sobre el último aviso): se explica en el pick
 RISE_FRESH = timedelta(minutes=40)  # solo cuotas de las últimas descargas (Winamax, Kambi y Kirolbet: cada 5 min)
 INJURY_ES = {"Out": "baja", "Doubtful": "duda", "Questionable": "duda", "Day-To-Day": "día a día"}
@@ -579,10 +581,65 @@ def explain_rises(now: datetime | None = None) -> int:
             done = [float(k.rsplit(":", 1)[1]) for k in s.scalars(select(AlertSent.key).where(AlertSent.key.like(f"rise:{lg.id}:%")))]
             if price < max([lg.price, *done]) + RISE - 1e-9:
                 continue
-            if discord.post_in_thread(lg.channel_id, _rise_text(s, lg, prices, book, price)):
+            text = _rise_text(s, lg, prices, book, price)
+            if discord.post_in_thread(lg.channel_id, text):
                 _store(s, "PICKS", [f"rise:{lg.id}:{price:.2f}"])
                 told += 1
+                if url := _webhook(PICK_CHANNELS[lg.sport]):  # y en el mensaje principal, arriba del todo
+                    worth = "Sigue valiendo" in text  # lo mismo que dice el mensaje de dentro
+                    value = f"**{_c(price)} en {book}** (salió a {_c(lg.price)} en {lg.bookmaker})" + (
+                        f" · ✅ sigue valiendo (mínimo {_c(lg.min_price)})" if worth else " · ⚠️ con cuidado: mira el hilo")
+                    discord.set_field(url, lg.message_id, BEST_FIELD, f"{BEST_FIELD} ahora", value,
+                                      thread_id=lg.channel_id if lg.channel_id == lg.message_id else None)
     return told
+
+
+def _value_text(book: str, sent: float, fair: float, now: float | None) -> str:
+    """Lo que se pone encima de un aviso de value cuando su cuota cambia."""
+    when = datetime.now(MADRID).strftime("%H:%M")
+    if now is None:
+        return f"❌ **{book} ya no ofrece esta apuesta** (salió a {_c(sent)}) · {when}"
+    worth = now / fair - 1 >= VALUE_MIN_EV
+    icon, verb = ("📈", "Ha subido") if now > sent else ("📉", "Ha bajado")
+    tail = "sigue con valor" if worth else f"**ya no tiene valor** (por debajo de {_c(fair * (1 + VALUE_MIN_EV))})"
+    return f"{icon} **{verb}: {book} paga {_c(now)}** (salió a {_c(sent)}) · {tail} · {when}"
+
+
+def update_values(now: datetime | None = None) -> int:
+    """Avisos de value aún no empezados: si la cuota de su casa cambia (o la quita), se dice encima del aviso.
+    Los avisos salen en cuanto se ven (el usuario, 06/12: mejor tener margen y comprobarla él)."""
+    now = now or datetime.now(UTC)
+    edited = 0
+    with SessionLocal() as s:
+        shown = {}
+        for k in s.scalars(select(AlertSent.key).where(AlertSent.key.like("valnow:%"))):
+            _, mid, price = k.split(":")
+            shown[mid] = price
+        since = tracking._naive(now - timedelta(days=2))
+        rows = s.execute(select(AlertSent.key, AlertSent.channel).where(
+            AlertSent.key.like("valmsg:%"), AlertSent.sent_at >= since)).all()  # fmt: skip
+        for key, channel in rows:
+            _, mid, sent, fair, ref = key.split(":", 4)
+            _, game, market, player, line, side, book = ref.split(":")
+            start = s.scalar(select(Game.start_time).where(Game.id == int(game)))
+            if start is None or start <= tracking._naive(now) or not (url := _webhook(channel)):
+                continue
+            o = s.scalar(select(Odds).where(
+                Odds.game_id == int(game), Odds.market == market, Odds.side == side, Odds.bookmaker == book,
+                Odds.player_id.is_(None) if player == "None" else Odds.player_id == int(player),
+                Odds.line.is_(None) if line == "None" else Odds.line == float(line),
+            ).order_by(Odds.id.desc()).limit(1))  # fmt: skip
+            latest = s.scalar(select(func.max(Odds.fetched_at)).where(Odds.game_id == int(game), Odds.bookmaker == book))
+            gone = o is None or (book in tracking.GONE_BOOKS and latest - o.fetched_at > tracking.GONE_AFTER)
+            now_price = None if gone else o.price
+            mark = "gone" if gone else f"{now_price:.2f}"
+            if mark == shown.get(mid, f"{float(sent):.2f}"):
+                continue
+            if discord.edit_content(url, mid, _value_text(book, float(sent), float(fair), now_price)):
+                s.execute(delete(AlertSent).where(AlertSent.key == f"valnow:{mid}:{shown.get(mid)}"))
+                _store(s, channel, [f"valnow:{mid}:{mark}"])
+                edited += 1
+    return edited
 
 
 REPORTS_FROM = datetime(2026, 12, 1, 12, tzinfo=UTC)  # lo liquidado antes ya salió en el aviso de las 10:00
@@ -886,33 +943,6 @@ def _moved(s, found: dict) -> set[str]:
         return set()
     last = last.replace(tzinfo=UTC)
     return {key for key, item in items if (t := moviodds.last_change(matches, item)) and t > last}
-
-
-BLIP_BOOKS = ("Winamax", "LeoVegas", "Paf", "Kirolbet")  # se descargan en cada pasada
-BLIP_HOLD = timedelta(minutes=8)  # una cuota que acaba de subir tiene que seguir en la descarga siguiente (5 min)
-
-
-def _blips(s, found: dict) -> set[str]:
-    """Claves de avisos y picks cuya cuota acaba de subir en la última descarga de su casa: esperan a la pasada
-    siguiente para ver si se mantiene (el 06/12 Paf dio 2,14 unos minutos y el aviso salió con una cuota que ya no
-    estaba). store_odds_snapshot guarda una fila nueva solo si la cuota cambia y mueve fetched_at si sigue igual."""
-    out = set()
-    for channel, rows in found.items():
-        if channel == "SUREBETS":
-            continue
-        for key, _, item in rows:
-            if item.get("bookmaker") not in BLIP_BOOKS:
-                continue
-            player = (item.get("player") or {}).get("id")
-            last, prev = (list(s.scalars(select(Odds).where(
-                Odds.game_id == item["game"]["id"], Odds.market == item["market"], Odds.side == item["side"],
-                Odds.bookmaker == item["bookmaker"],
-                Odds.player_id.is_(None) if player is None else Odds.player_id == player,
-                Odds.line.is_(None) if item.get("line") is None else Odds.line == item["line"],
-            ).order_by(Odds.id.desc()).limit(2))) + [None, None])[:2]  # fmt: skip
-            if last and prev and last.price > prev.price and last.fetched_at - prev.fetched_at < BLIP_HOLD:
-                out.add(key)
-    return out
 
 
 def _stale(s, found: dict, now: datetime | None = None) -> set[str]:
