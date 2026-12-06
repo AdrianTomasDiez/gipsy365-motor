@@ -73,7 +73,7 @@ def _finished(now: datetime) -> set[str]:
 
 def settle_now(now: datetime) -> bool:
     """Resultados de hoy y ayer (ESPN) solo de los deportes con partidos acabados, y liquidar."""
-    finished = _finished(now)
+    finished = _finished(now) | combos.pending_sports(now)
     today = now.date()
     if "nba" in finished:
         sch._step(espn_nba.sync_recent, 1, 0)
@@ -160,7 +160,8 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(alerts.safe_send_alerts)  # picks nuevos en cada pasada (los de Bet365, Betway o bwin, confirmados con OddsPapi)
     sch._step(alerts.check_placed)  # ✅ en vivo y las que guardó el Worker con el PC apagado
     sch._step(alerts.update_panels)  # el panel de balance de cada uno, con lo que tiene en juego
-    sch._step(combos.drafts, now)  # borrador de la combinada del día (fútbol desde las 11:00, NBA desde las 17:00)
+    sch._step(combos.drafts, now)  # borrador de la combinada del día en cuanto la hay (o una mejor)
+    sch._step(combos.settle, now)  # combinadas publicadas: ✅/❌ y balance de las fun bets
     sch._step(alerts.clean_channels, now)  # fuera de los canales los avisos de partidos ya empezados y lo viejo
     sch._step(report_status)  # el panel de estado del Worker enseña las peticiones de OddsPAPI que quedan
     return did + ["Winamax", "LeoVegas y Paf", "bajas", "picks", "✅", "limpieza"]

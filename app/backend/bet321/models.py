@@ -164,7 +164,7 @@ class PickBet(Base):
 
 
 class Combo(Base):
-    """Combinada "fun bet" del día (Winamax): borrador en el canal privado y, al publicarla, la cuota y la freebet."""
+    """Combinada "fun bet" del día (Winamax): borrador en el canal privado y, al publicarla, la cuota final."""
 
     __tablename__ = "combos"
 
@@ -175,5 +175,8 @@ class Combo(Base):
     legs: Mapped[list] = mapped_column(JSON)
     draft_message_id: Mapped[str | None]
     price: Mapped[float | None]  # cuota final que dio Winamax al montarla
-    stake: Mapped[float | None]  # euros de la freebet
+    stake: Mapped[float | None]  # sin uso desde el 06/12 (era la freebet): la tarjeta enseña el retorno con 10 €
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    message_id: Mapped[str | None]  # la tarjeta publicada, para marcarla al liquidar
+    result: Mapped[str | None]  # win / loss / void
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -498,6 +498,18 @@ def edit_message(url: str, message_id: str, embeds: list[dict]) -> bool:
     return r.status_code != 404
 
 
+def edit_content(url: str, message_id: str, content: str) -> bool:
+    """Cambia el texto de un mensaje del webhook (las imágenes se quedan)."""
+    try:
+        r = httpx.patch(f"{url}/messages/{message_id}", json={"content": content}, timeout=15)
+    except httpx.HTTPError as e:
+        log.warning("Discord edit failed: %s", type(e).__name__)
+        return False
+    if r.is_error:
+        log.warning("Discord edit HTTP %s", r.status_code)
+    return r.is_success
+
+
 def react(channel_id: str, message_id: str) -> None:
     _bot("PUT", f"/channels/{channel_id}/messages/{message_id}/reactions/{quote(PLACED)}/@me")
 
