@@ -97,3 +97,20 @@ def test_tweets_go_with_the_tweeted_button_and_are_deleted_by_the_bot(monkeypatc
     monkeypatch.setattr(discord, "_bot", lambda *a, **k: R(403))  # uno de antes, del webhook: el bot no puede
     monkeypatch.setattr(discord, "delete_message", lambda url, mid: mid == "old")
     assert discord.delete_tweet("https://hook", "old") is True
+
+
+def test_star_is_deleted_when_its_pick_is_withdrawn(session, monkeypatch):
+    deleted = []
+    monkeypatch.setenv("DISCORD_WEBHOOK_STAR_NBA", "https://discord.test/star-nba")
+    monkeypatch.setattr(alerts.discord, "pick_embed", lambda p: {"title": "x"})
+    monkeypatch.setattr(alerts.discord, "bet_text", lambda p: "x")
+    monkeypatch.setattr(alerts, "_image", lambda *a: None)
+    monkeypatch.setattr(alerts.discord, "delete_message", lambda url, mid, **k: deleted.append(mid) or True)
+    monkeypatch.setattr(alerts.discord, "send_one", lambda url, embed, image=None: ("c", "m1"))
+    alerts._post_star(session, [("PICKS_NBA", _pick(0.2) | {"log_id": 7})])
+    alerts._drop_star(session, type("L", (), {"id": 8})())  # otro pick: la estrella sigue
+    assert deleted == []
+    alerts._drop_star(session, type("L", (), {"id": 7})())
+    assert deleted == ["m1"]
+    keys = set(session.scalars(alerts.select(alerts.AlertSent.key)))
+    assert not any(k.startswith("star") for k in keys)  # la jornada puede tener otra estrella

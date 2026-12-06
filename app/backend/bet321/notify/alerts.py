@@ -290,7 +290,19 @@ def _post_star(session, sent: list[tuple[str, dict]]) -> None:
             for old in list(session.scalars(select(AlertSent.key).where(AlertSent.key.like(f"star-msg:{sport}:%")))):
                 if discord.delete_message(url, old.rsplit(":", 1)[-1]):
                     session.execute(delete(AlertSent).where(AlertSent.key == old))
-            _store(session, star, [key, f"star-msg:{sport}:{where[1]}"])
+            mine = [f"star-of:{pick['log_id']}:{sport}:{day}:{where[1]}"] if pick.get("log_id") else []
+            _store(session, star, [key, f"star-msg:{sport}:{where[1]}", *mine])
+
+
+def _drop_star(session, lg: PickLog) -> None:
+    """Si el pick retirado era la ⭐ de su jornada, la estrella se borra y la jornada puede tener otra."""
+    for key in list(session.scalars(select(AlertSent.key).where(AlertSent.key.like(f"star-of:{lg.id}:%")))):
+        _, _, sport, day, mid = key.split(":")
+        url = _webhook("STAR_NBA" if sport == "nba" else "STAR_FOOTBALL")
+        if url and discord.delete_message(url, mid):
+            gone = [key, f"star-msg:{sport}:{mid}", f"star:{sport}:{day}"]
+            session.execute(delete(AlertSent).where(AlertSent.key.in_(gone)))
+            session.commit()
 
 
 def post_history(session, done: list, now: datetime | None = None) -> bool:
@@ -477,6 +489,7 @@ def withdraw_lost(now: datetime | None = None) -> int:
             if discord.note_pick(lg.channel_id, lg.message_id, "❌ " + discord.strike(_post_name(lg)), reason):
                 lg.withdrawn_at = now
                 s.commit()
+                _drop_star(s, lg)
                 done += 1
         for lg in tracking.gone_lines(s, now):
             if not lg.message_id:
@@ -486,6 +499,7 @@ def withdraw_lost(now: datetime | None = None) -> int:
             if discord.note_pick(lg.channel_id, lg.message_id, "❌ " + discord.strike(_post_name(lg)), reason):
                 lg.withdrawn_at = now
                 s.commit()
+                _drop_star(s, lg)
                 done += 1
     if done:
         log.info("Withdrawn picks: %d", done)
