@@ -1,13 +1,15 @@
-"""Combinadas "fun bet" de Winamax: una de NBA y otra de fútbol al día, con los logros de los jugadores.
+"""Combinadas "fun bet" de Winamax con los logros de los jugadores: varias al día por deporte, una por cuota objetivo
+(x20, x50, x100, x300), sin límite por partido ni por jugador (MyMatch).
 
 En cuanto hay combinada (y el dueño está despierto), el motor manda un borrador con botón "Publicar" a un canal privado
-(con el bot: un webhook no puede llevar botones); si más tarde sale una mejor (más selecciones) o empieza un partido
-del borrador, lo cambia por uno nuevo. El dueño la monta en Winamax, pulsa el botón y escribe la cuota final en el
+(con el bot: un webhook no puede llevar botones); si más tarde sale una bastante mejor (más probable) o empieza un
+partido del borrador, lo cambia por uno nuevo. El dueño la monta en Winamax, pulsa el botón y escribe la cuota final en el
 Worker de Cloudflare, que lanza el workflow en modo combo (COMBO="<id>:<cuota>") para publicar la tarjeta en el canal
 público. Al acabar sus partidos se liquida sola: ✅/❌ en la tarjeta y un mensaje con el balance de las fun bets.
 """
 
 import logging
+import math
 import os
 import re
 from datetime import UTC, date, datetime, time, timedelta
@@ -28,9 +30,11 @@ MADRID = card.MADRID
 NBA_BETS = {"player_points": "PUNTOS", "player_rebounds": "REBOTES", "player_assists": "ASISTENCIAS",
             "player_threes": "TRIPLES", "player_steals": "ROBOS", "player_blocks": "TAPONES"}  # fmt: skip
 FOOTBALL_BETS = {"player_goals": "MARCA", "player_shots_on_target": "TIROS A PUERTA"}
-MIN_PRICE, MAX_PRICE, MIN_PROB = 1.30, 2.20, 0.60
-MAX_LEGS, MIN_LEGS = {"nba": 4, "football": 3}, 3
-PER_GAME = 2  # el usuario: en MyMatch se combinan logros del mismo partido (Winamax recalcula la cuota al montarla)
+MIN_PRICE, MAX_PRICE, MIN_PROB = 1.25, 3.00, 0.55
+MIN_VALUE = 1.0  # el usuario: selecciones con valor (prob. x cuota >= 1 según nuestras estadísticas)
+TARGETS = (20, 50, 100, 300)  # el usuario: cuotas medio altas, varias al día (cada una se monta o no)
+MAX_LEGS, MIN_LEGS = 15, 3
+BETTER = 1.2  # un borrador se cambia si sale una combinada un 20 % más probable para la misma cuota objetivo
 STAKE = card.COMBO_STAKE  # la tarjeta y el balance cuentan 10 € por combinada
 TITLES = {"nba": "Combinada NBA", "football": "Combinada fútbol"}
 WEBHOOKS = {"nba": "DISCORD_WEBHOOK_COMBOS_NBA", "football": "DISCORD_WEBHOOK_COMBOS_FOOTBALL"}
@@ -51,9 +55,9 @@ def _bet(sport: str, market: str, line: float) -> str | None:
     return f"+{n} TIROS A PUERTA" if market == "player_shots_on_target" else None
 
 
-def pick_legs(session, sport: str, day: date) -> list[dict]:
-    """Selecciones de la combinada: logros de Winamax (cuota 1,30-2,20) con prob. >= 0,60, las de más prob., hasta 2
-    por partido (MyMatch) y una por jugador. Lista vacía si no llegan a 3."""
+def candidates(session, sport: str, day: date) -> list[dict]:
+    """Selecciones posibles: logros de Winamax (cuota 1,25-3,00) con prob. >= 0,55 y valor, una por jugador y mercado
+    (+20 y +25 puntos del mismo jugador sobran juntas). En MyMatch valen del mismo partido y del mismo jugador."""
     start, end = _window(sport, day)
     rows = [a for a, _ in prop_rows(session, sport, within=timedelta(hours=48))  # mismo análisis y bajas que los picks
             if a["side"] == "over" and start <= datetime.fromisoformat(a["game"]["start_time"]) < end]  # fmt: skip
@@ -64,27 +68,47 @@ def pick_legs(session, sport: str, day: date) -> list[dict]:
         for o, _ in _latest(session, Odds.game_id.in_({a["game"]["id"] for a in rows}), Odds.bookmaker == winamax.BOOKMAKER)
         if o.side == "over" and o.player_id and (o.ref == winamax.LOGRO if sport == "nba" else o.market in FOOTBALL_BETS)
     }  # fmt: skip
-    found = []
+    found = {}
     for a in rows:
         price = prices.get((a["game"]["id"], a["market"], a["player"]["id"], a["line"]))
         bet = _bet(sport, a["market"], a["line"])
-        if price and bet and MIN_PRICE <= price <= MAX_PRICE and a["prob"] >= MIN_PROB:
-            found.append((a, price, bet))
-    legs, per_game, players = [], {}, set()
-    for a, price, bet in sorted(found, key=lambda x: -x[0]["prob"]):
-        g = a["game"]
-        if per_game.get(g["id"], 0) == PER_GAME or a["player"]["id"] in players:
+        if not (price and bet and MIN_PRICE <= price <= MAX_PRICE and a["prob"] >= MIN_PROB and a["prob"] * price >= MIN_VALUE):
             continue
-        per_game[g["id"]] = per_game.get(g["id"], 0) + 1
-        players.add(a["player"]["id"])
+        g, key = a["game"], (a["player"]["id"], a["market"])
+        if key in found and found[key]["prob"] >= a["prob"]:
+            continue
         rates = {k: [h, n] for k, h, n, *_ in a.get("rates", []) if k in ("L5", "L10", "L20")}  # para la tarjeta
-        legs.append({"name": a["player"]["name"], "bet": bet, "price": price, "prob": round(a["prob"], 3), "rates": rates,
-                     "market": a["market"], "line": a["line"], "player_id": a["player"]["id"], "game_id": g["id"],
-                     "home": g["home"]["short_name"], "away": g["away"]["short_name"], "home_id": g["home"]["id"],
-                     "away_id": g["away"]["id"]})  # fmt: skip
-        if len(legs) == MAX_LEGS[sport]:
-            break
-    return legs if len(legs) >= MIN_LEGS else []
+        found[key] = {"name": a["player"]["name"], "bet": bet, "price": price, "prob": round(a["prob"], 3), "rates": rates,
+                      "market": a["market"], "line": a["line"], "player_id": a["player"]["id"], "game_id": g["id"],
+                      "home": g["home"]["short_name"], "away": g["away"]["short_name"], "home_id": g["home"]["id"],
+                      "away_id": g["away"]["id"]}  # fmt: skip
+    return list(found.values())
+
+
+def _odds(legs: list[dict]) -> float:
+    return math.prod(leg["price"] for leg in legs)
+
+
+def _prob(legs: list[dict]) -> float:
+    return math.prod(leg["prob"] for leg in legs)
+
+
+def build(cands: list[dict], target: float) -> list[dict]:
+    """La combinada más probable que llega a la cuota objetivo: primero las selecciones que menos probabilidad cuestan
+    por cada punto de cuota (ln prob / ln cuota). [] si no se llega con 15 o hay menos de 3.
+    shortcut: cuota estimada = producto de las sueltas; MyMatch la recalcula por la relación entre selecciones."""
+    legs = []
+    for leg in sorted(cands, key=lambda c: -math.log(c["prob"]) / math.log(c["price"])):
+        legs.append(leg)
+        if _odds(legs) >= target:
+            return sorted(legs, key=lambda c: -c["prob"]) if MIN_LEGS <= len(legs) <= MAX_LEGS else []
+    return []
+
+
+def pick_combos(session, sport: str, day: date) -> dict[int, list[dict]]:
+    """Una combinada por cuota objetivo a la que se llega."""
+    cands = candidates(session, sport, day)
+    return {t: legs for t in TARGETS if (legs := build(cands, t))}
 
 
 def _with_images(session, sport: str, legs: list[dict]) -> list[dict]:
@@ -104,23 +128,22 @@ def render(session, combo: Combo) -> bytes:
     return card.render_combo(TITLES[combo.sport], f"{combo.day:%d/%m}", legs, price=combo.price)
 
 
-def post_draft(sport: str, day: date, legs: list[dict] | None = None, note: str = "") -> bool:
-    """Manda el borrador con el botón "Publicar" (legs: ya elegidas; si no, se eligen). False si hay que reintentar."""
+def post_draft(sport: str, day: date, target: int, legs: list[dict], note: str = "") -> bool:
+    """Manda el borrador con el botón "Publicar". False si hay que reintentar."""
     channel = os.environ.get("DISCORD_COMBO_DRAFT_CHANNEL")
     if not channel:
         log.warning("DISCORD_COMBO_DRAFT_CHANNEL missing: no %s combo draft", sport)
         return False
     with SessionLocal() as s:
-        legs = legs if legs is not None else pick_legs(s, sport, day)
-        if not legs:
-            log.info("No %s combo for %s (fewer than %d legs)", sport, day, MIN_LEGS)
-            return True
-        combo = Combo(sport=sport, day=day, legs=legs)
+        combo = Combo(sport=sport, day=day, legs=legs, target=target)
         s.add(combo)
         s.flush()
         title = "NBA" if sport == "nba" else "de fútbol"
+        est = f"{_odds(legs):.0f}"
         payload = {
-            "content": f"{note}Borrador de la combinada {title} ({day:%d/%m}). Móntala en Winamax y pulsa Publicar.",
+            "content": f"{note}Borrador de la combinada {title} x{target} ({day:%d/%m}): {len(legs)} selecciones, cuota "
+                       f"estimada {est} y {_prob(legs):.0%} de acertarla según nuestras estadísticas. Móntala en Winamax y "
+                       f"pulsa Publicar si la juegas.",
             "components": [{"type": 1, "components": [{"type": 2, "style": 3, "label": "Publicar", "custom_id": f"combo:{combo.id}"}]}],
         }  # fmt: skip
         r = discord._bot("POST", f"/channels/{channel}/messages", payload,
@@ -139,30 +162,35 @@ def _started(s, legs: list[dict], now: datetime) -> bool:
 
 
 def drafts(now: datetime) -> None:
-    """En cada pasada: el borrador de cada deporte en cuanto hay combinada (no de noche: el dueño duerme). Si aún no
-    se ha publicado y sale una con más selecciones, o ya empezó un partido de la del borrador, se cambia por la nueva."""
+    """En cada pasada: un borrador por deporte y cuota objetivo en cuanto se llega a ella (no de noche: el dueño
+    duerme). Un borrador sin publicar con un partido ya empezado se borra (ya no se puede montar) y, si sale una
+    combinada un 20 % más probable para la misma cuota, se cambia por ella."""
     madrid = now.astimezone(MADRID)
     today = madrid.date()
-    with SessionLocal() as s:  # borradores de días pasados que no se publicaron: fuera
-        for combo in s.scalars(select(Combo).where(Combo.day < today, Combo.draft_message_id.is_not(None))):
-            _delete_draft(combo)
+    with SessionLocal() as s:  # fuera: borradores de días pasados y los que ya no se pueden montar
+        for combo in s.scalars(select(Combo).where(Combo.posted_at.is_(None), Combo.draft_message_id.is_not(None))):
+            if combo.day < today or _started(s, combo.legs, now):
+                _delete_draft(combo)
         s.commit()
     if discord.quiet(now):
         return
     for sport in TITLES:
         with SessionLocal() as s:
-            last = s.scalars(select(Combo).where(Combo.sport == sport, Combo.day == today).order_by(Combo.id.desc())).first()
-            if last and last.posted_at:
-                continue
-            legs = pick_legs(s, sport, today)
-            if not legs or (last and len(legs) <= len(last.legs) and not _started(s, last.legs, now)):
-                continue
-            note = ""
-            if last:  # el borrador de antes ya no vale: fuera, y el nuevo lo dice
-                _delete_draft(last)
-                s.commit()
-                note = "🔄 Cambiada: ya empezó un partido. " if _started(s, last.legs, now) else f"🔄 Ahora con {len(legs)} selecciones. "
-        post_draft(sport, today, legs, note)
+            combos = pick_combos(s, sport, today)
+            last = {c.target: c for c in s.scalars(select(Combo).where(Combo.sport == sport, Combo.day == today).order_by(Combo.id))}
+            todo = []
+            for target, legs in combos.items():
+                old = last.get(target)
+                if old and (old.posted_at or (old.draft_message_id and _prob(legs) < _prob(old.legs) * BETTER)):
+                    continue  # ya jugada, o la del borrador sigue valiendo
+                if old and old.draft_message_id:
+                    _delete_draft(old)
+                    s.commit()
+                    todo.append((target, legs, f"🔄 Mejor: {_prob(old.legs):.0%} → {_prob(legs):.0%}. "))
+                else:
+                    todo.append((target, legs, "🔄 Cambiada: ya empezó un partido. " if old else ""))
+        for target, legs, note in todo:
+            post_draft(sport, today, target, legs, note)
 
 
 def parse(value: str) -> tuple[int, float]:
@@ -195,7 +223,8 @@ def publish(value: str) -> str:
             raise SystemExit(f"Combo {cid} not found")
         if combo.posted_at is not None:
             return "ya publicada"
-        newer = s.scalar(select(Combo.id).where(Combo.sport == combo.sport, Combo.day == combo.day, Combo.id > combo.id))
+        newer = s.scalar(select(Combo.id).where(Combo.sport == combo.sport, Combo.day == combo.day, Combo.target == combo.target,
+                                                Combo.id > combo.id))  # fmt: skip
         if newer:
             return f"sustituida por la {newer}"  # botón de un borrador viejo: vale el nuevo
         url = os.environ.get(WEBHOOKS[combo.sport])

@@ -645,7 +645,7 @@ def render_combo(title: str, date_label: str, legs: list[dict], book: str = "Win
     y, si se sabe, "rates" ({"L5": [aciertos, partidos], ...}) y "prob" (para la cuota estimada).
     """
     final = price is not None
-    W, m, row_h, r0, top = 1200, 44, 118, 46, 168
+    W, m, row_h, r0, top = 1200, 44, 118 if len(legs) <= 6 else 100, 46, 168  # con muchas selecciones, más juntas
     rows_top = top + 44  # cabeceras de las columnas
     foot_h = 150 if final else 80
     bottom = rows_top + row_h * len(legs) + foot_h

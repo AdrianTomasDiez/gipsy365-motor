@@ -177,6 +177,7 @@ class Combo(Base):
     price: Mapped[float | None]  # cuota final que dio Winamax al montarla
     stake: Mapped[float | None]  # sin uso desde el 06/12 (era la freebet): la tarjeta enseña el retorno con 10 €
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    target: Mapped[int | None]  # cuota objetivo (x20, x50...): varias combinadas al día por deporte
     message_id: Mapped[str | None]  # la tarjeta publicada, para marcarla al liquidar
     result: Mapped[str | None]  # win / loss / void
     settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

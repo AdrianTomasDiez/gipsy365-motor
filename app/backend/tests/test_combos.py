@@ -33,30 +33,39 @@ def _analysis(game, player, prob, start=NIGHT, market="player_points", line=19.5
             "player": {"id": player, "name": f"P{player}"}, "market": market, "line": line, "side": side, "prob": prob}
 
 
-def test_pick_legs_two_per_game_only_logros_and_filters(session, monkeypatch):
+def test_candidates_only_logros_with_value_and_one_per_player_market(session, monkeypatch):
     _seed(session)
-    session.add(Player(id=13, team_id=1, name="P13"))
-    session.flush()
     _odds(session, 1, 11, 1.50)
-    _odds(session, 1, 12, 1.60)  # mismo partido: entra (MyMatch, hasta 2 por partido)
-    _odds(session, 1, 13, 1.45)  # la tercera del mismo partido: fuera
+    _odds(session, 1, 11, 2.40, line=24.5)  # mismo jugador y mercado, menos prob.: sobra
+    _odds(session, 1, 11, 1.60, market="player_rebounds", line=4.5)  # mismo jugador, otro mercado: entra (MyMatch)
+    _odds(session, 1, 12, 1.60)  # mismo partido: entra
     _odds(session, 2, 21, 1.80, ref=None)  # 2 vías: no se combina
-    _odds(session, 2, 22, 2.00)
-    _odds(session, 3, 31, 2.50)  # cuota fuera de 1,30-2,20
-    _odds(session, 3, 32, 1.40)
-    _odds(session, 4, 41, 1.70)  # prob. < 0,60
+    _odds(session, 2, 22, 3.50)  # cuota > 3,00
+    _odds(session, 3, 31, 1.40)  # sin valor: 0,65 x 1,40 < 1
+    _odds(session, 4, 41, 1.90)  # prob. < 0,55
     session.commit()
-    rows = [_analysis(1, 11, 0.80), _analysis(1, 12, 0.70), _analysis(1, 13, 0.78), _analysis(2, 21, 0.90), _analysis(2, 22, 0.65),
-            _analysis(3, 31, 0.95), _analysis(3, 32, 0.75), _analysis(4, 41, 0.55),
-            _analysis(4, 42, 0.99, start=NIGHT + timedelta(days=1))]  # otro día
+    rows = [_analysis(1, 11, 0.80), _analysis(1, 11, 0.50, line=24.5), _analysis(1, 11, 0.70, market="player_rebounds", line=4.5),
+            _analysis(1, 12, 0.70), _analysis(2, 21, 0.90), _analysis(2, 22, 0.40), _analysis(3, 31, 0.65),
+            _analysis(4, 41, 0.50), _analysis(4, 42, 0.99, start=NIGHT + timedelta(days=1))]  # otro día
     monkeypatch.setattr(combos, "prop_rows", lambda *a, **k: ((r, 20) for r in rows))
-    legs = combos.pick_legs(session, "nba", DAY)
-    assert [(leg["player_id"], leg["price"], leg["bet"]) for leg in legs] == [
-        (11, 1.50, "+20 PUNTOS"), (13, 1.45, "+20 PUNTOS"), (32, 1.40, "+20 PUNTOS"), (22, 2.00, "+20 PUNTOS")]
+    legs = combos.candidates(session, "nba", DAY)
+    assert sorted((leg["player_id"], leg["bet"]) for leg in legs) == [(11, "+20 PUNTOS"), (11, "+5 REBOTES"), (12, "+20 PUNTOS")]
     assert legs[0]["home"] == "AAA" and legs[0]["away_id"] == 2
     assert (legs[0]["market"], legs[0]["line"]) == ("player_points", 19.5)  # para liquidarla
-    rows[:] = [r for r in rows if r["player"]["id"] in (11, 22)]  # solo 2: no hay combinada
-    assert combos.pick_legs(session, "nba", DAY) == []
+
+
+def _cand(i, price, prob):
+    return {"name": f"P{i}", "price": price, "prob": prob, "game_id": 1}
+
+
+def test_build_reaches_each_target_with_the_most_likely_legs():
+    cands = [_cand(i, 1.5, 0.8) for i in range(8)] + [_cand(10, 2.0, 0.3), _cand(11, 2.5, 0.45)]
+    legs = combos.build(cands, 20)
+    assert combos._odds(legs) >= 20 and len(legs) == 8  # 1,5^8 = 25,6: las de prob. alta antes que las de valor justo
+    assert all(leg["prob"] == 0.8 for leg in legs)
+    assert combos.build(cands, 300) == []  # no se llega
+    assert combos.build([_cand(i, 3.0, 0.5) for i in range(3)], 6) == []  # se llega con 2: menos de 3, no hay
+    assert len(combos.build([_cand(i, 3.0, 0.5) for i in range(3)], 10)) == 3
 
 
 def test_leg_texts():
@@ -75,37 +84,38 @@ class Reply:
         return {"id": "999"}
 
 
-def test_draft_as_soon_as_there_is_one_and_better_ones_replace_it(monkeypatch):
+def test_drafts_one_per_target_and_better_ones_replace_them(monkeypatch):
     sent = []
-    legs = [{"name": "x", "game_id": 1}] * 3
+    combos_now = {20: [_cand(1, 1.5, 0.8)] * 8, 50: [_cand(1, 1.5, 0.8)] * 10}
     monkeypatch.setenv("DISCORD_COMBO_DRAFT_CHANNEL", "123")
-    monkeypatch.setattr(combos, "pick_legs", lambda s, sport, day: legs)
+    monkeypatch.setattr(combos, "pick_combos", lambda s, sport, day: combos_now if sport == "nba" else {})
     monkeypatch.setattr(combos, "render", lambda s, c: b"png")
     monkeypatch.setattr(combos.discord, "_bot", lambda *a: sent.append(a) or Reply())
     combos.drafts(NOW - timedelta(hours=9))  # sábado 8:30: el fin de semana, en silencio hasta las 9
     assert sent == []
-    combos.drafts(NOW)  # en cuanto hay combinada: los dos deportes
-    combos.drafts(NOW + timedelta(minutes=15))  # la misma: nada
+    combos.drafts(NOW)  # en cuanto se llega a cada cuota objetivo
+    combos.drafts(NOW + timedelta(minutes=15))  # las mismas: nada
     assert len(sent) == 2
     _, path, payload, files = sent[0]
     assert path == "/channels/123/messages" and "files[0]" in files
     assert payload["components"][0]["components"][0]["custom_id"].startswith("combo:")
+    assert payload["content"].startswith("Borrador de la combinada NBA x20 (05/12): 8 selecciones, cuota estimada 26 y 17%")
     sent.clear()
-    legs = [{"name": "x", "game_id": 1}] * 4  # sale una con más selecciones: se cambia
+    combos_now[20] = [_cand(1, 1.5, 0.85)] * 8  # +60 % de prob.: se cambia; la de x50 se queda
     combos.drafts(NOW + timedelta(minutes=30))
-    assert [a[0] for a in sent] == ["DELETE", "POST", "DELETE", "POST"]
-    assert sent[1][2]["content"].startswith("🔄 Ahora con 4 selecciones.")
+    assert [a[0] for a in sent] == ["DELETE", "POST"]
+    assert sent[1][2]["content"].startswith("🔄 Mejor: 17% → 27%.")
     with SessionLocal() as s:
-        assert s.query(Combo).count() == 4 and s.query(Combo).filter(Combo.draft_message_id.is_not(None)).count() == 2
+        assert s.query(Combo).count() == 3 and s.query(Combo).filter(Combo.draft_message_id.is_not(None)).count() == 2
 
 
 def test_draft_without_channel_or_failed_send_retries_later(monkeypatch):
-    monkeypatch.setattr(combos, "pick_legs", lambda s, sport, day: [{"name": "x"}] * 3)
     monkeypatch.setattr(combos, "render", lambda s, c: b"png")
-    assert combos.post_draft("nba", DAY) is False  # sin canal: nada
+    legs = [_cand(1, 1.5, 0.8)] * 3
+    assert combos.post_draft("nba", DAY, 20, legs) is False  # sin canal: nada
     monkeypatch.setenv("DISCORD_COMBO_DRAFT_CHANNEL", "123")
     monkeypatch.setattr(combos.discord, "_bot", lambda *a: None)
-    assert combos.post_draft("nba", DAY) is False
+    assert combos.post_draft("nba", DAY, 20, legs) is False
     with SessionLocal() as s:
         assert s.query(Combo).count() == 0  # sin borrador no queda combinada guardada
 
@@ -145,8 +155,9 @@ def test_publish_is_idempotent(session, monkeypatch):
     with SessionLocal() as s:
         c = s.get(Combo, 7)
         assert c.price == 8.75 and c.posted_at is not None and c.draft_message_id is None and c.message_id == "1"
-        s.add(Combo(id=8, sport="nba", day=DAY, legs=[]))
-        s.add(Combo(id=9, sport="nba", day=DAY, legs=[]))
+        s.add(Combo(id=8, sport="nba", day=DAY, legs=[], target=20))
+        s.add(Combo(id=9, sport="nba", day=DAY, legs=[], target=20))
+        s.add(Combo(id=10, sport="nba", day=DAY, legs=[], target=50))  # otra cuota objetivo: no la sustituye
         s.commit()
     assert combos.publish("8:3") == "sustituida por la 9"  # botón de un borrador viejo
 
