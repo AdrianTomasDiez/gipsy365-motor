@@ -30,7 +30,7 @@ def test_tweets_channel_gets_summary_and_threads_of_five(session, monkeypatch):
     sent = []
     monkeypatch.setenv("DISCORD_WEBHOOK_TWEETS_NBA", "https://discord.test/tweets-nba")
     monkeypatch.setenv("DISCORD_WEBHOOK_TWEETS_FOOTBALL", "https://discord.test/tweets-futbol")
-    monkeypatch.setattr(alerts.discord, "send_files", lambda url, content, images: sent.append((content, len(images), url)) or True)
+    monkeypatch.setattr(alerts.discord, "send_tweet", lambda url, content, images: sent.append((content, len(images), url)) or True)
     monkeypatch.setattr(alerts, "_image", lambda *a: b"PNG")
     monkeypatch.setattr(alerts.images, "for_pick", lambda s, p: {"photo": None, "home_logo": None, "away_logo": None})
     monkeypatch.setattr(alerts.card, "render_pick_list", lambda title, rows: b"LIST")
@@ -60,7 +60,7 @@ def test_tweet_is_deleted_when_all_its_picks_are_settled(session, monkeypatch):
     session.add(Game(id=1, sport="nba", league="nba", start_time=datetime.now(UTC), home_team_id=1, away_team_id=2, status="final"))
     monkeypatch.setenv("DISCORD_WEBHOOK_TWEETS_NBA", "https://discord.test/tweets-nba")
     deleted = []
-    monkeypatch.setattr(alerts.discord, "delete_message", lambda url, mid, **k: deleted.append(mid) or True)
+    monkeypatch.setattr(alerts.discord, "delete_tweet", lambda url, mid: deleted.append(mid) or True)
     logs = [PickLog(key=f"k{i}", sent_at=datetime.now(UTC), game_id=1, sport="nba", market="h2h", side="home", title="t",
                     bookmaker="b", price=2.0, prob=0.5, units=1.0, stake=0.0) for i in range(2)]
     session.add_all(logs)
@@ -73,3 +73,27 @@ def test_tweet_is_deleted_when_all_its_picks_are_settled(session, monkeypatch):
     session.commit()
     assert alerts.clean_tweets() == 1 and deleted == ["m1"]
     assert alerts.clean_tweets() == 0  # una sola vez
+
+
+def test_tweets_go_with_the_tweeted_button_and_are_deleted_by_the_bot(monkeypatch):
+    from bet321.notify import discord
+
+    calls = []
+
+    class R:
+        def __init__(self, code):
+            self.status_code, self.is_success = code, code < 300
+
+        def json(self):
+            return {"id": "55"}
+
+    monkeypatch.setattr(discord, "channel_of", lambda url: "c9")
+    monkeypatch.setattr(discord, "quiet", lambda: False)
+    monkeypatch.setattr(discord, "_bot", lambda method, path, body=None, files=None: calls.append((method, path, body, files)) or R(200))
+    assert discord.send_tweet("https://hook", "texto", [("a.png", b"png")]) == "55"
+    method, path, body, files = calls[0]
+    assert (method, path) == ("POST", "/channels/c9/messages") and "files[0]" in files
+    assert body["components"][0]["components"][0]["custom_id"] == "tweeted" and "flags" not in body
+    monkeypatch.setattr(discord, "_bot", lambda *a, **k: R(403))  # uno de antes, del webhook: el bot no puede
+    monkeypatch.setattr(discord, "delete_message", lambda url, mid: mid == "old")
+    assert discord.delete_tweet("https://hook", "old") is True

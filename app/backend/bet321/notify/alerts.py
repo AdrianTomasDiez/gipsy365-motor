@@ -244,14 +244,15 @@ def post_tweets(session, sent: list[tuple[str, dict]]) -> None:
             except Exception:  # sin resumen, el tweet sale igual
                 log.exception("Pick list image failed")
             files += [(f"pick{j + 1}.png", png) for j, (c, p) in enumerate(group) if (png := _image(session, c, p))]
-            mid = discord.send_files(url, f"```\n{text}\n```", files)
+            mid = discord.send_tweet(url, f"```\n{text}\n```", files)
             if isinstance(mid, str):  # para borrarlo cuando acaben todos sus picks (clean_tweets)
                 ids = ",".join(str(p["log_id"]) for _, p in group if p.get("log_id"))
                 _store(session, f"TWEETS_{sport.upper()}", [f"tweet:{sport}:{mid}:{ids}"])
 
 
 def clean_tweets() -> int:
-    """Borra de #tweets-nba y #tweets-futbol los mensajes cuyos picks ya están todos liquidados."""
+    """Borra de #tweets-nba y #tweets-futbol los mensajes cuyos picks ya están todos liquidados (los que el dueño marcó
+    con "Ya tuiteado" ya los borró el Worker: aquí dan 404 y cuentan como borrados)."""
     gone = 0
     with SessionLocal() as s:
         keys = list(s.scalars(select(AlertSent.key).where(AlertSent.key.like("tweet:%"))))
@@ -262,7 +263,7 @@ def clean_tweets() -> int:
             if f"tweet-deleted:{mid}" in done or not ids:
                 continue
             pending = s.scalar(select(func.count()).where(PickLog.id.in_(ids), PickLog.result.is_(None)))
-            if not pending and (url := _webhook(f"TWEETS_{sport.upper()}")) and discord.delete_message(url, mid):
+            if not pending and (url := _webhook(f"TWEETS_{sport.upper()}")) and discord.delete_tweet(url, mid):
                 _store(s, f"TWEETS_{sport.upper()}", [f"tweet-deleted:{mid}"])
                 gone += 1
     return gone

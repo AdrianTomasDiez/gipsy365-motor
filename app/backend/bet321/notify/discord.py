@@ -480,6 +480,30 @@ def delete_message(url: str, message_id: str, thread_id: str | None = None) -> b
     return r.status_code in (204, 404)  # 404: ya no estaba
 
 
+TWEETED = {"type": 1, "components": [{"type": 2, "style": 3, "label": "Ya tuiteado", "emoji": {"name": "✅"}, "custom_id": "tweeted"}]}
+
+
+def send_tweet(url: str, content: str, images: list[tuple[str, bytes]]) -> str | None:
+    """Como send_files, pero con el bot y el botón "Ya tuiteado" (un webhook no puede llevar botones): al pulsarlo, el
+    Worker de Cloudflare borra el mensaje y en el canal solo queda lo que falta por tuitear. Devuelve el id o None."""
+    if not (channel := channel_of(url)):
+        return None
+    body = {"content": content, "components": [TWEETED]} | ({"flags": SILENT} if quiet() else {})
+    files = {f"files[{i}]": (name, data, "image/png") for i, (name, data) in enumerate(images)}
+    r = _bot("POST", f"/channels/{channel}/messages", body, files or None)
+    return str(r.json()["id"]) if r is not None and r.is_success else None
+
+
+def delete_tweet(url: str, message_id: str) -> bool:
+    """Borra un mensaje del canal de tweets: con el bot (los nuevos son suyos) y, si no puede, con el webhook (los de
+    antes del 06/12). True si ya no está."""
+    channel = channel_of(url)
+    r = _bot("DELETE", f"/channels/{channel}/messages/{message_id}") if channel else None
+    if r is not None and r.status_code in (204, 404):
+        return True
+    return delete_message(url, message_id)
+
+
 def post_message(url: str, embeds: list[dict]) -> str | None:
     """Manda un mensaje con varios embeds y devuelve su id (para editarlo después), o None si falla."""
     r = _post_raw(url + "?wait=true", {"embeds": embeds})
