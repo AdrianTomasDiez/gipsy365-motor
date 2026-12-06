@@ -22,7 +22,7 @@ from sqlalchemy import delete, select
 
 from bet321 import combos, radar, tracking
 from bet321 import scheduler as sch
-from bet321.collectors import espn, espn_football, espn_nba, kambi, winamax
+from bet321.collectors import espn, espn_football, espn_nba, kambi, kirolbet, winamax
 from bet321.db import Base, SessionLocal, add_missing_columns, engine
 from bet321.models import AlertSent, Game, Odds, PickLog
 from bet321.notify import alerts, worker
@@ -155,6 +155,7 @@ def tick(now: datetime | None = None) -> list[str]:
         did.append(f"franja {', '.join(f'{at.astimezone(sch.MADRID):%H:%M}' for at, _ in due)}")
     sch._step(winamax.sync, True)
     sch._step(kambi.sync)  # LeoVegas y Paf: gratis y sin límite
+    sch._step(kirolbet.sync)  # Kirolbet (NBA): su web, gratis
     sch._step(espn.sync_injuries)
     sch._step(alerts.withdraw_lost)  # antes de los picks nuevos: los retirados dejan hueco
     sch._step(alerts.safe_send_alerts)  # picks nuevos en cada pasada (los de Bet365, Betway o bwin, confirmados con OddsPapi)

@@ -47,6 +47,8 @@ def match_url(item: dict) -> str | None:
         return f"https://www.leovegas.es/apuestas#event/{ids['kambi']}"
     if book == "Paf" and ids.get("kambi"):
         return f"https://www.paf.es/apuestas#event/{ids['kambi']}"
+    if book == "Kirolbet" and ids.get("kirolbet"):
+        return f"https://apuestas.kirolbet.es/esp/Sport/Evento/{ids['kirolbet']}"
     return None
 
 
@@ -112,7 +114,7 @@ BOOK_COLORS = {
     "Bet365": ((2, 123, 91), (255, 223, 27)), "Winamax": ((227, 0, 27), (255, 255, 255)),
     "Betway": ((0, 0, 0), (0, 168, 38)), "bwin": ((0, 0, 0), (255, 204, 0)),
     "Betfair Sportsbook": ((255, 184, 12), (0, 0, 0)), "LeoVegas": ((255, 102, 0), (255, 255, 255)),
-    "Paf": ((0, 150, 136), (255, 255, 255)),
+    "Paf": ((0, 150, 136), (255, 255, 255)), "Kirolbet": ((0, 122, 61), (255, 255, 255)),
 }  # fmt: skip
 STAT_SHORT = {
     "player_points": "puntos", "player_rebounds": "rebotes", "player_assists": "asistencias", "player_threes": "triples",
