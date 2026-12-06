@@ -315,6 +315,27 @@ def test_pick_that_loses_value_is_struck_and_still_counts(session, monkeypatch):
     assert alerts.withdraw_lost(datetime.now(UTC) + timedelta(minutes=2)) == 0  # una sola vez
 
 
+def test_pick_whose_line_is_gone_is_withdrawn(session, monkeypatch):
+    calls = []
+    monkeypatch.setattr(discord, "_bot", lambda method, path, body=None: calls.append((method, path, body)) or
+                        type("R", (), {"is_success": True})())
+    now = datetime.now(UTC)
+    _setup(session, start=now + timedelta(hours=3))
+    _log(session, channel_id="t1", message_id="t1", min_price=1.85, bet="+8,5 puntos P", sent_at=now)
+    old = (now - timedelta(minutes=40)).replace(tzinfo=None)
+    session.add(Odds(game_id=1, market="player_points", player_id=1, line=8.5, side="over", bookmaker="Winamax",
+                     price=1.90, fetched_at=old))
+    other = dict(game_id=1, market="h2h", side="home", bookmaker="Winamax", price=1.5)
+    session.add(Odds(**other, fetched_at=(now - timedelta(minutes=20)).replace(tzinfo=None)))  # una pasada sin ella
+    session.commit()
+    assert tracking.gone_lines(session, now) == []  # puede ser una suspensión de un rato
+    session.add(Odds(**(other | {"price": 1.45}), fetched_at=(now - timedelta(minutes=5)).replace(tzinfo=None)))  # dos
+    session.commit()
+    assert alerts.withdraw_lost(now) == 1
+    assert "ya no ofrece esta apuesta" in calls[0][2]["content"]
+    assert alerts.withdraw_lost(now) == 0  # una sola vez
+
+
 def test_kambi_pick_tells_the_worker_its_offer(session):
     _setup(session, start=NOW + timedelta(hours=3))
     lg = _log(session, bookmaker="Paf")

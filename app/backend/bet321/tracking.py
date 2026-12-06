@@ -180,6 +180,29 @@ def lost_value(session: Session, now: datetime) -> list[tuple[PickLog, float]]:
     return out
 
 
+GONE_BOOKS = ("Winamax", "LeoVegas", "Paf")  # cada descarga trae la página entera: si falta la línea, la han quitado
+# shortcut: Bet365, Betway y bwin (OddsPapi) no entran: una descarga suya puede no traer todos los mercados
+GONE_AFTER = timedelta(minutes=25)  # que falte en dos pasadas seguidas: Winamax suspende las props un rato a veces
+
+
+def gone_lines(session: Session, now: datetime) -> list[PickLog]:
+    """Picks aún no empezados ni retirados cuya casa ya no ofrece la línea: lleva GONE_AFTER sin salir en las descargas
+    del partido (store_odds_snapshot solo mueve fetched_at de las líneas que siguen) y la última es de hace poco."""
+    rows = session.scalars(
+        select(PickLog).join(Game, Game.id == PickLog.game_id)
+        .where(PickLog.result.is_(None), PickLog.withdrawn_at.is_(None), PickLog.bookmaker.in_(GONE_BOOKS),
+               Game.start_time > _naive(now))
+    ).all()  # fmt: skip
+    out = []
+    for lg in rows:
+        o = _last_odds(session, lg, now)
+        latest = o and session.scalar(select(func.max(Odds.fetched_at)).where(
+            Odds.game_id == lg.game_id, Odds.bookmaker == lg.bookmaker, Odds.fetched_at <= _naive(now)))  # fmt: skip
+        if o and latest - o.fetched_at >= GONE_AFTER and _naive(now) - latest < timedelta(minutes=30):
+            out.append(lg)
+    return out
+
+
 def fix_price(session: Session, text: str, price: float, user: str = OWNER) -> list[str]:
     """Corrige a mano la cuota real de las apuestas de `user` cuyo pick contiene `text` (las más recientes primero).
     Solo cambia si hay exactamente una; si no, devuelve las candidatas para afinar la búsqueda."""

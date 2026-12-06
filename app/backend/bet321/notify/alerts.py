@@ -464,7 +464,8 @@ def _post_name(lg: PickLog) -> str:
 
 
 def withdraw_lost(now: datetime | None = None) -> int:
-    """Retira los picks cuya cuota ha bajado de la mínima con valor: se tachan y dejan hueco para otro pick."""
+    """Retira los picks cuya cuota ha bajado de la mínima con valor, o cuya casa ya no ofrece la apuesta: se tachan y
+    dejan hueco para otro pick."""
     now = now or datetime.now(UTC)
     done = 0
     with SessionLocal() as s:
@@ -473,6 +474,15 @@ def withdraw_lost(now: datetime | None = None) -> int:
                 continue
             reason = (f"❌ **Retirado: ya no tiene valor.** {lg.bookmaker} paga {_c(price)} y por debajo de "
                       f"{_c(lg.min_price)} no compensa. Si ya lo apostaste, sigue contando.")
+            if discord.note_pick(lg.channel_id, lg.message_id, "❌ " + discord.strike(_post_name(lg)), reason):
+                lg.withdrawn_at = now
+                s.commit()
+                done += 1
+        for lg in tracking.gone_lines(s, now):
+            if not lg.message_id:
+                continue
+            reason = (f"❌ **Retirado: {lg.bookmaker} ya no ofrece esta apuesta** (la ha quitado o ha cambiado la línea). "
+                      "Si ya lo apostaste, sigue contando.")
             if discord.note_pick(lg.channel_id, lg.message_id, "❌ " + discord.strike(_post_name(lg)), reason):
                 lg.withdrawn_at = now
                 s.commit()
