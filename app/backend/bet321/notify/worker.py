@@ -34,3 +34,8 @@ def status(odds: dict) -> bool:
 def placed() -> dict[str, list[str]] | None:
     """Mensaje -> ids de Discord con ✅ vistos por última vez antes del partido. None si no responde."""
     return _call("GET", "/placed")
+
+
+def radar(candidates: list[dict]) -> bool:
+    """Props cerca de ser pick (bet321.radar): el Worker los mira cada minuto y lanza una pasada si alguno llega."""
+    return _call("PUT", "/radar", candidates) is not None

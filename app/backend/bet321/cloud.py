@@ -20,7 +20,7 @@ from datetime import UTC, datetime, time, timedelta
 
 from sqlalchemy import delete, select
 
-from bet321 import combos, tracking
+from bet321 import combos, radar, tracking
 from bet321 import scheduler as sch
 from bet321.collectors import espn, espn_football, espn_nba, kambi, winamax
 from bet321.db import Base, SessionLocal, add_missing_columns, engine
@@ -158,6 +158,7 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(espn.sync_injuries)
     sch._step(alerts.withdraw_lost)  # antes de los picks nuevos: los retirados dejan hueco
     sch._step(alerts.safe_send_alerts)  # picks nuevos en cada pasada (los de Bet365, Betway o bwin, confirmados con OddsPapi)
+    sch._step(radar.send)  # lo que casi es pick: el Worker lo mira cada minuto
     sch._step(alerts.check_placed)  # ✅ en vivo y las que guardó el Worker con el PC apagado
     sch._step(alerts.update_panels)  # el panel de balance de cada uno, con lo que tiene en juego
     sch._step(combos.drafts, now)  # borrador de la combinada del día en cuanto la hay (o una mejor)
