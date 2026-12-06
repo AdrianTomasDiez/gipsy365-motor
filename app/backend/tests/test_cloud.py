@@ -106,3 +106,12 @@ def test_closing_lines_asks_pinnacle_once_before_each_nba_game_with_picks(sessio
     assert cloud.closing_lines(NOW) == 1
     assert calls == [(1, "player_assists,player_points")]  # un crédito por mercado
     assert cloud.closing_lines(NOW) == 0  # una vez por partido
+
+
+def test_oddspapi_books_test_window_skips_bet365():
+    day = datetime(2026, 12, 8).date()
+    seen = {b for n in range(5) for b in cloud._oddspapi_books(day, n, False)}
+    assert seen == set(cloud.ODDSPAPI_TEST)  # en 5 franjas pasan las 5 casas
+    after = datetime(2026, 12, 10).date()
+    assert cloud._oddspapi_books(after, 1, True) == ["bet365.es", "bwin.es"]
+    assert len(cloud._oddspapi_books(after, 0, False)) == 3

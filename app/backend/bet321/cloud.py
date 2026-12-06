@@ -18,7 +18,7 @@ import logging
 import os
 from datetime import UTC, datetime, time, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
 from bet321 import combos, radar, tracking
 from bet321 import scheduler as sch
@@ -36,6 +36,19 @@ LATE = timedelta(minutes=15)  # o en la primera después, si GitHub se retrasó
 ODDSPAPI_TURNS = ["betway.es", "bwin.es"]  # se turnan la segunda casa de OddsPapi (Bet365 va siempre)
 # casas de prueba (solo referencia): 1 petición al día rotando para ver en cuál salen más picks antes de abrir cuenta
 ODDSPAPI_TRIAL = ["888sport.es", "codere.es", "pokerstars.es"]
+# prueba del usuario (07-09/12): sin Bet365, 2 casas por franja rotando entre estas 5 (mismo gasto)
+ODDSPAPI_TEST = ["betway.es", "bwin.es", "888sport.es", "codere.es", "pokerstars.es"]
+ODDSPAPI_TEST_UNTIL = datetime(2026, 12, 10).date()
+
+
+def _oddspapi_books(day, slots: int, trial_done: bool) -> list[str]:
+    """Casas de OddsPapi para una franja; slots = franjas ya hechas (para turnarlas)."""
+    if day < ODDSPAPI_TEST_UNTIL:
+        return [ODDSPAPI_TEST[(2 * slots + i) % len(ODDSPAPI_TEST)] for i in range(2)]
+    books = ["bet365.es", ODDSPAPI_TURNS[slots % 2]]
+    if not trial_done:
+        books.append(ODDSPAPI_TRIAL[day.toordinal() % len(ODDSPAPI_TRIAL)])
+    return books
 
 
 # conexiones cortas: Neon corta una conexión que se queda abierta sin hacer nada mientras se sincroniza (1/12)
@@ -171,11 +184,10 @@ def tick(now: datetime | None = None) -> list[str]:
     if due:
         sports = set().union(*(sp for _, sp in due))
         with SessionLocal() as s:
-            used = s.scalar(select(AlertSent.id).where(AlertSent.key.like("cloud:slot:%")).order_by(AlertSent.id.desc()))
-        books = ["bet365.es", ODDSPAPI_TURNS[(used or 0) % 2]]
+            slots = s.scalar(select(func.count()).select_from(AlertSent).where(AlertSent.key.like("cloud:slot:%")))
         trial_key = f"cloud:trial:{madrid.date()}"
-        if not _done(trial_key):
-            books.append(ODDSPAPI_TRIAL[madrid.date().toordinal() % len(ODDSPAPI_TRIAL)])
+        books = _oddspapi_books(madrid.date(), slots, _done(trial_key))
+        if any(b in ODDSPAPI_TRIAL for b in books):
             _mark(trial_key)
         sch._step(sch.oddspapi.run_scheduled, books)
         for sport in sorted(sports):
