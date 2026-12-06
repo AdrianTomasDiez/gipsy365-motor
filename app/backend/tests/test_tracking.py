@@ -515,3 +515,19 @@ def test_value_alert_says_when_its_price_changes(session, monkeypatch):
     assert alerts.update_values(now) == 1
     assert "Ha bajado: Paf paga 1,98" in edits[0] and "ya no tiene valor" in edits[0]
     assert alerts.update_values(now) == 0  # una vez por cambio
+
+
+def test_price_state_shows_the_best_price_now_against_the_minimum(session):
+    now = datetime.now(UTC)
+    _setup(session, start=now + timedelta(hours=3))
+    lg = _log(session, min_price=1.68, channel_id="t1", message_id="t1", sent_at=(now - timedelta(hours=1)).replace(tzinfo=None))
+    line = {"game_id": 1, "market": "player_points", "player_id": 1, "line": 8.5, "side": "over"}
+    assert alerts._price_state(session, lg, now) == "❌ ya no se ofrece"
+    session.add(Odds(**line, bookmaker="Paf", price=1.67, fetched_at=(now - timedelta(minutes=2)).replace(tzinfo=None)))
+    session.commit()
+    assert alerts._price_state(session, lg, now) == "❌ 1,67 en Paf, ya sin valor (mín. 1,68)"
+    session.add(Odds(**line, bookmaker="Winamax", price=1.80, fetched_at=(now - timedelta(minutes=2)).replace(tzinfo=None)))
+    session.commit()
+    assert alerts._price_state(session, lg, now) == "✅ **1,80 en Winamax** (mín. 1,68)"
+    assert "1,80 en Winamax" in alerts._open_picks(session, set(), now)
+    assert alerts._open_picks(session, {lg.id}, now) == ""  # ya marcado: va en "En juego"

@@ -786,6 +786,31 @@ def _day(d: date) -> str:
     return f"{DAYS_ES[d.weekday()]} {d:%d/%m}"
 
 
+def _open_picks(s, mine: set[int], now: datetime) -> str:
+    """Picks sin empezar que la persona aún no ha marcado: hora, la mejor cuota ahora frente a la mínima y enlace."""
+    rows = s.execute(select(PickLog, Game.start_time).join(Game, Game.id == PickLog.game_id).where(
+        PickLog.result.is_(None), PickLog.message_id.is_not(None), Game.start_time > tracking._naive(now),
+    ).order_by(Game.start_time)).all()  # fmt: skip
+    out = []
+    for lg, start in rows:
+        if lg.id in mine:
+            continue  # ya está en "En juego"
+        ts = int(start.replace(tzinfo=UTC).timestamp())
+        out.append(f"<t:{ts}:t> · <#{lg.channel_id}> · {lg.bet or lg.title}\n   {_price_state(s, lg, now)}")
+    return "\n".join(out)[:4000]
+
+
+def _price_state(s, lg: PickLog, now: datetime) -> str:
+    """La mejor cuota de ahora entre las casas españolas frente a la mínima del pick."""
+    prices = _line_prices(s, lg, now)
+    if not prices:
+        return "❌ ya no se ofrece"
+    book, (_, price) = max(prices.items(), key=lambda i: i[1][1])
+    if lg.min_price and price < lg.min_price:
+        return f"❌ {_c(price)} en {book}, ya sin valor (mín. {_c(lg.min_price)})"
+    return f"✅ **{_c(price)} en {book}**" + (f" (mín. {_c(lg.min_price)})" if lg.min_price else "")
+
+
 def panel_embeds(s, user: str, now: datetime | None = None) -> list[dict]:
     """El panel de balance de una persona: resumen, apuestas en juego y últimas jornadas, todo en un mensaje."""
     now = now or datetime.now(UTC)
@@ -806,7 +831,7 @@ def panel_embeds(s, user: str, now: datetime | None = None) -> list[dict]:
         if (d := matchday(st)) != last:
             open_lines.append(f"**{_day(d)}**")
             last = d
-        open_lines.append(f"· {line(b, lg)}")
+        open_lines.append(f"· {line(b, lg)}" + (f"\n   ahora: {_price_state(s, lg, now)}" if st > tracking._naive(now) else ""))
     days = defaultdict(list)
     for b, lg, st in rows:
         if lg.result is not None:
@@ -835,6 +860,7 @@ def panel_embeds(s, user: str, now: datetime | None = None) -> list[dict]:
     fields += [{"name": "Esta semana", "value": result(week), "inline": True},
                {"name": "Desde el inicio", "value": result(total), "inline": True},
                {"name": "En juego", "value": in_play}]  # fmt: skip
+    mine = {lg.id for _, lg, _ in rows}
     return [
         {"title": f"💰 Balance de {who['name']}", "color": discord.SUMMARY, "fields": fields,
          "footer": {"text": f"Se actualiza solo · {now.astimezone(MADRID):%d/%m %H:%M}"}},
@@ -842,6 +868,8 @@ def panel_embeds(s, user: str, now: datetime | None = None) -> list[dict]:
          "description": "\n".join(open_lines)[:4000] or "Nada pendiente. Marca ✅ en un pick para apuntarlo."},
         {"title": "📅 Últimas jornadas", "color": discord.VALUE, "description": text or "Aún no hay apuestas liquidadas.",
          "footer": discord.FOOTER},
+        {"title": "🎯 Picks abiertos sin marcar", "color": discord.PICK,
+         "description": _open_picks(s, mine, now) or "Ningún pick abierto ahora mismo."},
     ]  # fmt: skip
 
 
