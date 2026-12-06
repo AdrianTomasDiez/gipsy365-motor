@@ -120,6 +120,36 @@ def morning(now: datetime) -> None:
     sch._step(prune_odds, now)
 
 
+CLOSE_BEFORE = timedelta(minutes=15)  # pasada cada 5 min: la petición sale entre 15 y 10 min antes del partido
+
+
+def closing_lines(now: datetime) -> int:
+    """Cierre con Pinnacle para el CLV: antes de cada partido NBA con pick, sus props (solo los mercados de esos
+    picks: 1 crédito de The Odds API por mercado). Sin ella el CLV de las props sale del resto de casas. Respeta el
+    ritmo de créditos del mes (pace_ok). Devuelve cuántos partidos ha pedido."""
+    if not os.environ.get("ODDS_API_KEY"):
+        return 0
+    with SessionLocal() as s:
+        rows = s.execute(select(Game.id, PickLog.market).join(PickLog, PickLog.game_id == Game.id).where(
+            Game.sport == "nba", PickLog.market.like("player_%"), PickLog.result.is_(None),
+            Game.start_time > tracking._naive(now), Game.start_time <= tracking._naive(now + CLOSE_BEFORE),
+        )).all()  # fmt: skip
+        linked = {g.id for g in s.scalars(select(Game).where(Game.id.in_({g for g, _ in rows}))) if (g.external_ids or {}).get("oddsapi")}
+    games = {}
+    for game, market in rows:
+        if game in linked and not _done(f"cloud:close:{game}"):
+            games.setdefault(game, set()).add(market)
+    done = 0
+    for game, markets in sorted(games.items()):
+        sch.odds._get("/sports")  # gratis: trae los créditos de ahora para pace_ok
+        if not sch.odds.pace_ok(sch.odds.credits.get("used", 0), sch.odds.credits.get("remaining", 0), now):
+            break
+        _mark(f"cloud:close:{game}")  # antes de pedir: si falla, no se repite (cada intento gasta)
+        sch.odds.fetch_event_props(game, manual=False, markets=",".join(sorted(markets)))
+        done += 1
+    return done
+
+
 def tick(now: datetime | None = None) -> list[str]:
     """Una pasada. Devuelve lo que ha hecho (para el log de GitHub)."""
     now = now or datetime.now(UTC)
@@ -153,6 +183,7 @@ def tick(now: datetime | None = None) -> list[str]:
         for at, _ in due:
             _mark(f"cloud:slot:{at.isoformat()}")
         did.append(f"franja {', '.join(f'{at.astimezone(sch.MADRID):%H:%M}' for at, _ in due)}")
+    sch._step(closing_lines, now)  # Pinnacle justo antes de cada partido NBA con pick (CLV)
     sch._step(winamax.sync, True)
     sch._step(kambi.sync)  # LeoVegas y Paf: gratis y sin límite
     sch._step(kirolbet.sync)  # Kirolbet (NBA): su web, gratis

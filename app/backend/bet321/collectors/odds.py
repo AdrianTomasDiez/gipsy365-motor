@@ -199,7 +199,7 @@ def sync_featured(sport_key: str, markets: str | None = None) -> int:
     return rows
 
 
-def fetch_event_props(game_id: int, manual: bool = True) -> dict | None:
+def fetch_event_props(game_id: int, manual: bool = True, markets: str = PROPS_MARKETS) -> dict | None:
     """Props NBA de un partido ya vinculado. Cuesta mercados × regiones créditos (7 con PROPS_MARKETS y 1 región)."""
     if not manual and _low_credits():
         return None
@@ -207,7 +207,7 @@ def fetch_event_props(game_id: int, manual: bool = True) -> dict | None:
         game = s.get(Game, game_id)
         event = _get(
             f"/sports/basketball_nba/events/{game.external_ids['oddsapi']}/odds",
-            regions=PROPS_REGIONS, markets=PROPS_MARKETS,
+            regions=PROPS_REGIONS, markets=markets,
         )  # fmt: skip
         nba_teams = select(Team.id).where(Team.sport == "nba")
         players = s.scalars(select(Player).where(or_(Player.team_id.in_(nba_teams), Player.team_id.is_(None))))

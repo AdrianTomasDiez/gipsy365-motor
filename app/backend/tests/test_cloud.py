@@ -82,3 +82,27 @@ def test_nba_forum_is_cleaned_once_at_seven_pm(monkeypatch):
     cloud.tick(evening)
     cloud.tick(evening + timedelta(minutes=15))
     assert calls.count(("clean_forum", ("nba",))) == 1
+
+
+def test_closing_lines_asks_pinnacle_once_before_each_nba_game_with_picks(session, monkeypatch):
+    from bet321.models import Game, PickLog, Team
+
+    monkeypatch.setenv("ODDS_API_KEY", "x")
+    calls = []
+    monkeypatch.setattr(cloud.sch.odds, "_get", lambda path: None)
+    monkeypatch.setattr(cloud.sch.odds, "pace_ok", lambda used, remaining, now: True)
+    monkeypatch.setattr(cloud.sch.odds, "fetch_event_props", lambda game, manual, markets: calls.append((game, markets)))
+    session.add_all([Team(id=1, sport="nba", league="nba", name="A", short_name="A"),
+                     Team(id=2, sport="nba", league="nba", name="B", short_name="B")])
+    session.flush()
+    for gid, mins in ((1, 12), (2, 60)):  # el 2 empieza en una hora: aún no
+        session.add(Game(id=gid, sport="nba", league="nba", start_time=(NOW + timedelta(minutes=mins)).replace(tzinfo=None),
+                         home_team_id=1, away_team_id=2, status="scheduled", external_ids={"oddsapi": f"e{gid}"}))
+    session.flush()
+    for i, (gid, market) in enumerate(((1, "player_points"), (1, "player_assists"), (1, "player_points"), (2, "player_points"))):
+        session.add(PickLog(key=f"k{i}", sent_at=NOW.replace(tzinfo=None), game_id=gid, sport="nba", market=market, side="over",
+                            line=8.5, title="t", bookmaker="Paf", price=1.9, prob=0.6, units=1.0, stake=0.0))
+    session.commit()
+    assert cloud.closing_lines(NOW) == 1
+    assert calls == [(1, "player_assists,player_points")]  # un crédito por mercado
+    assert cloud.closing_lines(NOW) == 0  # una vez por partido
