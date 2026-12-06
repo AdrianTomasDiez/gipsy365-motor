@@ -584,7 +584,8 @@ def clean_channels(now: datetime | None = None) -> int:
                 s.execute(delete(AlertSent).where(AlertSent.key == key))
                 gone += 1
         s.commit()
-    retention = [*((channel, ALERT_DAYS) for channel in (*CHANNELS.values(), "SUREBETS")),
+    # ⭐ estrella: respaldo por si una se queda colgada (lo normal es que la borre la estrella siguiente)
+    retention = [*((channel, ALERT_DAYS) for channel in (*CHANNELS.values(), "SUREBETS", "STAR_NBA", "STAR_FOOTBALL")),
                  *((who["channel"], BALANCE_DAYS) for who in tracking.BETTORS.values())]  # fmt: skip
     removed = [mid for channel, days in retention for mid in _clean_old(channel, now, days)]
     gone += len(removed)
