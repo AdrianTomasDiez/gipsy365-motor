@@ -159,6 +159,7 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
             moved = _moved(s, found_now)
         if not dry_run:
             moved |= _stale(s, found_now)
+            moved |= _blips(s, found_now)  # una cuota que acaba de subir: a ver si se mantiene
         for channel, items in found_now.items():
             items = sorted((i for i in items if i[0] not in seen and i[0] not in moved), key=lambda i: -i[1])
             if channel in PICK_CHANNELS.values():  # los de más ventaja hasta el tope de unidades de la jornada
@@ -885,6 +886,33 @@ def _moved(s, found: dict) -> set[str]:
         return set()
     last = last.replace(tzinfo=UTC)
     return {key for key, item in items if (t := moviodds.last_change(matches, item)) and t > last}
+
+
+BLIP_BOOKS = ("Winamax", "LeoVegas", "Paf", "Kirolbet")  # se descargan en cada pasada
+BLIP_HOLD = timedelta(minutes=8)  # una cuota que acaba de subir tiene que seguir en la descarga siguiente (5 min)
+
+
+def _blips(s, found: dict) -> set[str]:
+    """Claves de avisos y picks cuya cuota acaba de subir en la última descarga de su casa: esperan a la pasada
+    siguiente para ver si se mantiene (el 06/12 Paf dio 2,14 unos minutos y el aviso salió con una cuota que ya no
+    estaba). store_odds_snapshot guarda una fila nueva solo si la cuota cambia y mueve fetched_at si sigue igual."""
+    out = set()
+    for channel, rows in found.items():
+        if channel == "SUREBETS":
+            continue
+        for key, _, item in rows:
+            if item.get("bookmaker") not in BLIP_BOOKS:
+                continue
+            player = (item.get("player") or {}).get("id")
+            last, prev = (list(s.scalars(select(Odds).where(
+                Odds.game_id == item["game"]["id"], Odds.market == item["market"], Odds.side == item["side"],
+                Odds.bookmaker == item["bookmaker"],
+                Odds.player_id.is_(None) if player is None else Odds.player_id == player,
+                Odds.line.is_(None) if item.get("line") is None else Odds.line == item["line"],
+            ).order_by(Odds.id.desc()).limit(2))) + [None, None])[:2]  # fmt: skip
+            if last and prev and last.price > prev.price and last.fetched_at - prev.fetched_at < BLIP_HOLD:
+                out.add(key)
+    return out
 
 
 def _stale(s, found: dict, now: datetime | None = None) -> set[str]:

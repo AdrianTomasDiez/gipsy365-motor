@@ -483,3 +483,18 @@ def test_price_rise_is_explained_once_per_step(session, monkeypatch):
     session.commit()
     assert alerts.explain_rises(now) == 1 and "1,86" in sent[1]  # sube otro escalón: otro aviso
     assert lg.id
+
+
+def test_a_price_that_just_jumped_waits_for_the_next_download(session):
+    now = datetime.now(UTC).replace(tzinfo=None)
+    _setup(session, start=datetime.now(UTC) + timedelta(hours=3))
+    line = {"game_id": 1, "market": "totals", "line": 230.5, "side": "under", "bookmaker": "Paf"}
+    session.add(Odds(**line, price=1.98, fetched_at=now - timedelta(minutes=5)))
+    session.add(Odds(**line, price=2.14, fetched_at=now))  # salto en la última descarga
+    session.commit()
+    item = {"game": {"id": 1}, "market": "totals", "line": 230.5, "side": "under", "bookmaker": "Paf", "player": None}
+    found = {"NBA_VALUE": [("k", 0.1, item)]}
+    assert alerts._blips(session, found) == {"k"}
+    session.query(Odds).filter(Odds.price == 2.14).update({"fetched_at": now + timedelta(minutes=5)})  # sigue ahí
+    session.commit()
+    assert alerts._blips(session, found) == set()
