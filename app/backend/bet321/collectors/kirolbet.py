@@ -119,7 +119,7 @@ def market_rows(page: str, home: str, away: str) -> list[dict]:
 def sync() -> dict:
     """Lee la NBA de Kirolbet y guarda sus cuotas. Devuelve filas guardadas."""
     fetched_at, soon = datetime.now(UTC), datetime.now(UTC) + timedelta(hours=HOURS)
-    counts, unknown = Counter(), set()
+    counts, unknown, missing = Counter(), set(), set()
     try:
         listed = events(_get(f"{BASE}/Competicion/{NBA}"))
     except httpx.HTTPError as e:
@@ -149,6 +149,7 @@ def sync() -> dict:
                     r["player_id"] = players.get(_name_key(name))
                     if r["player_id"] is None:
                         counts["sin jugador"] += 1
+                        missing.add(name)
                         continue
                 items.append((game.id, {"bookmaker": BOOKMAKER, **r}))
                 counts[BOOKMAKER] += 1
@@ -156,5 +157,7 @@ def sync() -> dict:
         s.commit()
     if unknown:
         log.info("Kirolbet: %d events without a game: %s", len(unknown), sorted(unknown)[:10])
+    if missing:
+        log.info("Kirolbet: %d players without a match: %s", len(missing), sorted(missing)[:30])
     log.info("Kirolbet: rows %s", dict(counts))
     return dict(counts)
