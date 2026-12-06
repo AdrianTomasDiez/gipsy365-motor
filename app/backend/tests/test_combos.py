@@ -55,7 +55,7 @@ def test_candidates_only_logros_with_value_and_one_per_player_market(session, mo
 
 
 def _cand(i, price, prob):
-    return {"name": f"P{i}", "price": price, "prob": prob, "game_id": 1}
+    return {"name": f"P{i}", "price": price, "prob": prob, "game_id": 1, "player_id": i, "market": "player_points", "line": 19.5}
 
 
 def test_build_reaches_each_target_with_the_most_likely_legs():
@@ -64,6 +64,9 @@ def test_build_reaches_each_target_with_the_most_likely_legs():
     assert combos._odds(legs) >= 20 and len(legs) == 8  # 1,5^8 = 25,6: las de prob. alta antes que las de valor justo
     assert all(leg["prob"] == 0.8 for leg in legs)
     assert combos.build(cands, 300) == []  # no se llega
+    assert combos.build([_cand(i, 1.2, 0.95) for i in range(20)], 10) == []  # haría falta 13: más de 10 no
+    mixed = [_cand(i, 1.2, 0.9) for i in range(6)] + [_cand(10 + i, 1.5, 0.75) for i in range(6)]
+    assert {leg["price"] for leg in combos.build(mixed, 5)} == {1.5}  # con el margen del modelo, menos selecciones
     assert combos.build([_cand(i, 3.0, 0.5) for i in range(3)], 6) == []  # se llega con 2: menos de 3, no hay
     assert len(combos.build([_cand(i, 3.0, 0.5) for i in range(3)], 10)) == 3
 
@@ -84,29 +87,34 @@ class Reply:
         return {"id": "999"}
 
 
-def test_drafts_one_per_target_and_better_ones_replace_them(monkeypatch):
+def test_drafts_one_per_target_each_leg_in_two_at_most(monkeypatch):
+    from collections import Counter
+
     sent = []
-    combos_now = {20: [_cand(1, 1.5, 0.8)] * 8, 50: [_cand(1, 1.5, 0.8)] * 10}
+    cands = [_cand(i, 1.5, 0.8) for i in range(12)]
     monkeypatch.setenv("DISCORD_COMBO_DRAFT_CHANNEL", "123")
-    monkeypatch.setattr(combos, "pick_combos", lambda s, sport, day: combos_now if sport == "nba" else {})
+    monkeypatch.setattr(combos, "candidates", lambda s, sport, day: cands if sport == "nba" else [])
     monkeypatch.setattr(combos, "render", lambda s, c: b"png")
     monkeypatch.setattr(combos.discord, "_bot", lambda *a: sent.append(a) or Reply())
     combos.drafts(NOW - timedelta(hours=9))  # sábado 8:30: el fin de semana, en silencio hasta las 9
     assert sent == []
     combos.drafts(NOW)  # en cuanto se llega a cada cuota objetivo
     combos.drafts(NOW + timedelta(minutes=15))  # las mismas: nada
-    assert len(sent) == 2
+    assert len(sent) == 3  # x5, x10 y x20; para x50 ya no quedan selecciones libres
     _, path, payload, files = sent[0]
     assert path == "/channels/123/messages" and "files[0]" in files
     assert payload["components"][0]["components"][0]["custom_id"].startswith("combo:")
-    assert payload["content"].startswith("Borrador de la combinada NBA x20 (05/12): 8 selecciones, cuota estimada 26 y 17%")
-    sent.clear()
-    combos_now[20] = [_cand(1, 1.5, 0.85)] * 8  # +60 % de prob.: se cambia; la de x50 se queda
-    combos.drafts(NOW + timedelta(minutes=30))
-    assert [a[0] for a in sent] == ["DELETE", "POST"]
-    assert sent[1][2]["content"].startswith("🔄 Mejor: 17% → 27%.")
+    assert payload["content"].startswith("Borrador de la combinada NBA x5 (05/12): 4 selecciones, cuota estimada 5 y 41%")
     with SessionLocal() as s:
-        assert s.query(Combo).count() == 3 and s.query(Combo).filter(Combo.draft_message_id.is_not(None)).count() == 2
+        combos_today = s.query(Combo).all()
+        assert sorted(c.target for c in combos_today) == [5, 10, 20]
+        assert max(Counter(leg["player_id"] for c in combos_today for leg in c.legs).values()) == 2
+    sent.clear()
+    for c in cands:
+        c["prob"] = 0.9  # todas más probables: se cambian los borradores
+    combos.drafts(NOW + timedelta(minutes=30))
+    posts = [a[2]["content"] for a in sent if a[0] == "POST"]
+    assert [a[0] for a in sent].count("DELETE") == 3 and posts[0].startswith("🔄 Mejor: 41% → 66%.")
 
 
 def test_draft_without_channel_or_failed_send_retries_later(monkeypatch):

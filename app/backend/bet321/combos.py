@@ -1,5 +1,5 @@
 """Combinadas "fun bet" de Winamax con los logros de los jugadores: varias al día por deporte, una por cuota objetivo
-(x20, x50, x100, x300), sin límite por partido ni por jugador (MyMatch).
+(x5, x10, x20, x50, x100), sin límite por partido ni por jugador (MyMatch), y cada selección en 2 como mucho.
 
 En cuanto hay combinada (y el dueño está despierto), el motor manda un borrador con botón "Publicar" a un canal privado
 (con el bot: un webhook no puede llevar botones); si más tarde sale una bastante mejor (más probable) o empieza un
@@ -12,6 +12,7 @@ import logging
 import math
 import os
 import re
+from collections import Counter
 from datetime import UTC, date, datetime, time, timedelta
 
 from sqlalchemy import select
@@ -30,10 +31,12 @@ MADRID = card.MADRID
 NBA_BETS = {"player_points": "PUNTOS", "player_rebounds": "REBOTES", "player_assists": "ASISTENCIAS",
             "player_threes": "TRIPLES", "player_steals": "ROBOS", "player_blocks": "TAPONES"}  # fmt: skip
 FOOTBALL_BETS = {"player_goals": "MARCA", "player_shots_on_target": "TIROS A PUERTA"}
-MIN_PRICE, MAX_PRICE, MIN_PROB = 1.25, 3.00, 0.55
+MIN_PRICE, MAX_PRICE, MIN_PROB = 1.20, 3.00, 0.55
 MIN_VALUE = 1.0  # el usuario: selecciones con valor (prob. x cuota >= 1 según nuestras estadísticas)
-TARGETS = (20, 50, 100, 300)  # el usuario: cuotas medio altas, varias al día (cada una se monta o no)
-MAX_LEGS, MIN_LEGS = 15, 3
+TARGETS = (5, 10, 20, 50, 100)  # el usuario: 5 al día, de las seguras (x5, x10) a las de cuota alta
+MAX_LEGS, MIN_LEGS = 10, 3
+MAX_USES = 2  # el usuario: la misma selección en 2 combinadas del día como mucho, para que haya variedad
+DOUBT = 0.95  # cada selección añade error del modelo: con este margen, menos selecciones de 1,20 y más de 1,50
 BETTER = 1.2  # un borrador se cambia si sale una combinada un 20 % más probable para la misma cuota objetivo
 STAKE = card.COMBO_STAKE  # la tarjeta y el balance cuentan 10 € por combinada
 TITLES = {"nba": "Combinada NBA", "football": "Combinada fútbol"}
@@ -95,20 +98,18 @@ def _prob(legs: list[dict]) -> float:
 
 def build(cands: list[dict], target: float) -> list[dict]:
     """La combinada más probable que llega a la cuota objetivo: primero las selecciones que menos probabilidad cuestan
-    por cada punto de cuota (ln prob / ln cuota). [] si no se llega con 15 o hay menos de 3.
+    por cada punto de cuota (ln prob / ln cuota, con el margen DOUBT). [] si no se llega con 10 o hay menos de 3.
     shortcut: cuota estimada = producto de las sueltas; MyMatch la recalcula por la relación entre selecciones."""
     legs = []
-    for leg in sorted(cands, key=lambda c: -math.log(c["prob"]) / math.log(c["price"])):
+    for leg in sorted(cands, key=lambda c: -math.log(c["prob"] * DOUBT) / math.log(c["price"])):
         legs.append(leg)
         if _odds(legs) >= target:
             return sorted(legs, key=lambda c: -c["prob"]) if MIN_LEGS <= len(legs) <= MAX_LEGS else []
     return []
 
 
-def pick_combos(session, sport: str, day: date) -> dict[int, list[dict]]:
-    """Una combinada por cuota objetivo a la que se llega."""
-    cands = candidates(session, sport, day)
-    return {t: legs for t in TARGETS if (legs := build(cands, t))}
+def _key(leg: dict) -> tuple:
+    return leg["player_id"], leg.get("market"), leg.get("line")
 
 
 def _with_images(session, sport: str, legs: list[dict]) -> list[dict]:
@@ -176,13 +177,22 @@ def drafts(now: datetime) -> None:
         return
     for sport in TITLES:
         with SessionLocal() as s:
-            combos = pick_combos(s, sport, today)
-            last = {c.target: c for c in s.scalars(select(Combo).where(Combo.sport == sport, Combo.day == today).order_by(Combo.id))}
+            cands = candidates(s, sport, today)
+            today_combos = s.scalars(select(Combo).where(Combo.sport == sport, Combo.day == today).order_by(Combo.id)).all()
+            last = {c.target: c for c in today_combos}
+            used = Counter(_key(leg) for c in today_combos if c.posted_at for leg in c.legs)  # las jugadas ya cuentan
             todo = []
-            for target, legs in combos.items():
+            for target in TARGETS:  # de la más segura a la más alta: las seguras se quedan las selecciones más probables
                 old = last.get(target)
-                if old and (old.posted_at or (old.draft_message_id and _prob(legs) < _prob(old.legs) * BETTER)):
-                    continue  # ya jugada, o la del borrador sigue valiendo
+                if old and old.posted_at:
+                    continue
+                legs = build([c for c in cands if used[_key(c)] < MAX_USES], target)
+                if old and old.draft_message_id and (not legs or _prob(legs) < _prob(old.legs) * BETTER):
+                    used.update(_key(leg) for leg in old.legs)  # la del borrador sigue valiendo
+                    continue
+                if not legs:
+                    continue
+                used.update(_key(leg) for leg in legs)
                 if old and old.draft_message_id:
                     _delete_draft(old)
                     s.commit()
