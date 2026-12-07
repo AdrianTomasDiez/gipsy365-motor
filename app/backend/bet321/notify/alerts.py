@@ -10,7 +10,7 @@ from sqlalchemy import delete, func, select
 from bet321.analysis.value import SPANISH_BOOKS
 from bet321.collectors import moviodds
 from bet321.db import Base, SessionLocal, engine
-from bet321.models import AlertSent, Game, Injury, Odds, PickLog, Player
+from bet321.models import AlertSent, Game, Injury, Odds, PickLog, Player, Team
 from bet321.notify import card, discord, images, worker
 from bet321.odds_api import (
     FOOTBALL_PROP_STATS,
@@ -223,35 +223,89 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
     return result
 
 
+def _madrid_day(start) -> date:
+    start = datetime.fromisoformat(start) if isinstance(start, str) else start
+    return (start if start.tzinfo else start.replace(tzinfo=UTC)).astimezone(MADRID).date()
+
+
+def _open_tweet(session, sport: str, url: str) -> tuple[str | None, list[dict]]:
+    """El último mensaje de #tweets que sigue en el canal (sin "Ya tuiteado"): su id y sus picks, para juntarle los
+    nuevos. (None, []) si no hay o no se puede rehacer (uno de antes de juntar, o falla Discord)."""
+    key = session.scalar(select(AlertSent.key).where(AlertSent.key.like(f"tweet:{sport}:%")).order_by(AlertSent.id.desc()))
+    if not key:
+        return None, []
+    mid, ids = key.split(":", 3)[2:]
+    ids = [int(i) for i in ids.split(",") if i]
+    if not ids or session.scalar(select(AlertSent.id).where(AlertSent.key == f"tweet-deleted:{mid}")):
+        return None, []
+    if not (msg := discord.get_tweet(url, mid)):
+        return None, []
+    lines = [ln for ln in msg.get("content", "").splitlines() if ln.startswith("🎯")]
+    cards = {a["filename"]: a["url"] for a in msg.get("attachments", [])}
+    logs = {lg.id: lg for lg in session.scalars(select(PickLog).where(PickLog.id.in_(ids)))}
+    if len(lines) != len(ids) or set(logs) != set(ids) or any(f"pick{i}.png" not in cards for i in ids):
+        return None, []
+    entries = []
+    for line, i in zip(lines, ids, strict=True):
+        lg, game = logs[i], session.get(Game, logs[i].game_id)
+        if not (png := discord.download(cards[f"pick{i}.png"])):
+            return None, []
+        away = session.get(Team, game.away_team_id)
+        pick = {"game": {"sport": lg.sport, "home": {"id": game.home_team_id}, "away": {"id": game.away_team_id}},
+                "player": {"id": lg.player_id} if lg.player_id else None,
+                "chart_team": away.name if lg.side == "away" and away else None}  # fmt: skip
+        entries.append({"id": i, "line": line, "card": png, "day": _madrid_day(game.start_time), "pick": pick,
+                        "bet": lg.bet or lg.title, "price": lg.price, "bookmaker": lg.bookmaker, "units": lg.units})  # fmt: skip
+    return mid, entries
+
+
 def post_tweets(session, sent: list[tuple[str, dict]]) -> None:
-    """#tweets-nba y #tweets-futbol (solo el dueño): para publicar en X los picks recién enviados, de 5 en 5 (un tweet):
-    cada mensaje lleva el texto para copiar, la imagen resumen de esos 5 picks y sus tarjetas."""
+    """#tweets-nba y #tweets-futbol (solo el dueño): un mensaje por tweet con el texto para copiar, la imagen resumen
+    (solo si hay 2 picks o más) y la tarjeta de cada pick. Los picks nuevos se juntan con el último mensaje aún sin
+    tuitear (se rehace con todos) hasta llenar los 280 caracteres de X; los que no caben, a un mensaje nuevo."""
     for sport, label in (("nba", "NBA"), ("football", "FÚTBOL")):
         items = sorted(((c, p) for c, p in sent if p["game"]["sport"] == sport), key=lambda i: -i[1]["edge"])
         if not items or not (url := _webhook(f"TWEETS_{sport.upper()}")):
             continue
-        # el usuario: el día en que se juegan (el de la tarjeta), no la jornada: la NBA de las 00:30 es del día siguiente
-        days = sorted({datetime.fromisoformat(p["game"]["start_time"]).astimezone(MADRID).date() for _, p in items})
-        when = f"{days[0]:%d/%m}" + (f"–{days[-1]:%d/%m}" if len(days) > 1 else "")  # "06/12–07/12" si mezcla días
-        title = f"PICKS {label} ({when})"
-        for i, text in enumerate(discord.pick_tweets(title, [p for _, p in items])):
-            group = items[i * discord.PICKS_PER_TWEET : (i + 1) * discord.PICKS_PER_TWEET]
+        old_mid, old = _open_tweet(session, sport, url)
+        new = [{"id": p.get("log_id"), "line": discord.tweet_pick_line(p), "card": _image(session, c, p), "pick": p,
+                "day": _madrid_day(p["game"]["start_time"]), "bet": discord.bet_text(p), "price": p["price"],
+                "bookmaker": p["bookmaker"], "units": p.get("units")} for c, p in items]  # fmt: skip
+
+        def title(group, label=label):  # el día en que se juegan (el de la tarjeta), no la jornada: la NBA de las 00:30 es del día siguiente
+            days = sorted({e["day"] for e in group})
+            return f"PICKS {label} ({days[0]:%d/%m}" + (f"–{days[-1]:%d/%m}" if len(days) > 1 else "") + ")"
+
+        groups = [old]
+        for e in new:
+            g = groups[-1] + [e]
+            full = len(g) > discord.TWEET_CARDS or discord.tweet_len(discord.pick_tweet(title(g), [x["line"] for x in g])) > discord.TWEET_MAX
+            if groups[-1] and full:
+                groups.append([e])
+            else:
+                groups[-1] = g
+        for n, group in enumerate(groups):
+            if n == 0 and len(group) == len(old):
+                continue  # el mensaje abierto ya estaba lleno (o no hay): se queda como está
             files = []
-            try:
-                rows = []
-                for _, p in group:
-                    ph = images.for_pick(session, p)  # foto de jugador = no es uno de los escudos (misma caché, mismo objeto)
-                    rows.append({"photo": ph["photo"], "face": all(ph["photo"] is not x for x in (None, ph["home_logo"], ph["away_logo"])),
-                                 "bet": discord.bet_text(p), "price": p["price"], "bookmaker": p["bookmaker"],
-                                 "units": p.get("units")})  # fmt: skip
-                files.append(("resumen.png", card.render_pick_list(title, rows)))
-            except Exception:  # sin resumen, el tweet sale igual
-                log.exception("Pick list image failed")
-            files += [(f"pick{j + 1}.png", png) for j, (c, p) in enumerate(group) if (png := _image(session, c, p))]
+            if len(group) > 1:  # con un solo pick, el resumen repite su tarjeta
+                try:
+                    rows = []
+                    for e in group:
+                        ph = images.for_pick(session, e["pick"])  # foto de jugador = no es uno de los escudos (misma caché, mismo objeto)
+                        rows.append({"photo": ph["photo"], "face": all(ph["photo"] is not x for x in (None, ph["home_logo"], ph["away_logo"])),
+                                     "bet": e["bet"], "price": e["price"], "bookmaker": e["bookmaker"], "units": e["units"]})  # fmt: skip
+                    files.append(("resumen.png", card.render_pick_list(title(group), rows)))
+                except Exception:  # sin resumen, el tweet sale igual
+                    log.exception("Pick list image failed")
+            files += [(f"pick{e['id']}.png", e["card"]) for e in group if e["card"]]  # por id: para rehacerlo después
+            text = discord.pick_tweet(title(group), [e["line"] for e in group])
             mid = discord.send_tweet(url, f"```\n{text}\n```", files)
-            if isinstance(mid, str):  # para borrarlo cuando acaben todos sus picks (clean_tweets)
-                ids = ",".join(str(p["log_id"]) for _, p in group if p.get("log_id"))
-                _store(session, f"TWEETS_{sport.upper()}", [f"tweet:{sport}:{mid}:{ids}"])
+            if isinstance(mid, str):  # para juntarle picks y borrarlo cuando acaben todos (clean_tweets)
+                keys = [f"tweet:{sport}:{mid}:{','.join(str(e['id']) for e in group if e['id'])}"]
+                if n == 0 and old_mid and discord.delete_tweet(url, old_mid):  # el de antes, rehecho en este
+                    keys.append(f"tweet-deleted:{old_mid}")
+                _store(session, f"TWEETS_{sport.upper()}", keys)
 
 
 def clean_tweets() -> int:

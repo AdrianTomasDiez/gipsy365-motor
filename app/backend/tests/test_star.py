@@ -1,3 +1,4 @@
+import itertools
 from datetime import UTC, datetime
 
 from bet321.notify import alerts
@@ -26,29 +27,83 @@ def test_star_is_the_best_pick_of_each_matchday_once(session, monkeypatch):
     assert posts[-1] == "⭐ PICK ESTRELLA · edge 0.4" and deleted == ["m1"]
 
 
-def test_tweets_channel_gets_summary_and_threads_of_five(session, monkeypatch):
-    sent = []
+def _tweet_mocks(monkeypatch, sent):
+    ids = itertools.count(1)
     monkeypatch.setenv("DISCORD_WEBHOOK_TWEETS_NBA", "https://discord.test/tweets-nba")
     monkeypatch.setenv("DISCORD_WEBHOOK_TWEETS_FOOTBALL", "https://discord.test/tweets-futbol")
-    monkeypatch.setattr(alerts.discord, "send_tweet", lambda url, content, images: sent.append((content, len(images), url)) or True)
+    monkeypatch.setattr(alerts.discord, "send_tweet",
+                        lambda url, content, images: sent.append((content, [n for n, _ in images], url)) or f"m{next(ids)}")
     monkeypatch.setattr(alerts, "_image", lambda *a: b"PNG")
     monkeypatch.setattr(alerts.images, "for_pick", lambda s, p: {"photo": None, "home_logo": None, "away_logo": None})
     monkeypatch.setattr(alerts.card, "render_pick_list", lambda title, rows: b"LIST")
-    picks = [("PICKS_NBA", {**_pick(0.1 + i / 100), "game": {"start_time": "2026-12-02T01:00:00+00:00", "sport": "nba"},
-                            "player": {"name": f"J{i}"}, "side": "over", "line": 10.5, "market": "player_points",
-                            "price": 1.9, "bookmaker": "Winamax", "units": 1.0}) for i in range(7)]
+
+
+def _tweet_pick(i, name="J", start="2026-12-02T01:00:00+00:00", sport="nba", log_id=None):
+    return {**_pick(0.1 + i / 100), "game": {"start_time": start, "sport": sport}, "player": {"name": f"{name}{i}"},
+            "side": "over", "line": 10.5, "market": "player_points", "price": 1.9, "bookmaker": "Winamax", "units": 1.0,
+            "log_id": log_id}
+
+
+def test_tweets_fill_280_characters_and_skip_the_summary_of_one_pick(session, monkeypatch):
+    sent = []
+    _tweet_mocks(monkeypatch, sent)
+    monkeypatch.setattr(alerts.discord, "get_tweet", lambda url, mid: None)  # ya tuiteados: no se junta nada
+    picks = [("PICKS_NBA", _tweet_pick(i, name="Giannis Antetokounmpo")) for i in range(7)]
     alerts.post_tweets(session, picks)
-    # un mensaje por tweet: su resumen (de sus 5 picks) y sus tarjetas
-    assert len(sent) == 2 and sent[0][0].startswith("```\n🚨 PICKS NBA (02/12) 🚨 (1/2) 👇")  # el día del partido (2:00), no la jornada
-    assert sent[0][1] == 1 + 5 and sent[1][1] == 1 + 2
+    # sin "(1/2)": el título es el deporte y el día del partido (2:00), no la jornada
+    assert sent[0][0].startswith("```\n🚨 PICKS NBA (02/12) 🚨 👇\n\n🎯")
+    assert all(alerts.discord.tweet_len(c.strip("`\n")) <= 280 for c, *_ in sent) and len(sent) == 2
+    assert sum(c.count("🎯") for c, *_ in sent) == 7 and sent[0][1][0] == "resumen.png"
     assert {u for *_, u in sent} == {"https://discord.test/tweets-nba"}  # cada deporte, a su canal
     sent.clear()
-    alerts.post_tweets(session, [("PICKS_FOOTBALL", picks[0][1] | {"game": picks[0][1]["game"] | {"sport": "football"}})])
+    alerts.post_tweets(session, [("PICKS_FOOTBALL", _tweet_pick(0, sport="football"))])
     assert len(sent) == 1 and sent[0][2] == "https://discord.test/tweets-futbol"
+    assert sent[0][1] == ["pickNone.png"] or "resumen.png" not in sent[0][1]  # un pick: sin resumen
     sent.clear()
-    late = picks[0][1] | {"game": {"start_time": "2026-12-02T23:30:00+00:00", "sport": "nba"}}  # 00:30 del 03/12
-    alerts.post_tweets(session, [picks[0], ("PICKS_NBA", late)])
+    alerts.post_tweets(session, [picks[0], ("PICKS_NBA", _tweet_pick(1, start="2026-12-02T23:30:00+00:00"))])
     assert "🚨 PICKS NBA (02/12–03/12) 🚨" in sent[0][0]  # si mezcla días, los dos
+
+
+def test_new_picks_join_the_open_tweet_until_it_is_full(session, monkeypatch):
+    from bet321.models import Game, PickLog, Team
+
+    session.add_all([Team(id=1, sport="nba", league="nba", name="A", short_name="A"),
+                     Team(id=2, sport="nba", league="nba", name="B", short_name="B")])
+    session.flush()
+    session.add(Game(id=1, sport="nba", league="nba", start_time=datetime(2026, 12, 2, 1, tzinfo=UTC), home_team_id=1,
+                     away_team_id=2, status="scheduled"))
+    logs = [PickLog(key=f"k{i}", sent_at=datetime.now(UTC), game_id=1, sport="nba", market="player_points", side="over",
+                    title="t", bet=f"+10,5 puntos J{i}", bookmaker="Winamax", price=1.9, prob=0.6, units=1.0, stake=0.0)
+            for i in range(9)]
+    session.add_all(logs)
+    session.commit()
+    sent, deleted, messages = [], [], {}
+    _tweet_mocks(monkeypatch, sent)
+
+    def send(url, content, images):
+        sent.append((content, [n for n, _ in images], url))
+        mid = f"m{len(sent)}"
+        messages[mid] = {"content": content, "attachments": [{"filename": n, "url": n} for n, _ in images]}
+        return mid
+
+    monkeypatch.setattr(alerts.discord, "send_tweet", send)
+    monkeypatch.setattr(alerts.discord, "get_tweet", lambda url, mid: messages.get(mid))
+    monkeypatch.setattr(alerts.discord, "download", lambda url: b"OLD")
+    monkeypatch.setattr(alerts.discord, "delete_tweet", lambda url, mid: deleted.append(mid) or messages.pop(mid, 0) or True)
+    alerts.post_tweets(session, [("PICKS_NBA", _tweet_pick(0, name="Shai Gilgeous-Alexander", log_id=logs[0].id))])
+    assert sent[-1][1] == [f"pick{logs[0].id}.png"]  # uno solo: sin resumen
+    alerts.post_tweets(session, [("PICKS_NBA", _tweet_pick(1, name="Shai Gilgeous-Alexander", log_id=logs[1].id))])
+    # se rehace con los dos (resumen incluido) y el de antes sale del canal
+    assert sent[-1][0].count("🎯") == 2 and sent[-1][1][0] == "resumen.png" and deleted == ["m1"]
+    for i in range(2, 9):
+        alerts.post_tweets(session, [("PICKS_NBA", _tweet_pick(i, name="Shai Gilgeous-Alexander", log_id=logs[i].id))])
+    live = [m["content"] for m in messages.values()]
+    assert len(live) == 2 and sum(c.count("🎯") for c in live) == 9  # lleno: el resto, en uno nuevo
+    assert all(alerts.discord.tweet_len(c.strip("`\n")) <= 280 for c in live)
+    messages.clear()  # "Ya tuiteado": el siguiente pick empieza mensaje nuevo
+    n = len(deleted)
+    alerts.post_tweets(session, [("PICKS_NBA", _tweet_pick(0, name="Shai Gilgeous-Alexander", log_id=logs[0].id))])
+    assert sent[-1][0].count("🎯") == 1 and len(deleted) == n
 
 
 def test_tweet_is_deleted_when_all_its_picks_are_settled(session, monkeypatch):

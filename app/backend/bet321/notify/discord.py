@@ -241,7 +241,7 @@ TWEET_STAT = {  # abreviaturas de los tweets de picks, como los publica el usuar
     "player_points_rebounds_assists": "PRA", "player_steals": "robos", "player_blocks": "tapones",
     "player_goals": "goles", "player_shots_on_target": "tiros a puerta", "player_fouls": "faltas", "player_cards": "tarjetas",
 }  # fmt: skip
-PICKS_PER_TWEET = 5  # con 5 líneas cabe en 280; con 10 no
+TWEET_CARDS = 9  # Discord admite 10 adjuntos por mensaje: el resumen y 9 tarjetas
 
 
 def tweet_pick_line(pick: dict) -> str:
@@ -255,11 +255,9 @@ def tweet_pick_line(pick: dict) -> str:
     return f"🎯 {what} @ {pick['price']:.2f}" + (f" ({units})" if units else "")
 
 
-def pick_tweets(title: str, picks: list[dict]) -> list[str]:
-    """Hilo de tweets de 5 picks: "🚨 PICKS NBA (01/12) 🚨 (1/2) 👇" y una línea por pick."""
-    groups = [picks[i : i + PICKS_PER_TWEET] for i in range(0, len(picks), PICKS_PER_TWEET)]
-    return [f"🚨 {title} 🚨 ({i}/{len(groups)}) 👇\n\n" + "\n".join(tweet_pick_line(p) for p in g)
-            for i, g in enumerate(groups, 1)]  # fmt: skip
+def pick_tweet(title: str, lines: list[str]) -> str:
+    """Un tweet de picks: "🚨 PICKS NBA (01/12) 🚨 👇" y una línea por pick (tweet_pick_line)."""
+    return f"🚨 {title} 🚨 👇\n\n" + "\n".join(lines)
 
 
 def tweet_len(text: str) -> int:
@@ -500,6 +498,23 @@ def send_tweet(url: str, content: str, images: list[tuple[str, bytes]]) -> str |
     files = {f"files[{i}]": (name, data, "image/png") for i, (name, data) in enumerate(images)}
     r = _bot("POST", f"/channels/{channel}/messages", body, files or None)
     return str(r.json()["id"]) if r is not None and r.is_success else None
+
+
+def get_tweet(url: str, message_id: str) -> dict | None:
+    """Un mensaje del canal de tweets (texto y adjuntos), o None si ya no está (lo borró "Ya tuiteado") o falla."""
+    channel = channel_of(url)
+    r = _bot("GET", f"/channels/{channel}/messages/{message_id}") if channel else None
+    return r.json() if r is not None and r.is_success else None
+
+
+def download(url: str) -> bytes | None:
+    """Un adjunto de Discord (las tarjetas de un tweet que se rehace con más picks)."""
+    try:
+        r = httpx.get(url, timeout=15)
+    except httpx.HTTPError as e:
+        log.warning("Discord download failed: %s", type(e).__name__)
+        return None
+    return r.content if r.is_success else None
 
 
 def delete_tweet(url: str, message_id: str) -> bool:

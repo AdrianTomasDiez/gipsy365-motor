@@ -379,7 +379,7 @@ def test_tweets_never_mention_an_account_with_the_price():
     lg = PickLog(result="win", price=1.8, units=1.0, bet="−18,5 PRA P", title="P")
     pick = {"player": {"name": "P"}, "side": "under", "line": 18.5, "market": "player_points", "price": 1.8, "units": 1,
             "game": {}, "bookmaker": "Paf"}
-    texts = [discord.tweet_text([lg], "02/12"), *discord.pick_tweets("PICKS NBA (02/12)", [pick])]
+    texts = [discord.tweet_text([lg], "02/12"), discord.pick_tweet("PICKS NBA (02/12)", [discord.tweet_pick_line(pick)])]
     assert not any(re.search(r"@\w", t) for t in texts)  # en X, "@1" etiqueta a la cuenta @1
 
 
