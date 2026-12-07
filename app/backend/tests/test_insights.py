@@ -39,18 +39,22 @@ def _side(price, side="over"):
     return {"side": side, "label": "Más de 8.5", "best": {"bookmaker": "Bet365", "price": price}, "sharp_prob": 0.6}
 
 
-def test_evaluate_picks_a_hot_streak_at_a_fair_price():
-    pick = picks.evaluate(GAME, MARKET, _side(1.90), _games([12] * 18 + [5] * 2), 1, "pts", "2025-26", {})
+def test_evaluate_picks_a_solid_streak_at_a_fair_price():
+    pick = picks.evaluate(GAME, MARKET, _side(1.90), _games([12] * 4 + [5] + [12] * 13 + [5] * 2), 1, "pts", "2025-26", {})
     assert pick["prob"] > 0.7 and pick["edge"] == pytest.approx(pick["prob"] - 1 / 1.90)
     assert [r[0] for r in pick["rates"]] == ["L5", "L10", "L20", "H2H", "Temporada"]
-    assert pick["insights"][0].startswith("10 partidos seguidos")
+    assert pick["insights"][0].startswith("Ha superado 8,5 puntos en 9 de sus últimos 10")
+    assert picks.with_min_price(pick)["prudent_prob"] * 1.90 == pytest.approx(1 + picks.RULE_ROI)
 
 
 @pytest.mark.parametrize("price,values,team", [
-    (1.30, [12] * 20, 1),           # cuota demasiado baja
-    (3.50, [12] * 20, 1),           # demasiado alta
+    (1.30, [12] * 4 + [5] + [12] * 15, 1),  # cuota demasiado baja
+    (3.50, [12] * 4 + [5] + [12] * 15, 1),  # demasiado alta
     (1.90, [12] * 9, 1),            # pocos partidos
     (1.90, [5] * 5 + [12] * 15, 1), # racha cortada en los últimos 5
+    (1.90, [12] * 20, 1),           # 5 de 5: las casas ya la han subido de precio
+    (2.40, [12] * 4 + [5] + [12] * 15, 1),  # 4 de 5 pero cuota por encima de 2,30
+    (1.90, [12] * 4 + [5] * 3 + [12] * 3 + [5] * 10, 1),  # 4 de 5 pero solo 7 de 20
     (1.90, [12] * 20, 7),           # el jugador no es de ninguno de los dos equipos
 ])
 def test_evaluate_rejects(price, values, team):

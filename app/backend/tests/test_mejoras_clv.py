@@ -20,7 +20,7 @@ def test_sharp_prob_comes_from_pinnacle_without_margin():
 def test_beats_sharp_and_paused_markets():
     assert picks.beats_sharp(2.10, 0.5) and not picks.beats_sharp(1.90, 0.52) and picks.beats_sharp(1.5, None)
     assert not picks.beats_sharp(2.0, 0.51) and picks.beats_sharp(2.0, 0.52)  # +2 % no llega; +4 % sí
-    assert "player_steals" in picks.PAUSED_MARKETS and picks.min_ev("LeoVegas") < picks.min_ev("Winamax")
+    assert "player_steals" not in picks.PROP_MARKETS and picks.min_ev("LeoVegas") < picks.min_ev("Winamax")
 
 
 def test_prefer_fresh_book_if_it_pays_almost_the_same():

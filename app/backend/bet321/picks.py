@@ -27,8 +27,14 @@ MIN_PRUDENT_EV = 0.04  # +4 % desde el 01/12 (antes +2 %): pasan menos y queda s
 # suele saber algo (bajas, descansos): en equipos se descarta; en props se avisa como razón en contra
 # 03/12, con 53 picks: CLV −3 % en Winamax, Betway y Bet365 y +5 % en LeoVegas: más ventaja donde perdemos al cierre
 BOOK_MIN_EV = {"LeoVegas": 0.03, "Winamax": 0.05, "Betway": 0.05, "Bet365": 0.05}
-# robos, tapones y triples: en negativo (03/12); fuera hasta tener más datos (se reabren quitándolos de aquí)
-PAUSED_MARKETS = ("player_steals", "player_blocks", "player_threes")
+# 07/12, simulación con 28.305 casos (56 partidos, cuotas 3 h y 10 h antes): la regla de ventaja perdía un 10 %; la
+# ventaja del modelo no ordenaba nada y en cuotas de 2,50-3,00 se perdía un 27 %. Lo que ganó (+13 %, en las dos
+# mitades de la semana y a las dos horas): racha sólida pero no perfecta (4 de 5 y 14 de 20), cuota 1,50-2,30 y solo
+# puntos, rebotes, asistencias y PRA. 5 de 5 pierde: las casas ya han subido esa racha de precio
+PROP_MARKETS = ("player_points", "player_rebounds", "player_assists", "player_points_rebounds_assists")
+PROP_MAX_PRICE = 2.30
+PROP_L5, PROP_L20 = 0.8, 0.7  # L5 de 0,8 a 1 (sin llegar): 4 de 5
+RULE_ROI = 0.10  # lo que ganó la regla en la simulación (+13 %), algo rebajado: fija la cuota mínima del pick
 # casas que se descargan cada 5 min: su cuota es la de ahora; si pagan casi lo mismo que la mejor, mandan ellas
 FRESH_BOOKS, FRESH_MARGIN = ("Winamax", "LeoVegas", "Paf", "Kirolbet"), 0.97
 TEAM_MAX_GAP, PROP_WARN_GAP = 0.15, 0.20  # la racha tiene que seguir viva y no ser solo de 5 partidos
@@ -172,12 +178,29 @@ def prudent_ev(prob: float, price: float, market_prob: float | None) -> float:
     return conservative_prob({"prob": prob, "price": price, "market_prob": market_prob}) * price - 1
 
 
+def _pct(a: dict) -> dict[str, float]:
+    return {k: h / n if n else 0 for k, h, n in a.get("rates", [])}
+
+
 def is_pick(a: dict, n_games: int) -> bool:
-    pct = {k: h / n if n else 0 for k, h, n in a["rates"]}
-    return (MIN_PRICE <= a["price"] <= MAX_PRICE and n_games >= MIN_GAMES and a["prob"] >= MIN_PROB
-            and a["edge"] >= MIN_EDGE and pct["L5"] >= MIN_L5 and pct["L20"] >= MIN_L20
-            and a["market"] not in PAUSED_MARKETS and beats_sharp(a["price"], a.get("sharp_prob"))
-            and prudent_ev(a["prob"], a["price"], a.get("market_prob")) >= min_ev(a["bookmaker"]))  # fmt: skip
+    """Props: solo NBA (las de fútbol perdían en la simulación) con la regla de racha sólida del 07/12."""
+    pct = _pct(a)
+    return (a["game"]["sport"] == "nba" and a["market"] in PROP_MARKETS and MIN_PRICE <= a["price"] <= PROP_MAX_PRICE
+            and n_games >= MIN_GAMES and PROP_L5 <= pct["L5"] < 1 and pct["L20"] >= PROP_L20
+            and beats_sharp(a["price"], a.get("sharp_prob")))  # fmt: skip
+
+
+def rank(p: dict) -> float:
+    """Orden de los picks (el mejor, mayor): racha de 20; a igualdad, la de 10 (así se eligieron en la simulación) y
+    luego la ventaja."""
+    pct = _pct(p)
+    return pct.get("L20", 0) + pct.get("L10", 0) / 100 + p.get("edge", 0) / 10_000
+
+
+def with_min_price(p: dict) -> dict:
+    """El pick con la probabilidad que esperamos de verdad: la que daría +RULE_ROI a su cuota. De ahí sale la cuota
+    mínima (por debajo se retira) y el "sigue valiendo" de los avisos."""
+    return p | {"prudent_prob": (1 + RULE_ROI) / p["price"]}
 
 
 def evaluate(game: dict, market: dict, side: dict, games: list[dict], team_id: int | None, stat: str, season: str,
@@ -249,11 +272,11 @@ def find_picks(session: Session, sport: str | None = None) -> list[dict]:
     best = {}
     for a, n_games in prop_rows(session, sport):
         key = (a["game"]["id"], a["player"]["id"])
-        if is_pick(a, n_games) and (key not in best or a["edge"] > best[key]["edge"]):
+        if is_pick(a, n_games) and (key not in best or rank(a) > rank(best[key])):
             best[key] = a
-    found = list(best.values())
+    found = [with_min_price(a) for a in best.values()]
     found += find_team_picks(session, sport)
-    return sorted(found, key=lambda p: -p["edge"])
+    return sorted(found, key=lambda p: -rank(p))
 
 
 TEAM_MARKETS = ("h2h", "totals", "spreads", "team_totals_home", "team_totals_away")

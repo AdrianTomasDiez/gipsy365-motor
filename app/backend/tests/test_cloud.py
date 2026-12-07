@@ -68,8 +68,13 @@ def test_old_odds_are_pruned(session):
                          home_team_id=1, away_team_id=2, status="final"))
         session.add(Odds(game_id=gid, market="h2h", side="home", bookmaker="b", price=2.0, fetched_at=NOW.replace(tzinfo=None)))
     session.commit()
-    assert cloud.prune_odds(NOW) == 1  # el de hace 5 días; el de ayer se queda
-    assert [o.game_id for o in session.query(Odds)] == [2]
+    start = (NOW - timedelta(days=5)).replace(tzinfo=None)
+    for hours, price in ((10, 1.8), (4, 1.9), (2, 2.0), (0.1, 2.1)):  # antes del partido: quedan la de 4 h y la última
+        session.add(Odds(game_id=1, market="h2h", side="home", bookmaker="b", price=price, fetched_at=start - timedelta(hours=hours)))
+    session.commit()
+    assert cloud.prune_odds(NOW) == 3  # de hace 5 días: la de 10 h, la de 2 h y la de después de empezar; el de ayer se queda
+    assert sorted((o.game_id, o.price) for o in session.query(Odds)) == [(1, 1.9), (1, 2.1), (2, 2.0)]
+    assert cloud.prune_odds(NOW) == 0  # lo guardado no se vuelve a tocar
 
 
 def test_nba_forum_is_cleaned_once_at_seven_pm(monkeypatch):

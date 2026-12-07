@@ -19,7 +19,7 @@ from bet321.odds_api import (
     value_bets,
 )
 from bet321 import tracking
-from bet321.picks import find_picks
+from bet321.picks import find_picks, rank
 from bet321.players_api import player_games
 
 log = logging.getLogger(__name__)
@@ -35,7 +35,9 @@ CHANNELS = {"nba": "NBA_VALUE", "football": "FOOTBALL_VALUE"}
 PICK_CHANNELS = {"nba": "PICKS_NBA", "football": "PICKS_FOOTBALL"}
 # tope de los picks por jornada (ver matchday) sumando NBA y fútbol, en unidades (1 u = 1 % de la banca): hasta el 10 %
 # de la banca; por encima, hasta el 20 %, solo los muy buenos, para no dejar pasar uno así que salga por la tarde (01/12)
-UNITS_PER_DAY, STRONG_UNITS_PER_DAY = 10.0, 20.0
+# 07/12: con 1 u fija, 10 u = 10 picks por jornada (los 10 mejores de la simulación ganaron +10,5 %). Sin la
+# ampliación a 20 u: el "valor prudente" que la decidía no predecía nada
+UNITS_PER_DAY, STRONG_UNITS_PER_DAY = 10.0, 10.0
 STRONG_EV = 0.06  # valor prudente (tracking.conservative_prob) de un pick muy bueno
 
 
@@ -71,7 +73,7 @@ def _candidates(session, out: defaultdict) -> dict:
         out[CHANNELS[bet["game"]["sport"]]].append((_key("value", bet, bet["side"], bet["bookmaker"]), bet["ev"], bet))
     for pick in find_picks(session):  # uno por jugador y partido: otra línea del mismo jugador no se repite
         key = f"pick:{pick['game']['id']}:{pick['player']['id'] if pick['player'] else 'team'}"
-        out[PICK_CHANNELS[pick["game"]["sport"]]].append((key, pick["edge"], pick))
+        out[PICK_CHANNELS[pick["game"]["sport"]]].append((key, rank(pick), pick))
     for arb in list_arbitrage(session):
         if arb["profit"] >= SUREBET_MIN_PROFIT and all(leg["bookmaker"] in SPANISH_BOOKS for leg in arb["legs"]):
             out["SUREBETS"].append((_key("surebet", arb), arb["profit"], arb))
@@ -285,7 +287,7 @@ def _post_star(session, sent: list[tuple[str, dict]]) -> None:
         star = "STAR_NBA" if sport == "nba" else "STAR_FOOTBALL"
         if session.scalar(select(AlertSent.id).where(AlertSent.key == key)) or not (url := _webhook(star)):
             continue
-        channel, pick = max(items, key=lambda i: i[1]["edge"])
+        channel, pick = max(items, key=lambda i: rank(i[1]))
         embed = discord.pick_embed(pick) | {"title": f"⭐ PICK ESTRELLA · {discord.bet_text(pick)}"}
         if where := discord.send_one(url, embed, _image(session, channel, pick)):
             # un canal, una estrella: la de la jornada anterior se borra (ya se jugó)

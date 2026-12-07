@@ -298,17 +298,6 @@ def test_picks_go_to_their_channel_with_card_stake_and_daily_limit(feed, posts, 
     assert "PICKS_NBA" not in alerts.send_alerts()
 
 
-def test_very_good_picks_may_go_up_to_twenty_units(feed, posts, session, monkeypatch):
-    monkeypatch.setattr(tracking, "CAP_UNITS", tracking.MAX_UNITS)  # aquí se prueba el tope diario, no el de 1,5 u
-    monkeypatch.setattr(tracking, "FLAT_UNITS", None)  # ni el stake fijo
-    monkeypatch.setattr(alerts, "STRONG_EV", 9.0)
-    feed["picks"] = _picks(7)
-    assert len(alerts.send_alerts()["PICKS_NBA"]) == 5  # 10 u
-    monkeypatch.setattr(alerts, "STRONG_EV", 0.0)  # los que quedan son muy buenos: hasta 20 u
-    feed["picks"] = _picks(7, start=10)
-    assert len(alerts.send_alerts()["PICKS_NBA"]) == 5
-
-
 def test_matchday_counts_the_nba_small_hours_as_the_night_before():
     from datetime import date
 

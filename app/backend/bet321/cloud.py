@@ -98,13 +98,39 @@ def settle_now(now: datetime) -> bool:
 
 
 KEEP_ODDS = timedelta(days=3)  # el CLV y las retiradas solo miran cuotas de antes del partido; las viejas sobran
+# 07/12: de cada cuota se guardan para siempre dos fotos, la de 3 h antes del partido y la de cierre, para repetir la
+# simulación de picks con más semanas (antes se borraba todo y solo había 7 días de copias)
+ARCHIVE_LEAD = timedelta(hours=3)
+PRUNE_WINDOW = timedelta(days=7)  # solo se repasan los partidos de esta franja: los más viejos ya están limpios
+
+
+def _archived(rows: list, start: datetime) -> set[int]:
+    """Ids de las filas que se guardan: por cuota (mercado, jugador, línea, lado, casa), la última antes del inicio y
+    la última de 3 h antes. rows: (id, mercado, jugador, línea, lado, casa, descargada)."""
+    keep = {}
+    for id_, *key, at in sorted(rows, key=lambda r: r[-1]):
+        if at < start:
+            keep[(*key, "close")] = id_
+            if at <= start - ARCHIVE_LEAD:
+                keep[(*key, "lead")] = id_
+    return set(keep.values())
 
 
 def prune_odds(now: datetime) -> int:
-    """Borra las cuotas de partidos que empezaron hace más de 3 días: la base es un archivo que se sube en cada pasada."""
+    """Limpia las cuotas de partidos que empezaron hace más de 3 días (la base es un archivo que se sube en cada
+    pasada): solo quedan las dos fotos de `_archived`."""
+    n = 0
     with SessionLocal() as s:
-        old = select(Game.id).where(Game.start_time < tracking._naive(now - KEEP_ODDS))
-        n = s.execute(delete(Odds).where(Odds.game_id.in_(old))).rowcount
+        old = s.execute(select(Game.id, Game.start_time).where(
+            Game.start_time < tracking._naive(now - KEEP_ODDS),
+            Game.start_time >= tracking._naive(now - KEEP_ODDS - PRUNE_WINDOW))).all()  # fmt: skip
+        for game_id, start in old:
+            rows = s.execute(select(Odds.id, Odds.market, Odds.player_id, Odds.line, Odds.side, Odds.bookmaker,
+                                    Odds.fetched_at).where(Odds.game_id == game_id)).all()  # fmt: skip
+            keep = _archived(rows, start)
+            gone = [r[0] for r in rows if r[0] not in keep]
+            for i in range(0, len(gone), 500):  # SQLite limita las variables por consulta
+                n += s.execute(delete(Odds).where(Odds.id.in_(gone[i:i + 500]))).rowcount
         s.commit()
     if engine.dialect.name == "sqlite" and n:
         with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:

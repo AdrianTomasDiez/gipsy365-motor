@@ -100,6 +100,8 @@ WARNINGS = ("back-to-back",)  # razones en contra que restan media unidad
 def conservative_prob(pick: dict) -> float:
     """Nuestra probabilidad encogida hacia la del mercado (Baker y McHale, 2013): las estadísticas sobreestiman la
     ventaja y el mercado sabe cosas que no vemos (bajas, minutos). Con TRUST = 0,25 manda sobre todo el mercado."""
+    if pick.get("prudent_prob"):  # 07/12: los picks de la regla de rachas traen la suya (picks.with_min_price)
+        return pick["prudent_prob"]
     market = pick.get("market_prob") or (1 / pick["price"]) * (1 - VIG)
     return market + TRUST * (pick["prob"] - market)
 
