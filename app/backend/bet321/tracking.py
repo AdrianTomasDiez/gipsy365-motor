@@ -118,6 +118,10 @@ def units_for(pick: dict, kelly: float = KELLY_STAKE, cap: float = MAX_UNITS) ->
 CLV_MIN_N = 10  # picks con CLV de ese mercado o casa para fiarse de su media
 TRUSTED_PICKS = 150  # hasta tener tantos picks con CLV y su media positiva, ningún pick pasa de CAP_UNITS
 CAP_UNITS = 1.5  # 03/12: los picks de 2 u eran los de peor CLV (−6,5 %)
+# 07/12, con 64 picks: el modelo esperaba un 65 % y se acertó un 52 % (lo que daban las cuotas) y CLV 0:
+# Kelly con una probabilidad inflada apuesta más justo donde más se equivoca. Stake fijo hasta tener 150 picks con
+# CLV medio positivo (None = volver a Kelly)
+FLAT_UNITS = 1.0
 
 
 def _mean(xs: list[float]) -> float | None:
@@ -125,12 +129,14 @@ def _mean(xs: list[float]) -> float | None:
 
 
 def pick_units(session: Session, pick: dict) -> float:
-    """Unidades del pick (lo que sale en el mensaje y mide el historial): Kelly a 1/4, a 1/8 si su mercado o su casa
+    """Unidades del pick (lo que sale en el mensaje y mide el historial): FLAT_UNITS hasta fiarnos; luego Kelly a 1/4, a 1/8 si su mercado o su casa
     van con CLV negativo (10 picks o más), y como mucho 1,5 u hasta tener 150 picks con CLV medio positivo."""
     rows = session.execute(select(PickLog.market, PickLog.bookmaker, PickLog.clv).where(PickLog.clv.is_not(None))).all()
     groups = ([c for m, _, c in rows if m == pick["market"]], [c for _, b, c in rows if b == pick["bookmaker"]])
     losing = any(len(g) >= CLV_MIN_N and _mean(g) < 0 for g in groups)
     trusted = len(rows) >= TRUSTED_PICKS and _mean([c for *_, c in rows]) > 0
+    if FLAT_UNITS and not trusted:
+        return FLAT_UNITS
     return units_for(pick, KELLY_STAKE / 2 if losing else KELLY_STAKE, MAX_UNITS if trusted else CAP_UNITS)
 
 

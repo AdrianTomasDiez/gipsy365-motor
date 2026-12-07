@@ -18,7 +18,8 @@ def test_sharp_prob_comes_from_pinnacle_without_margin():
 
 
 def test_beats_sharp_and_paused_markets():
-    assert picks.beats_sharp(2.10, 0.5) and not picks.beats_sharp(1.90, 0.52) and picks.beats_sharp(1.5, None)
+    assert picks.beats_sharp(2.10, 0.5) and not picks.beats_sharp(1.90, 0.52) and not picks.beats_sharp(1.5, None)
+    assert not picks.beats_sharp(2.0, 0.51) and picks.beats_sharp(2.0, 0.52)  # +2 % no llega; +4 % sí
     assert "player_steals" in picks.PAUSED_MARKETS and picks.min_ev("LeoVegas") < picks.min_ev("Winamax")
 
 
@@ -55,9 +56,11 @@ def test_stale_bet365_pick_waits_but_value_alert_does_not(session):
     assert alerts._stale(session, found, now - timedelta(hours=2, minutes=55)) == set()  # recién bajada: sale
 
 
-def test_units_capped_and_halved_with_negative_clv(session):
+def test_units_capped_and_halved_with_negative_clv(session, monkeypatch):
     _setup(session)
     pick = {"prob": 0.80, "market_prob": 0.52, "price": 1.92, "market": "player_points", "bookmaker": "Bet365"}
+    assert tracking.pick_units(session, pick) == tracking.FLAT_UNITS  # 07/12: stake fijo hasta fiarnos
+    monkeypatch.setattr(tracking, "FLAT_UNITS", None)
     assert tracking.pick_units(session, pick) == tracking.CAP_UNITS  # Kelly diría 3 u: tope de 1,5 u
     for i in range(tracking.CLV_MIN_N):
         _log(session, key=f"k{i}", market="player_points", bookmaker="Bet365", clv=-0.05, result="loss")

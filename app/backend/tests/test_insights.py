@@ -36,7 +36,7 @@ MARKET = {"market": "player_points", "player": {"id": 5, "name": "P"}, "line": 8
 
 
 def _side(price, side="over"):
-    return {"side": side, "label": "Más de 8.5", "best": {"bookmaker": "Bet365", "price": price}}
+    return {"side": side, "label": "Más de 8.5", "best": {"bookmaker": "Bet365", "price": price}, "sharp_prob": 0.6}
 
 
 def test_evaluate_picks_a_hot_streak_at_a_fair_price():
@@ -72,7 +72,7 @@ NAMES = {1: "Local", 2: "Visitante", 50: "Otro"}
 def test_team_pick_win_when_home_wins_and_away_loses():
     games = {1: _team_games([(2, 0)] * 18 + [(0, 1)] * 2), 2: _team_games([(0, 2)] * 17 + [(1, 0)] * 3, home=False)}
     market = {"market": "h2h", "player": None, "line": None}
-    side = {"side": "home", "label": "Local", "best": {"bookmaker": "Bet365", "price": 1.80}}
+    side = {"side": "home", "label": "Local", "best": {"bookmaker": "Bet365", "price": 1.80}, "sharp_prob": 0.6}
     pick = picks.team_pick(FGAME, market, side, games, NAMES, NAMES, "2025-26")
     assert pick["title"] == "Local – Visitante" and pick["player"] is None and pick["edge"] > 0.08
     assert pick["insights"][0] == "Local ha ganado sus 10 últimos partidos."
@@ -128,7 +128,7 @@ def test_nba_underdog_spread_and_market_guard():
     # el visitante pierde por poco (1-3 puntos) casi siempre; el local gana por poco
     games = {1: _team_games([(101, 99)] * 20), 2: _team_games([(100, 102)] * 20, home=False)}
     market = {"market": "spreads", "player": None, "line": -4.5}  # línea del local: visitante +4,5
-    side = {"side": "away", "label": "VIS +4.5", "best": {"bookmaker": "Betway", "price": 2.0}}
+    side = {"side": "away", "label": "VIS +4.5", "best": {"bookmaker": "Betway", "price": 2.0}, "sharp_prob": 0.6}
     pick = picks.team_pick(nba, market, side, games, NAMES, NAMES, "2025-26")
     assert pick and pick["insights"][0] == "Visitante habría cubierto el +4,5 en sus 10 últimos partidos."
     assert pick["bet_line"] == -4.5 and pick["bet_side"] == "away"
@@ -142,7 +142,7 @@ def test_team_goals_pick_and_settlement():
     # el local marca 2 casi siempre en casa y el visitante encaja 2 casi siempre fuera
     games = {1: _team_games([(2, 0)] * 20), 2: _team_games([(0, 2)] * 20, home=False)}
     market = {"market": "team_totals_home", "player": None, "line": 1.5}
-    side = {"side": "over", "label": "LOC más de 1.5", "best": {"bookmaker": "Bet365", "price": 1.80}}
+    side = {"side": "over", "label": "LOC más de 1.5", "best": {"bookmaker": "Bet365", "price": 1.80}, "sharp_prob": 0.6}
     pick = picks.team_pick(FGAME, market, side, games, NAMES, NAMES, "2025-26")
     assert pick["insights"][0] == "Local ha marcado más de 1,5 goles en sus 10 últimos partidos (2 de media)."
     assert any(s.startswith("Visitante ha encajado más de 1,5 goles") for s in pick["insights"])
