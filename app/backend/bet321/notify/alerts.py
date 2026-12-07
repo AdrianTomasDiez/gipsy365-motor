@@ -24,7 +24,7 @@ from bet321.players_api import player_games
 
 log = logging.getLogger(__name__)
 
-VALUE_MIN_EV = 0.03
+VALUE_MIN_EV = 0.05  # 07/12: con +3 % ganaban ~0,30 € por 10 € y hacían ruido; se miden en value_log
 ERROR_MIN_EV = 0.25  # por encima casi siempre es un fallo de datos: no sale (el canal de errores se borró el 03/12)
 MIN_BOOKS = 5
 MIN_PROB = 0.40  # perfil equilibrado: EV positivo no basta, la apuesta tiene que acertarse a menudo (cuota justa ≤ 2.50)
@@ -216,6 +216,7 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
                 marks.append(f"msg:{channel}:{where[1]}:{_kickoff(item)}")
                 if key.startswith("value:"):  # para editarlo si la cuota cambia (update_values)
                     marks.append(f"valmsg:{where[1]}:{item['price']}:{item['fair_price']}:{key}")
+                    tracking.log_value(s, key, item, now)  # para medir si el value gana (value_log)
             _store(s, channel, result[channel] + marks)
         if not dry_run and sent_picks:
             _post_star(s, sent_picks)
@@ -719,6 +720,8 @@ def settle_and_report() -> int:
         report_results(s)
         if done:
             health_report(s)
+        if tracking.settle_values(s):
+            value_report(s)
     clean_tweets()  # los tweets cuyos picks ya acabaron salen de #tweets
     log.info("Settled %d picks", len(done))
     return len(done)
@@ -751,6 +754,23 @@ def health_report(s) -> None:
     for key, embed in todo:
         if discord.send(url, [embed]):
             _store(s, "STATUS", [key])
+
+
+VALUE_REVIEW_EVERY = 25  # cada 25 avisos de value liquidados, su balance en #estado
+
+
+def value_report(s) -> None:
+    """#estado: cómo van los avisos de 💰 value (a 1 u fija), cada VALUE_REVIEW_EVERY liquidados."""
+    r = tracking.value_record(s)
+    key = f"health:value:{r['n'] // VALUE_REVIEW_EVERY}"
+    if r["n"] < VALUE_REVIEW_EVERY or s.scalar(select(AlertSent.key).where(AlertSent.key == key)) or not (url := _webhook("STATUS")):
+        return
+    roi = "—" if r["roi"] is None else f"{r['roi'] * 100:+.1f} %".replace(".", ",")
+    units = f"{r['units']:+.2f}".replace(".", ",")
+    text = "\n".join((f"{r['won']} acertados y {r['lost']} fallados · {units} u (ROI {roi})",
+                      _clv_line({**r, "name": "Cierre"}), "Medido a 1 u por aviso, como si se hubieran apostado todos."))
+    if discord.send(url, [{"title": f"💰 Repaso del value ({r['n']} avisos)", "color": 0x2ECC71, "description": text}]):
+        _store(s, "STATUS", [key])
 
 
 def clean_forum(now: datetime | None = None, sport: str | None = None) -> int:

@@ -546,3 +546,38 @@ def test_closing_uses_pinnacle_on_a_nearby_line(session):
     over_35 = tracking.devig({"over": 1.70, "under": 2.08})["over"]
     assert prob == pytest.approx(tracking.shifted_over(over_35, 3.5, 4.5)) and prob < over_35
     assert tracking.shifted_over(0.5, 6.5, 6.5) == pytest.approx(0.5, abs=1e-6)  # misma línea: igual
+
+
+def _bet(market, side, line, player=None, sport="nba"):
+    return {"game": {"id": 1, "sport": sport}, "market": market, "player": player, "line": line, "side": side,
+            "bookmaker": "Winamax", "price": 2.10, "fair_price": 1.95}
+
+
+def test_value_alerts_are_logged_settled_and_measured_at_one_unit(session):
+    _setup(session, score=(100, 100))
+    session.add(PlayerGameStats(player_id=1, game_id=1, team_id=1, stats={"pts": 12}))
+    tracking.log_value(session, "value:a", _bet("player_points", "over", 8.5, {"id": 1}), NOW)  # gana
+    tracking.log_value(session, "value:b", _bet("h2h", "draw", None, sport="football"), NOW)  # empate: gana
+    tracking.log_value(session, "value:c", _bet("totals", "over", 210.5), NOW)  # 200 puntos: pierde
+    tracking.log_value(session, "value:d", _bet("h2h_2up", "home", None), NOW)  # no se puede liquidar: no se apunta
+    session.commit()
+    assert {lg.result for lg in tracking.settle_values(session, NOW)} == {"win", "loss"}
+    r = tracking.value_record(session)
+    assert (r["n"], r["won"], r["lost"], r["units"]) == (3, 2, 1, 1.2)  # 2 × 1,10 − 1
+    assert not tracking.settle_values(session, NOW)  # ya liquidados
+
+
+def test_value_report_every_25_settled(session, monkeypatch):
+    _setup(session, score=(110, 100))
+    for i in range(25):
+        tracking.log_value(session, f"value:{i}", _bet("h2h", "home", None), NOW)
+    session.commit()
+    tracking.settle_values(session, NOW)
+    sent = []
+    monkeypatch.setenv("DISCORD_WEBHOOK_STATUS", "https://discord.test/s")
+    monkeypatch.setattr(discord, "send", lambda url, embeds: sent.append(embeds[0]) or True)
+    monkeypatch.setattr(alerts, "SessionLocal", lambda: session)
+    alerts.value_report(session)
+    alerts.value_report(session)  # una vez por cada 25
+    assert len(sent) == 1 and sent[0]["title"] == "💰 Repaso del value (25 avisos)"
+    assert "25 acertados y 0 fallados · +27,50 u" in sent[0]["description"]

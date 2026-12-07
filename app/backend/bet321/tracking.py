@@ -16,9 +16,10 @@ from sqlalchemy.orm import Session
 
 from bet321.analysis.insights import hits
 from bet321.analysis.value import SHARP, devig, fair_probs, net_price, poisson_over, sides_for
-from bet321.models import Game, Odds, PickBet, PickLog, PlayerGameStats
+from bet321.models import Game, Odds, PickBet, PickLog, Player, PlayerGameStats, ValueLog
 from bet321.notify.card import stat_value
 from bet321.notify.discord import MARKETS, PROPS, bet_text
+from bet321.odds_api import FOOTBALL_PROP_STATS, PROP_STATS
 
 UNIT_PCT = 0.01  # 1 u = 1 % de la banca del lunes, lo habitual entre profesionales (antes 2 %)
 MIN_UNITS, MAX_UNITS = 0.5, 3.0
@@ -283,6 +284,8 @@ def outcome(market: str, side: str, line: float | None, home: int, away: int) ->
     if market in ("totals", "team_totals_home", "team_totals_away"):
         total = {"totals": home + away, "team_totals_home": home, "team_totals_away": away}[market]
         return ("push" if total == line else "win" if (total > line) == (side == "over") else "loss"), total
+    if side == "draw":  # 1X2 del fútbol (avisos de value)
+        return ("win" if home == away else "loss"), home - away
     margin = (home - away) if side == "home" else (away - home)
     if market == "h2h":
         return ("win" if margin > 0 else "loss"), margin
@@ -367,6 +370,33 @@ def closing(session: Session, log_: PickLog, start: datetime) -> tuple[float | N
     return books.get(log_.bookmaker, {}).get(log_.side), fair and fair.get(log_.side)
 
 
+def _grade(session: Session, log_, game: Game, now: datetime) -> bool:
+    """Pone CLV, resultado y valor a un PickLog o ValueLog cuyo partido tiene marcador. False = esperar a las stats."""
+    if log_.clv is None:
+        log_.close_price, log_.close_prob = closing(session, log_, game.start_time.replace(tzinfo=UTC))
+        if log_.close_prob:
+            log_.clv = round(log_.price * log_.close_prob - 1, 4)
+        elif log_.close_price:  # sin consenso: comparar con la cuota de cierre de la misma casa
+            log_.clv = round(log_.price / log_.close_price - 1, 4)
+    if log_.player_id is not None:
+        stats = session.scalar(select(PlayerGameStats.stats).where(
+            PlayerGameStats.player_id == log_.player_id, PlayerGameStats.game_id == game.id))  # fmt: skip
+        if stats is None:
+            box_loaded = session.scalar(select(PlayerGameStats.id).where(PlayerGameStats.game_id == game.id).limit(1))
+            # con las stats del partido ya cargadas y él fuera, no jugó: nula ya; si faltan todas, esperar
+            if not box_loaded and now - game.start_time.replace(tzinfo=UTC) < NO_STATS_VOID:
+                return False  # las stats llegan con la sincronización de la mañana
+            log_.result, log_.value = "void", None
+        else:
+            log_.value = stat_value(stats, log_.stat)
+            won = hits([log_.value], log_.side, log_.line)[0]
+            log_.result = "push" if log_.value == log_.line else "win" if won else "loss"
+    else:
+        log_.result, log_.value = outcome(log_.market, log_.side, log_.line, game.home_score, game.away_score)
+    log_.settled_at = now
+    return True
+
+
 def settle(session: Session, now: datetime | None = None) -> list[PickLog]:
     """Liquida los picks pendientes cuyo partido ya tiene marcador. Devuelve los liquidados ahora."""
     now = now or datetime.now(UTC)
@@ -376,33 +406,60 @@ def settle(session: Session, now: datetime | None = None) -> list[PickLog]:
         .where(PickLog.result.is_(None), Game.home_score.is_not(None))
     ).all()  # fmt: skip
     for log_, game in pending:
-        if log_.clv is None:
-            log_.close_price, log_.close_prob = closing(session, log_, game.start_time.replace(tzinfo=UTC))
-            if log_.close_prob:
-                log_.clv = round(log_.price * log_.close_prob - 1, 4)
-            elif log_.close_price:  # sin consenso: comparar con la cuota de cierre de la misma casa
-                log_.clv = round(log_.price / log_.close_price - 1, 4)
-        if log_.player_id is not None:
-            stats = session.scalar(select(PlayerGameStats.stats).where(
-                PlayerGameStats.player_id == log_.player_id, PlayerGameStats.game_id == game.id))  # fmt: skip
-            if stats is None:
-                box_loaded = session.scalar(select(PlayerGameStats.id).where(PlayerGameStats.game_id == game.id).limit(1))
-                # con las stats del partido ya cargadas y él fuera, no jugó: nula ya; si faltan todas, esperar
-                if not box_loaded and now - game.start_time.replace(tzinfo=UTC) < NO_STATS_VOID:
-                    continue  # las stats llegan con la sincronización de la mañana
-                log_.result, log_.value = "void", None
-            else:
-                log_.value = stat_value(stats, log_.stat)
-                won = hits([log_.value], log_.side, log_.line)[0]
-                log_.result = "push" if log_.value == log_.line else "win" if won else "loss"
-        else:
-            log_.result, log_.value = outcome(log_.market, log_.side, log_.line, game.home_score, game.away_score)
+        if not _grade(session, log_, game, now):
+            continue
         log_.profit = round(log_.stake * (log_.price - 1), 2) if log_.result == "win" else (
             -log_.stake if log_.result == "loss" else 0.0)  # fmt: skip
-        log_.settled_at = now
         done.append(log_)
     session.commit()
     return done
+
+
+# mercados de value que se pueden liquidar con el marcador o las stats del jugador (no 2Up, córners ni tarjetas)
+VALUE_TEAM_MARKETS = ("h2h", "totals", "spreads", "team_totals_home", "team_totals_away")
+
+
+def log_value(session: Session, key: str, bet: dict, now: datetime) -> None:
+    """Apunta un aviso de value enviado (sin commit) si su mercado se puede liquidar."""
+    player = bet["player"]
+    stats = FOOTBALL_PROP_STATS if bet["game"]["sport"] == "football" else PROP_STATS
+    stat = player and stats.get(bet["market"])
+    if (player and not stat) or (not player and bet["market"] not in VALUE_TEAM_MARKETS):
+        return
+    if session.get(Game, bet["game"]["id"]) is None or (player and session.get(Player, player["id"]) is None):
+        return  # sin su partido o jugador en la base, el commit de alerts_sent fallaría con él
+    session.add(ValueLog(
+        key=key, sent_at=now, game_id=bet["game"]["id"], sport=bet["game"]["sport"], market=bet["market"],
+        player_id=player and player["id"], stat=stat, side=bet["side"], line=bet["line"], bookmaker=bet["bookmaker"],
+        price=bet["price"], prob=round(1 / bet["fair_price"], 4),
+    ))  # fmt: skip
+
+
+def settle_values(session: Session, now: datetime | None = None) -> list[ValueLog]:
+    """Liquida los avisos de value pendientes cuyo partido ya tiene marcador."""
+    now = now or datetime.now(UTC)
+    done = []
+    pending = session.execute(
+        select(ValueLog, Game).join(Game, Game.id == ValueLog.game_id)
+        .where(ValueLog.result.is_(None), Game.home_score.is_not(None))
+    ).all()  # fmt: skip
+    for log_, game in pending:
+        if _grade(session, log_, game, now):
+            done.append(log_)
+    session.commit()
+    return done
+
+
+def value_record(session: Session) -> dict:
+    """Balance de los avisos de value liquidados, a 1 u fija: avisos, acierto, unidades, ROI y CLV."""
+    logs = list(session.scalars(select(ValueLog).where(ValueLog.result.is_not(None))))
+    decided = [lg for lg in logs if lg.result in ("win", "loss")]
+    won = sum(lg.result == "win" for lg in decided)
+    units = sum(units_profit(lg) for lg in logs)
+    clvs = [lg.clv for lg in logs if lg.clv is not None]
+    return {"n": len(logs), "won": won, "lost": len(decided) - won, "units": round(units, 2),
+            "roi": units / len(decided) if decided else None, "clv": _mean(clvs), "clv_n": len(clvs),
+            "beat": sum(c > 0 for c in clvs)}
 
 
 def summary(session: Session, since: datetime | None = None, user: str | None = None) -> dict:

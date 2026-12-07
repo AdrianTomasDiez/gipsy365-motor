@@ -148,6 +148,34 @@ class PickLog(Base):
     withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class ValueLog(Base):
+    """Cada aviso de 💰 value enviado, para medir si ganan (a 1 u fija, sin stake ni ✅). Mismos nombres que PickLog
+    para que tracking.closing y el liquidado sirvan para los dos."""
+
+    __tablename__ = "value_log"
+    units = 1.0  # no se apuesta: se mide como si fuera 1 u
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(unique=True)  # la misma que en alerts_sent
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    game_id: Mapped[int] = mapped_column(ForeignKey("games.id"))
+    sport: Mapped[str]
+    market: Mapped[str]
+    player_id: Mapped[int | None] = mapped_column(ForeignKey("players.id"))
+    stat: Mapped[str | None]
+    side: Mapped[str]
+    line: Mapped[float | None]
+    bookmaker: Mapped[str]
+    price: Mapped[float]
+    prob: Mapped[float]  # probabilidad de consenso (justa) al enviarlo
+    result: Mapped[str | None]
+    value: Mapped[float | None]
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    close_price: Mapped[float | None]
+    close_prob: Mapped[float | None]
+    clv: Mapped[float | None]
+
+
 class PickBet(Base):
     """Quién ha apostado cada pick (su reacción ✅ en Discord) y con cuánto: cada persona lleva su banca."""
 

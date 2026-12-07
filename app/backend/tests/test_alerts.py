@@ -65,14 +65,14 @@ def feed(monkeypatch):
 def test_selection_thresholds(feed):
     feed["bets"] = [
         _bet(0.05, side="home"),                                   # value NBA
-        _bet(0.04, book="Winamax", gid=2, sport="football"),       # value fútbol
+        _bet(0.06, book="Winamax", gid=2, sport="football"),       # value fútbol
         _bet(0.05, book="Pinnacle", side="away"),                  # casa sin licencia en España
         _bet(0.05, book="Winamax (FR)", side="draw"),              # nombre exacto: la francesa no cuenta
-        _bet(0.029, side="draw"),                                  # por debajo del 3 %
+        _bet(0.049, side="draw"),                                  # por debajo del 5 %
         _bet(0.05, book="Betway", n=4),                            # pocas casas
         _bet(0.05, book="Bet365", price=10.5),                    # probabilidad ~10 %: muy poco probable
-        _bet(0.03, book="Betway", price=2.6, gid=7),               # justa 2.52 → 39.6 %: no llega al 40 %
-        _bet(0.03, book="Betway", price=2.5, gid=8),               # justa 2.43 → 41.2 %: sí
+        _bet(0.05, book="Betway", price=2.66, gid=7),              # justa 2.53 → 39.5 %: no llega al 40 %
+        _bet(0.05, book="Betway", price=2.55, gid=8),              # justa 2.43 → 41.2 %: sí
         _bet(0.30, book="Winamax", gid=3),                         # error de cuota (≥ 25 %): ya no sale
         _bet(0.25, book="Bet365", gid=4),                          # ni como value
         _bet(0.40, book="Bet365", gid=5, price=11),                # error pero probabilidad < 40 %
@@ -153,7 +153,7 @@ def test_missing_webhook_skips_channel(feed, posts, monkeypatch):
 
 
 def test_cap_sorted_and_more_line(feed, posts):
-    feed["bets"] = [_bet(0.03 + i / 1000, gid=i) for i in range(13)]
+    feed["bets"] = [_bet(0.05 + i / 1000, gid=i) for i in range(13)]
     sent = alerts.send_alerts()["NBA_VALUE"]
     assert len(sent) == 10 and sent[0].startswith("value:12:")  # mayor EV primero
     # un mensaje por aviso, como en los canales de picks, con su tarjeta PNG
