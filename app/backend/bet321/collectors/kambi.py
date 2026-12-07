@@ -1,4 +1,4 @@
-"""Cuotas de LeoVegas y Paf (España) desde la API pública de Kambi, su plataforma: sin clave y sin límite mensual.
+"""Cuotas de LeoVegas, Paf, Enracha y YoSports (España) desde la API pública de Kambi, su plataforma: sin clave y sin límite mensual.
 
 Lee NBA, LaLiga y Champions de los partidos de las próximas 72 h: ganador, hándicap NBA, totales (y por equipo),
 props de jugador NBA (puntos, rebotes, asistencias, triples, PRA...) y en fútbol goleador y tarjeta.
@@ -21,7 +21,8 @@ from bet321.models import Game, Odds, Player, Team
 log = logging.getLogger(__name__)
 
 BASE = "https://eu-offering-api.kambicdn.com/offering/v2018"
-BOOKS = {"leoes": "LeoVegas", "pafes": "Paf"}  # código de la marca en Kambi (versión España) -> nombre en Gipsy365
+BOOKS = {"leoes": "LeoVegas", "pafes": "Paf", "rankes": "Enracha", "yosportses": "YoSports"}  # código en Kambi (España) -> nombre
+# Enracha y YoSports (07/12/2026): solo referencia hasta que el usuario abra cuenta (no van en SPANISH_BOOKS)
 LISTS = {"football/spain/la_liga": "football", "football/champions_league": "football", "basketball/nba": "nba"}
 PARAMS = {"lang": "en_GB", "market": "ES"}  # etiquetas en inglés (más estables); cuotas del mercado español
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"}
@@ -107,7 +108,7 @@ def _link(s, sport: str, event: dict) -> Game | None:
 
 
 def sync() -> dict:
-    """Lee las dos casas y guarda sus cuotas. Una fuente que falla no para la otra."""
+    """Lee las casas y guarda sus cuotas. Una fuente que falla no para la otra."""
     fetched_at, soon = datetime.now(UTC), datetime.now(UTC) + timedelta(hours=HOURS)
     counts, unknown = Counter(), set()
     with SessionLocal() as s:
