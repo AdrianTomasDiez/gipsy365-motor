@@ -8,6 +8,7 @@ from statistics import mean, median
 # nombre del stat en las frases ("superado 8,5 puntos")
 STAT_ES = {
     "pts": "puntos", "reb": "rebotes", "ast": "asistencias", "fg3m": "triples", "pra": "puntos+rebotes+asistencias",
+    "pr": "puntos+rebotes", "pa": "puntos+asistencias", "ra": "rebotes+asistencias",
     "stl": "robos", "blk": "tapones", "goals": "goles", "assists": "asistencias", "sot": "tiros a puerta",
     "fouls": "faltas", "cards": "tarjetas",
 }  # fmt: skip

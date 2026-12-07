@@ -19,6 +19,9 @@ PROP_STATS = {
     "player_assists": "ast",
     "player_threes": "fg3m",
     "player_points_rebounds_assists": "pra",
+    "player_points_rebounds": "pr",  # 07/12: solo Winamax y Kambi
+    "player_points_assists": "pa",
+    "player_rebounds_assists": "ra",
     "player_steals": "stl",
     "player_blocks": "blk",
 }

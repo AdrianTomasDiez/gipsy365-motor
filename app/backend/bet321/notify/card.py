@@ -22,7 +22,8 @@ from bet321.notify.discord import (
 
 MADRID = ZoneInfo("Europe/Madrid")
 # suma de claves como en la web (props.ts): una clave que falta cuenta como 0
-SUMS = {"pra": ("pts", "reb", "ast"), "cards": ("yellow", "red")}
+SUMS = {"pra": ("pts", "reb", "ast"), "pr": ("pts", "reb"), "pa": ("pts", "ast"), "ra": ("reb", "ast"),
+        "cards": ("yellow", "red")}
 
 
 def stat_value(stats: dict, key: str) -> float:

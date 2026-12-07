@@ -89,3 +89,17 @@ def test_stops_on_non_200_or_challenge(monkeypatch):
     monkeypatch.setattr(winamax.httpx, "get", lambda url, **kw: calls.append(url) or httpx.Response(200, text="<p>Verifying you are human</p>"))
     assert winamax.sync()["pages"] == 0
     assert len(calls) == 1
+
+
+def test_two_stat_player_combos():
+    from bet321.notify.card import stat_value
+
+    state = {"outcomes": {"1": {"code": "over"}, "2": {"code": "under"}}, "odds": {"1": 1.8, "2": 1.95}}
+    bet = {"marketId": 9056, "betTitle": "Total del jugador (puntos + rebotes) - Giannis Antetokounmpo",
+           "specialBetValue": "player=sr:player:607336|total=41.5", "outcomes": [1, 2]}
+    assert {(r["market"], r["side"], r["line"], r["player"]) for r in bet_rows(bet, state, "nba")} == {
+        ("player_points_rebounds", "over", 41.5, "Giannis Antetokounmpo"),
+        ("player_points_rebounds", "under", 41.5, "Giannis Antetokounmpo")}
+    assert {winamax.MARKETS[("nba", m)] for m in (9054, 9055, 9179, 9180)} == {"player_points_assists", "player_rebounds_assists"}
+    stats = {"pts": 30, "reb": 12, "ast": 5}
+    assert (stat_value(stats, "pr"), stat_value(stats, "pa"), stat_value(stats, "ra")) == (42, 35, 17)

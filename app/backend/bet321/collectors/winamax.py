@@ -41,11 +41,17 @@ MARKETS = {
     ("nba", 923): "player_rebounds",
     ("nba", 924): "player_threes",
     ("nba", 9053): "player_points_rebounds_assists",
+    ("nba", 9054): "player_points_assists",
+    ("nba", 9055): "player_rebounds_assists",
+    ("nba", 9056): "player_points_rebounds",
     ("nba", 9060): "player_points",  # logros (1 vía "N+"): mismo formato over total=N-0.5
     ("nba", 9067): "player_assists",
     ("nba", 9068): "player_rebounds",
     ("nba", 9070): "player_threes",
     ("nba", 9178): "player_points_rebounds_assists",
+    ("nba", 9179): "player_points_assists",  # logros de dos estadísticas: como el 9178, no van en LOGROS
+    ("nba", 9180): "player_rebounds_assists",
+    ("nba", 9181): "player_points_rebounds",
     ("nba", 9174): "player_steals",
     ("nba", 9175): "player_blocks",
     ("football", 1): "h2h",

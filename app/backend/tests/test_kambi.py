@@ -32,3 +32,13 @@ def test_football_markets():
 def test_kambi_rows_keep_their_offer_for_the_worker():
     offer = _offer("Points scored by the player", {**_o("OT_OVER", 1790, 12500, "Ausar Thompson"), "id": 9})
     assert offer_rows({**offer, "id": 7}, "nba", "A", "B")[0]["ref"] == "7:9:12500"
+
+
+def test_two_stat_player_combos():
+    home, away = "Detroit Pistons", "Denver Nuggets"
+    pr = _offer("Points & Rebounds by the player - Including Overtime", _o("OT_UNDER", 1850, 30500, "Jalen Duren"))
+    assert offer_rows(pr, "nba", home, away)[0]["market"] == "player_points_rebounds"
+    pa = _offer("20+ Points & Assists by the player - Including Overtime", _o("OT_YES", 1600, 20000, "Cade Cunningham"))
+    assert offer_rows(pa, "nba", home, away)[0] | {} == {"market": "player_points_assists", "side": "over", "line": 19.5, "price": 1.6, "player": "Cade Cunningham", "ref": None}
+    ra = _offer("Rebounds & Assists by the player - Including Overtime", _o("OT_OVER", 1900, 15500, "Nikola Jokić"))
+    assert offer_rows(ra, "nba", home, away)[0]["market"] == "player_rebounds_assists"

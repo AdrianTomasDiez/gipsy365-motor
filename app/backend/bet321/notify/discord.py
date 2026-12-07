@@ -21,6 +21,8 @@ MARKETS = {"h2h": "Ganador", "h2h_2up": "Ganador 2Up (pago anticipado)", "spread
 PROPS = {
     "player_points": "Puntos", "player_rebounds": "Rebotes", "player_assists": "Asistencias",
     "player_threes": "Triples", "player_points_rebounds_assists": "Puntos+rebotes+asistencias",
+    "player_points_rebounds": "Puntos+rebotes", "player_points_assists": "Puntos+asistencias",
+    "player_rebounds_assists": "Rebotes+asistencias",
     "player_steals": "Robos", "player_blocks": "Tapones",
     "player_goals": "Goles", "player_shots_on_target": "Tiros a puerta", "player_fouls": "Faltas",
     "player_cards": "Tarjetas",
@@ -119,6 +121,8 @@ BOOK_COLORS = {
 STAT_SHORT = {
     "player_points": "puntos", "player_rebounds": "rebotes", "player_assists": "asistencias", "player_threes": "triples",
     "player_points_rebounds_assists": "PRA", "player_steals": "robos", "player_blocks": "tapones",
+    "player_points_rebounds": "puntos+rebotes", "player_points_assists": "puntos+asistencias",
+    "player_rebounds_assists": "rebotes+asistencias",
     "player_goals": "goles", "player_shots_on_target": "tiros a puerta", "player_fouls": "faltas", "player_cards": "tarjetas",
 }  # fmt: skip
 
@@ -239,6 +243,7 @@ TWEET_MAX = 280
 TWEET_STAT = {  # abreviaturas de los tweets de picks, como los publica el usuario
     "player_points": "pts", "player_rebounds": "reb", "player_assists": "ast", "player_threes": "triples",
     "player_points_rebounds_assists": "PRA", "player_steals": "robos", "player_blocks": "tapones",
+    "player_points_rebounds": "PR", "player_points_assists": "PA", "player_rebounds_assists": "RA",
     "player_goals": "goles", "player_shots_on_target": "tiros a puerta", "player_fouls": "faltas", "player_cards": "tarjetas",
 }  # fmt: skip
 TWEET_CARDS = 9  # Discord admite 10 adjuntos por mensaje: el resumen y 9 tarjetas

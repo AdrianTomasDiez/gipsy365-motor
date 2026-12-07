@@ -34,11 +34,15 @@ PLAYER_OU = {  # mercado más/menos de jugador (NBA) -> el nuestro
     "assists by the player": "player_assists", "3-point field goals made by the player": "player_threes",
     "points, rebounds & assists by the player": "player_points_rebounds_assists",
     "steals by the player": "player_steals", "blocks by the player": "player_blocks",
+    "points & rebounds by the player": "player_points_rebounds", "points & assists by the player": "player_points_assists",
+    "rebounds & assists by the player": "player_rebounds_assists",
 }  # fmt: skip
 PLAYER_PLUS = {  # "N+ ... by the player" (solo Sí) -> el nuestro
     "points scored by the player": "player_points", "rebounds by the player": "player_rebounds",
     "assists by the player": "player_assists", "three-point field goals made by the player": "player_threes",
     "points, rebounds & assists by the player": "player_points_rebounds_assists",
+    "points & rebounds by the player": "player_points_rebounds", "points & assists by the player": "player_points_assists",
+    "rebounds & assists by the player": "player_rebounds_assists",
 }  # fmt: skip
 SIDES = {"OT_OVER": "over", "OT_UNDER": "under", "OT_ONE": "home", "OT_CROSS": "draw", "OT_TWO": "away"}
 
