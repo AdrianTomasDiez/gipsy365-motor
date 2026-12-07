@@ -51,14 +51,14 @@ def min_ev(bookmaker: str) -> float:
     return BOOK_MIN_EV.get(bookmaker, MIN_PRUDENT_EV)
 
 
-# 07/12: las estadísticas solas no daban ventaja (65 % esperado, 52 % real = lo que daban las cuotas): la ventaja
-# tiene que venir de la cuota. La casa debe pagar al menos un 3 % más que la cuota justa de Pinnacle
+# 07/12: si Pinnacle tiene el mercado, la casa debe pagar al menos un 3 % más que su cuota justa. Exigir Pinnacle
+# siempre dejaba 0 picks: casi nunca da props cuando se mandan (1 de 79 picks la tenía)
 SHARP_MIN_EV = 0.03
 
 
 def beats_sharp(price: float, sharp_prob: float | None) -> bool:
-    """La casa paga al menos un 3 % más que la cuota justa de Pinnacle; sin Pinnacle en ese mercado, no es pick."""
-    return sharp_prob is not None and price * sharp_prob >= 1 + SHARP_MIN_EV
+    """La casa paga al menos un 3 % más que la cuota justa de Pinnacle (sin Pinnacle en ese mercado: pasa)."""
+    return sharp_prob is None or price * sharp_prob >= 1 + SHARP_MIN_EV
 
 
 def _alternatives(side: dict, prob: float) -> list[dict]:
