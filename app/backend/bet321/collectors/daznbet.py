@@ -12,6 +12,7 @@ import base64
 import gzip
 import json
 import logging
+import os
 import random
 import string
 import time
@@ -85,8 +86,13 @@ def _fetch(channel: str, dests: list[str]) -> dict[str, object]:
     """Abre UNA conexión al canal, se suscribe a los destinos por lotes y devuelve {destino: foto}. Siempre cierra."""
     rand = "".join(random.choices(string.ascii_lowercase + string.digits, k=8))
     url = WS.format(channel=channel, server=random.randint(100, 999), session=rand)
+    headers = HEADERS
+    if os.environ.get("WINAMAX_VIA_WORKER") == "1":  # en la nube (EE. UU.) DAZN rechaza la conexión: puente del Worker
+        path = url.removeprefix("wss://sb-pp-esfe.daznbet.es/")
+        url = os.environ["WORKER_URL"].replace("https://", "wss://", 1) + "/dazn?path=" + path
+        headers = {"Authorization": f"Bearer {os.environ['WORKER_KEY']}"}
     out: dict[str, object] = {}
-    with connect(url, open_timeout=10, close_timeout=3, additional_headers=HEADERS, user_agent_header=UA, max_size=2**24) as ws:
+    with connect(url, open_timeout=10, close_timeout=3, additional_headers=headers, user_agent_header=UA, max_size=2**24) as ws:
         ws.recv(timeout=10)  # "o"
         ws.send(json.dumps(["CONNECT\naccept-version:1.1,1.0\nheart-beat:0,0\n\n\x00"]))
         if not any(cmd == "CONNECTED" for cmd, _, _ in frames(ws.recv(timeout=10))):

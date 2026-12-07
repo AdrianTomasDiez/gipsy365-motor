@@ -7,6 +7,7 @@ Las líneas "N or More" (una cuota por jugador) equivalen a "más de N - 0,5", c
 """
 
 import logging
+import os
 import re
 import time
 from collections import Counter
@@ -45,7 +46,11 @@ def _get(path: str, **params) -> dict:
     global _last_call
     time.sleep(max(0.0, _last_call + MIN_GAP - time.monotonic()))
     try:
-        r = httpx.get(f"{BASE}/{path}", params=PARAMS | params, headers=HEADERS, timeout=30)
+        if os.environ.get("WINAMAX_VIA_WORKER") == "1":  # en la nube (EE. UU.) Bet777 no da cuotas: puente del Worker
+            r = httpx.get(os.environ["WORKER_URL"] + "/bet777", params=PARAMS | params | {"path": path}, timeout=60,
+                          headers={"Authorization": f"Bearer {os.environ['WORKER_KEY']}"})  # fmt: skip
+        else:
+            r = httpx.get(f"{BASE}/{path}", params=PARAMS | params, headers=HEADERS, timeout=30)
     finally:
         _last_call = time.monotonic()
     r.raise_for_status()
