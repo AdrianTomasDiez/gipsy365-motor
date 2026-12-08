@@ -148,7 +148,7 @@ def todays_picks(session: SessionDep):
             "prob": p["prob"], "edge": p["edge"], "rates": {k: [h, n] for k, h, n in p["rates"]},
             "insights": p["insights"], "alternatives": p["alternatives"], "strip": p.get("strip"),
             "pros": p.get("pros", []), "cons": p.get("cons", []),
-            "key": p["player"] and _key(p), "stake": stake, "units": units,
+            "key": p["player"] and _key(p), "stake": stake, "units": units, "stat": p["stat"], "side": p["side"],
         })  # fmt: skip
     return out
 
