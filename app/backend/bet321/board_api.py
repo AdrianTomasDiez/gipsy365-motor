@@ -1,5 +1,6 @@
 """API de la web estilo Outlier: tabla de props, insights, picks del día e historial de la banca."""
 
+import logging
 import math
 import time
 from datetime import UTC, datetime, timedelta
@@ -9,6 +10,7 @@ from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
 from bet321 import tracking
+from bet321.db import SessionLocal
 from bet321.models import PickLog
 from bet321.picks import WITHIN, find_team_picks, is_pick, prop_rows
 from bet321.players_api import SessionDep
@@ -18,21 +20,40 @@ Sport = Literal["nba", "football"]
 TTL = 600  # s: analizar todas las props tarda varios segundos y las cuotas cambian cada pocas horas
 WINDOW = timedelta(days=2)
 _cache: dict[str, tuple[float, list[dict]]] = {}
+log = logging.getLogger(__name__)
 
 
 def _key(a: dict) -> str:
     return f"{a['game']['id']}:{a['player']['id']}:{a['market']}:{a['line']:g}:{a['side']}"
 
 
-def _rows(session, sport: str) -> list[dict]:
-    hit = _cache.get(sport)
+def _compute(session, name: str) -> list[dict]:
+    """Calcula y guarda en la caché la tabla de props de un deporte ("nba", "football") o los picks de equipo ("team")."""
+    if name == "team":
+        rows = find_team_picks(session)
+    else:
+        rows = [a | {"key": _key(a), "is_pick": is_pick(a, n)} for a, n in prop_rows(session, name, WINDOW)]
+    _cache[name] = (time.monotonic(), rows)
+    return rows
+
+
+def _rows(session, name: str) -> list[dict]:
+    hit = _cache.get(name)
     if hit and time.monotonic() - hit[0] < TTL:
         return hit[1]
-    rows = []
-    for a, n_games in prop_rows(session, sport, WINDOW):
-        rows.append(a | {"key": _key(a), "is_pick": is_pick(a, n_games)})
-    _cache[sport] = (time.monotonic(), rows)
-    return rows
+    return _compute(session, name)
+
+
+def warm_forever() -> None:
+    """Hilo del backend: rehace las tablas antes de que caduquen, así ninguna visita espera."""
+    while True:
+        for name in ("nba", "football", "team"):
+            try:
+                with SessionLocal() as s:
+                    _compute(s, name)
+            except Exception:  # una base a medio bajar no tumba el hilo: se reintenta en la siguiente vuelta
+                log.exception("Cache warm-up failed (%s)", name)
+        time.sleep(TTL / 2)
 
 
 def _game(g: dict) -> dict:
@@ -112,7 +133,7 @@ def todays_picks(session: SessionDep):
             soon = datetime.fromisoformat(a["game"]["start_time"]) <= now + WITHIN
             if a["is_pick"] and soon and (k not in best or a["edge"] > best[k]["edge"]):
                 best[k] = a
-    for p in sorted([*best.values(), *find_team_picks(session)], key=lambda p: -p["edge"])[:10]:
+    for p in sorted([*best.values(), *_rows(session, "team")], key=lambda p: -p["edge"])[:10]:
         units = tracking.pick_units(session, p)
         stake = tracking.euros_for(session, tracking.OWNER, units, now) or 0.0  # lo que serían tus euros
         out.append({

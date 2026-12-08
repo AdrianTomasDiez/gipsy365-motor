@@ -1,4 +1,6 @@
 import logging
+import os
+import threading
 from contextlib import asynccontextmanager
 from typing import Annotated
 
@@ -17,9 +19,12 @@ async def lifespan(_app: FastAPI):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")  # logs de bet321 en la consola
     Base.metadata.create_all(engine)
     add_missing_columns()
-    scheduler = start_scheduler()
+    # desde el 01/12 todo lo hace la nube: aquí las tareas mandarían a Discord dos veces (solo con GIPSY_LOCAL_JOBS=1)
+    scheduler = start_scheduler() if os.environ.get("GIPSY_LOCAL_JOBS") == "1" else None
+    threading.Thread(target=board_api.warm_forever, daemon=True).start()  # la primera visita no espera ~8 s
     yield
-    scheduler.shutdown()
+    if scheduler:
+        scheduler.shutdown()
 
 
 router = APIRouter(prefix="/api")
