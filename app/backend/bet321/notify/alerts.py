@@ -546,8 +546,8 @@ def withdraw_lost(now: datetime | None = None) -> int:
         for lg, price in tracking.lost_value(s, now):
             if not lg.message_id:
                 continue
-            reason = (f"❌ **Retirado: ya no tiene valor.** {lg.bookmaker} paga {_c(price)} y por debajo de "
-                      f"{_c(lg.min_price)} no compensa. Si ya lo apostaste, sigue contando.")
+            reason = (f"❌ **Sin valor: no lo apuestes.** {lg.bookmaker} paga {_c(price)} y por debajo de "
+                      f"{_c(lg.min_price)} no compensa. Si ya lo apostaste, márcalo con ✅ y seguirá contando.")
             if discord.note_pick(lg.channel_id, lg.message_id, "❌ " + discord.strike(_post_name(lg)), reason):
                 lg.withdrawn_at = now
                 s.commit()
@@ -556,8 +556,8 @@ def withdraw_lost(now: datetime | None = None) -> int:
         for lg in tracking.gone_lines(s, now):
             if not lg.message_id:
                 continue
-            reason = (f"❌ **Retirado: {lg.bookmaker} ya no ofrece esta apuesta** (la ha quitado o ha cambiado la línea). "
-                      "Si ya lo apostaste, sigue contando.")
+            reason = (f"❌ **No disponible: {lg.bookmaker} ya no ofrece esta apuesta** (la ha quitado o ha cambiado la línea). "
+                      "Si ya lo apostaste, márcalo con ✅ y seguirá contando.")
             if discord.note_pick(lg.channel_id, lg.message_id, "❌ " + discord.strike(_post_name(lg)), reason):
                 lg.withdrawn_at = now
                 s.commit()
