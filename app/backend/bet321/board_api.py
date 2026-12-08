@@ -12,7 +12,7 @@ from sqlalchemy import select
 from bet321 import tracking
 from bet321.db import SessionLocal
 from bet321.models import PickLog
-from bet321.picks import WITHIN, find_team_picks, is_pick, prop_rows
+from bet321.picks import WITHIN, find_team_picks, is_pick, prop_rows, team_insight_cards
 from bet321.players_api import SessionDep
 
 router = APIRouter(prefix="/api")
@@ -28,9 +28,12 @@ def _key(a: dict) -> str:
 
 
 def _compute(session, name: str) -> list[dict]:
-    """Calcula y guarda en la caché la tabla de props de un deporte ("nba", "football") o los picks de equipo ("team")."""
+    """Calcula y guarda en la caché la tabla de props de un deporte ("nba", "football"), los picks de equipo ("team")
+    o las tarjetas de equipo de Insights ("cards:nba", "cards:football")."""
     if name == "team":
         rows = find_team_picks(session)
+    elif name.startswith("cards:"):
+        rows = team_insight_cards(session, name[6:], WINDOW)
     else:
         rows = [a | {"key": _key(a), "is_pick": is_pick(a, n)} for a, n in prop_rows(session, name, WINDOW)]
     _cache[name] = (time.monotonic(), rows)
@@ -47,7 +50,7 @@ def _rows(session, name: str) -> list[dict]:
 def warm_forever() -> None:
     """Hilo del backend: rehace las tablas antes de que caduquen, así ninguna visita espera."""
     while True:
-        for name in ("nba", "football", "team"):
+        for name in ("nba", "football", "team", "cards:nba", "cards:football"):
             try:
                 with SessionLocal() as s:
                     _compute(s, name)
@@ -108,8 +111,10 @@ def prop_detail(session: SessionDep, key: str, sport: Sport = "nba"):
 
 @router.get("/insights")
 def list_insights(session: SessionDep, sport: Sport = "nba", min_rate: float = 0.7):
-    """Una tarjeta por frase con acierto ≥ min_rate, de las líneas principales; las de más acierto y más partidos primero."""
-    cards = []
+    """Una tarjeta por frase con acierto ≥ min_rate, de las líneas principales y de los equipos; las de más acierto
+    y más partidos primero."""
+    cards = [c | {"game": _game(c["game"])} for c in _rows(session, f"cards:{sport}")
+             if c["n"] >= 5 and c["hits"] / c["n"] >= min_rate]  # fmt: skip
     for a in _main_lines(_rows(session, sport)):
         for c in a["cards"]:
             if c["n"] >= 5 and c["hits"] / c["n"] >= min_rate:

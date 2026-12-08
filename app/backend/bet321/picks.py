@@ -1,5 +1,6 @@
 """Picks: props de tus casas con cuota 1,50-3,00 que según las estadísticas del jugador salen más de lo que dice la casa."""
 
+import math
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 
@@ -342,6 +343,36 @@ def _team_reasons(sport: str, backed: int | None, rates: dict[int, dict], venue:
     return best(pros), best(cons)
 
 
+def _team_legs(game: dict, market: dict, way: str) -> tuple[list[tuple], int | None] | None:
+    """Lo que tiene que cumplir cada equipo para que gane la apuesta: [(equipo, lado, línea, frase, valor)], apostado."""
+    home, away, kind = game["home"]["id"], game["away"]["id"], market["market"]
+    total = lambda g: g["gf"] + g["ga"]  # noqa: E731
+    margin = lambda g: g["gf"] - g["ga"]  # noqa: E731
+    if kind == "totals":
+        line = market["line"]
+        return [(home, way, line, way, total), (away, way, line, way, total)], None
+    if kind in ("team_totals_home", "team_totals_away"):  # goles de un equipo: los que marca y los que encaja el rival
+        line = market["line"]
+        scorer = home if kind == "team_totals_home" else away
+        rival = away if scorer == home else home
+        return [(scorer, way, line, f"scored_{way}", lambda g: g["gf"]),
+                (rival, way, line, f"conceded_{way}", lambda g: g["ga"])], None  # fmt: skip
+    backed = home if way == "home" else away
+    other = away if backed == home else home
+    hcap = 0 if kind == "h2h" else (market["line"] if way == "home" else -market["line"])
+    if hcap > 0 and game["sport"] != "nba":  # en fútbol un hándicap positivo casi nunca cae en 1,50-3,00
+        return None
+    if kind == "h2h":
+        return [(backed, "over", 0.5, "win", margin), (other, "under", -0.5, "loss", margin)], backed
+    # margen + hándicap > 0; el rival, con el hándicap contrario, no debe cubrir
+    return [(backed, "over", -hcap, "cover", margin), (other, "under", hcap, "nocover", margin)], backed
+
+
+def _shown_line(phrase: str, line: float) -> float:
+    """La línea tal como se lee en la frase (hándicap con su signo; ganar/perder = por 1 o más)."""
+    return {"cover": -line, "nocover": -line, "win": 0.5, "loss": 0.5}.get(phrase, line)
+
+
 def team_pick(game: dict, market: dict, side: dict, games: dict[int, list[dict]], names: dict[int, str],
               shorts: dict[int, str], season: str, absent: dict[int, list[dict]] | None = None) -> dict | None:
     """Pick de equipo (NBA o fútbol): más/menos, ganador o hándicap, con los partidos de los dos equipos.
@@ -355,28 +386,10 @@ def team_pick(game: dict, market: dict, side: dict, games: dict[int, list[dict]]
     if len(games.get(home, [])) < MIN_GAMES or len(games.get(away, [])) < MIN_GAMES:
         return None
     unit = "puntos" if sport == "nba" else "goles"
-    backed = None
-    total = lambda g: g["gf"] + g["ga"]  # noqa: E731
-    margin = lambda g: g["gf"] - g["ga"]  # noqa: E731
-    if kind == "totals":
-        line = market["line"]
-        teams = [(home, way, line, way, total), (away, way, line, way, total)]  # (equipo, lado, línea, frase, valor)
-    elif kind in ("team_totals_home", "team_totals_away"):  # goles de un equipo: los que marca y los que encaja el rival
-        line = market["line"]
-        scorer = home if kind == "team_totals_home" else away
-        rival = away if scorer == home else home
-        teams = [(scorer, way, line, f"scored_{way}", lambda g: g["gf"]),
-                 (rival, way, line, f"conceded_{way}", lambda g: g["ga"])]  # fmt: skip
-    else:
-        backed = home if way == "home" else away
-        other = away if backed == home else home
-        hcap = 0 if kind == "h2h" else (market["line"] if way == "home" else -market["line"])
-        if hcap > 0 and sport != "nba":  # en fútbol un hándicap positivo casi nunca cae en 1,50-3,00
-            return None
-        if kind == "h2h":
-            teams = [(backed, "over", 0.5, "win", margin), (other, "under", -0.5, "loss", margin)]
-        else:  # margen + hándicap > 0; el rival, con el hándicap contrario, no debe cubrir
-            teams = [(backed, "over", -hcap, "cover", margin), (other, "under", hcap, "nocover", margin)]
+    legs = _team_legs(game, market, way)
+    if legs is None:
+        return None
+    teams, backed = legs
     implied = 1 / best["price"]
     start = datetime.fromisoformat(game["start_time"])
     probs, sentences, chart, all_rates, venue, last = [], [], None, {}, {}, {}
@@ -393,7 +406,7 @@ def team_pick(game: dict, market: dict, side: dict, games: dict[int, list[dict]]
         venue[team] = insights.rate(insights.hits(splits["venue"], team_way, team_line))
         last[team] = datetime.fromisoformat(games[team][0]["date"])
         ctx = " en casa" if at_home else " fuera de casa"
-        shown_line = {"cover": -team_line, "nocover": -team_line, "win": 0.5, "loss": 0.5}.get(phrase, team_line)
+        shown_line = _shown_line(phrase, team_line)
         for name, c in (("L10", ""), ("venue", ctx)):
             h, n = insights.rate(insights.hits(splits[name], team_way, team_line))
             if n >= 5 and (name == "L10" or h / n >= 0.6):
@@ -446,3 +459,47 @@ def find_team_picks(session: Session, sport: str | None = None) -> list[dict]:
                 if pick and (game["id"] not in best or pick["edge"] > best[game["id"]]["edge"]):
                     best[game["id"]] = pick
     return sorted(best.values(), key=lambda p: -p["edge"])
+
+
+INSIGHT_MARKETS = ("h2h", "totals", "team_totals_home", "team_totals_away")  # ganar y goles; los hándicaps repetirían lo mismo
+
+
+def team_insight_cards(session: Session, sport: str, window: timedelta) -> list[dict]:
+    """Tarjetas de equipo para la página Insights (últimos 10 y casa/fuera) de todos los partidos próximos, sean pick o no.
+
+    Solo lados con cuota entre MIN_PRICE y MAX_PRICE: así no salen obviedades como "más de 0,5 goles"."""
+    now = datetime.now(UTC)
+    names = {t.id: t.name for t in session.scalars(select(Team).where(Team.sport == sport))}
+    unit = "puntos" if sport == "nba" else "goles"
+    main = {}  # (partido, mercado) -> (desequilibrio, mercado): solo la línea principal, como en las props
+    for game, market in _upcoming_markets(session, sport):
+        if market["player"] or market["market"] not in INSIGHT_MARKETS or datetime.fromisoformat(game["start_time"]) > now + window:
+            continue
+        if market["line"] is not None and market["line"] % 1 != 0.5:  # las asiáticas (2,75, 3...) repetirían la frase
+            continue
+        prices = [s["best"]["price"] for s in market["sides"] if s["best"]]
+        score = abs(math.log(max(prices) / min(prices))) if prices else math.inf
+        k = (game["id"], market["market"])
+        if k not in main or score < main[k][0]:
+            main[k] = (score, game, market)
+    cache, cards = {}, []
+    for _, game, market in main.values():
+        for side in map(prefer_fresh, market["sides"]):
+            best = side["best"]
+            legs = best and MIN_PRICE <= best["price"] <= MAX_PRICE and side["side"] != "draw" and _team_legs(game, market, side["side"])
+            for team, way, line, phrase, value in legs[0] if legs else []:
+                if team not in cache:
+                    cache[team] = team_games(session, team)
+                at_home = team == game["home"]["id"]
+                opp = game["away"]["id"] if at_home else game["home"]["id"]
+                splits = _team_splits(cache[team], value, at_home, opp, "")
+                for name, ctx in (("L10", ""), ("venue", " en casa" if at_home else " fuera de casa")):
+                    strip = insights.hits(splits[name], way, line)
+                    h, n = insights.rate(strip)
+                    if n:
+                        text = insights.team_sentence(phrase, names.get(team, "?"), _shown_line(phrase, line), h, n,
+                                                      sum(splits[name]) / n, ctx, unit)  # fmt: skip
+                        cards.append({"key": None, "game": game, "player": None, "market": market["market"],
+                                      "label": side["label"], "price": best["price"], "bookmaker": best["bookmaker"],
+                                      "split": name, "text": text, "hits": h, "n": n, "strip": strip})  # fmt: skip
+    return cards

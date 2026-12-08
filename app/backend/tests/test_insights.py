@@ -152,3 +152,26 @@ def test_team_goals_pick_and_settlement():
     assert any(s.startswith("Visitante ha encajado más de 1,5 goles") for s in pick["insights"])
     assert tracking.outcome("team_totals_home", "over", 1.5, 2, 3) == ("win", 2)
     assert tracking.outcome("team_totals_away", "over", 1.5, 2, 1) == ("loss", 1)
+
+
+def test_team_insight_cards_for_every_upcoming_game(monkeypatch):
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+
+    game = {**FGAME, "start_time": (datetime.now(UTC) + timedelta(hours=5)).isoformat()}
+    side = lambda s, label, price: {"side": s, "label": label, "best": {"bookmaker": "Bet365", "price": price}, "prices": []}  # noqa: E731
+    markets = [
+        (game, {"market": "totals", "player": None, "line": 2.5, "sides": [side("over", "Más de 2.5", 1.9), side("under", "Menos de 2.5", 1.9)]}),
+        (game, {"market": "totals", "player": None, "line": 3.5, "sides": [side("over", "Más de 3.5", 2.6), side("under", "Menos de 3.5", 1.5)]}),  # alternativa: fuera
+        (game, {"market": "h2h", "player": None, "line": None, "sides": [side("home", "Local", 1.8), side("draw", "X", 3.5), side("away", "Visitante", 4.5)]}),  # el visitante, por cuota, fuera
+    ]
+    monkeypatch.setattr(picks, "_upcoming_markets", lambda session, sport: markets)
+    monkeypatch.setattr(picks, "team_games", lambda session, t: _team_games([(3, 1)] * 10, home=t == 1))
+    session = SimpleNamespace(scalars=lambda q: [SimpleNamespace(id=i, name=n) for i, n in NAMES.items()])
+    cards = picks.team_insight_cards(session, "football", timedelta(days=2))
+    texts = {c["text"] for c in cards}
+    assert "Más de 2,5 goles en los 10 últimos partidos de Local (4 goles de media)." in texts
+    assert "Local ha ganado sus 10 últimos partidos." in texts and "Local ha ganado sus 10 últimos partidos en casa." in texts
+    assert not any("3,5 goles" in t for t in texts) and all(c["player"] is None for c in cards)
+    # 2 lados de más/menos 2,5 + el local en 1X2, cada uno con 2 equipos y 2 tramos
+    assert len(cards) == 3 * 2 * 2
