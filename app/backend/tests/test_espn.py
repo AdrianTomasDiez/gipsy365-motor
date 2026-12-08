@@ -36,6 +36,14 @@ def test_injury_rows():
     assert rows[1]["player_id"] == 2
 
 
+def test_gtd_out_is_questionable():
+    gtd = {"status": "Out", "details": {"fantasyStatus": {"abbreviation": "GTD"}}}
+    assert espn._status(gtd) == "Questionable"
+    assert espn._status({"status": "Out", "details": {"fantasyStatus": {"abbreviation": "OUT"}}}) == "Out"
+    assert espn._status({"status": "Day-To-Day", "details": {"fantasyStatus": {"abbreviation": "GTD"}}}) == "Day-To-Day"
+    assert espn._status({"status": "Out"}) == "Out"
+
+
 def test_status_es():
     assert espn.status_es("Out") == "Baja"
     assert espn.status_es("Day-To-Day") == "Duda (día a día)"

@@ -26,6 +26,12 @@ def status_es(status: str) -> str:
     return STATUS_ES.get(status, status)
 
 
+def _status(inj: dict) -> str:
+    """ESPN pone "Out" a jugadores que el parte oficial da en duda; su fantasyStatus "GTD" lo delata."""
+    gtd = inj.get("details", {}).get("fantasyStatus", {}).get("abbreviation") == "GTD"
+    return "Questionable" if gtd and inj["status"] == "Out" else inj["status"]
+
+
 def injury_rows(data: dict, player_ids: dict[str, int], team_ids: dict[str, int]) -> tuple[list[dict], list[str]]:
     """JSON de ESPN -> (filas de Injury, nombres sin emparejar). player_ids va por _name_key, team_ids por nombre."""
     rows, unmatched = [], []
@@ -37,7 +43,7 @@ def injury_rows(data: dict, player_ids: dict[str, int], team_ids: dict[str, int]
                 unmatched.append(name)
                 continue
             rows.append({"sport": "nba", "player_id": player_id, "team_id": team_ids.get(team["displayName"]),
-                         "status": inj["status"], "comment": inj.get("shortComment"),
+                         "status": _status(inj), "comment": inj.get("shortComment"),
                          "reported_at": _utc(inj["date"]), "source": "espn"})
     return rows, unmatched
 
