@@ -855,7 +855,6 @@ def report_results(s) -> int:
 
 
 DAYS_ES = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
-PANEL_DAYS = 7  # jornadas liquidadas que enseña el panel (las que quepan en un embed)
 
 
 def _day(d: date) -> str:
@@ -888,7 +887,8 @@ def _price_state(s, lg: PickLog, now: datetime) -> str:
 
 
 def panel_embeds(s, user: str, now: datetime | None = None) -> list[dict]:
-    """El panel de balance de una persona: resumen, apuestas en juego y últimas jornadas, todo en un mensaje."""
+    """El panel de balance de una persona, en un mensaje: resumen con una línea por día arriba, apuestas en juego y
+    el detalle solo de la última jornada (el usuario, 08/12: el de 7 jornadas no se leía)."""
     now = now or datetime.now(UTC)
     who = tracking.BETTORS[user]
     euros = who["bank"] is not None
@@ -912,17 +912,24 @@ def panel_embeds(s, user: str, now: datetime | None = None) -> list[dict]:
     for b, lg, st in rows:
         if lg.result is not None:
             days[matchday(st)].append((b, lg))
-    text = ""
-    for d in sorted(days, reverse=True)[:PANEL_DAYS]:
+
+    def head(d: date) -> str:
         pairs = days[d]
         won, lost = sum(lg.result == "win" for _, lg in pairs), sum(lg.result == "loss" for _, lg in pairs)
         total = money(sum(tracking.euros_profit(b, lg) for b, lg in pairs), sum(tracking.units_profit(lg) for _, lg in pairs))
-        block = "\n".join([f"**{_day(d)}** · {won}-{lost} · {total}"] + [
-            f"{discord.RESULT_ICON[lg.result]} {line(b, lg)} · {money(tracking.euros_profit(b, lg), tracking.units_profit(lg))}"
-            for b, lg in pairs])  # fmt: skip
-        if len(text) + len(block) > 3900:  # límite de Discord: las jornadas más viejas se quedan fuera
+        return f"**{_day(d)}** · {won}-{lost} · {total}"
+
+    by_day = ""
+    for d in sorted(days, reverse=True):
+        if len(by_day) + len(head(d)) > 1000:  # límite de un campo de Discord (1024): los días más viejos se quedan fuera
             break
-        text += ("\n\n" if text else "") + block
+        by_day += ("\n" if by_day else "") + head(d)
+    text = ""
+    if days:
+        last_day = max(days)
+        text = "\n".join([head(last_day)] + [
+            f"{discord.RESULT_ICON[lg.result]} {line(b, lg)} · {money(tracking.euros_profit(b, lg), tracking.units_profit(lg))}"
+            for b, lg in days[last_day]])[:4000]  # fmt: skip
     week, total = tracking.summary(s, tracking.week_start(now), user), tracking.summary(s, None, user)
 
     def result(x: dict) -> str:
@@ -936,13 +943,15 @@ def panel_embeds(s, user: str, now: datetime | None = None) -> list[dict]:
     fields += [{"name": "Esta semana", "value": result(week), "inline": True},
                {"name": "Desde el inicio", "value": result(total), "inline": True},
                {"name": "En juego", "value": in_play}]  # fmt: skip
+    if by_day:
+        fields.append({"name": "📆 Por día", "value": by_day})
     mine = {lg.id for _, lg, _ in rows}
     return [
         {"title": f"💰 Balance de {who['name']}", "color": discord.SUMMARY, "fields": fields,
          "footer": {"text": f"Se actualiza solo · {now.astimezone(MADRID):%d/%m %H:%M}"}},
         {"title": "⏳ En juego", "color": 0xF59E0B,
          "description": "\n".join(open_lines)[:4000] or "Nada pendiente. Marca ✅ en un pick para apuntarlo."},
-        {"title": "📅 Últimas jornadas", "color": discord.VALUE, "description": text or "Aún no hay apuestas liquidadas.",
+        {"title": "📅 Última jornada", "color": discord.VALUE, "description": text or "Aún no hay apuestas liquidadas.",
          "footer": discord.FOOTER},
         {"title": "🎯 Picks abiertos sin marcar", "color": discord.PICK,
          "description": _open_picks(s, mine, now) or "Ningún pick abierto ahora mismo."},

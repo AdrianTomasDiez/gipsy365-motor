@@ -138,6 +138,7 @@ def test_settle_marks_the_forum_and_reposts_each_balance_panel(session, monkeypa
     days = adri_new[2]["description"]
     assert "· 0-1 · -2,00 €" in days and "❌ +8,5 puntos P @ 1,92 · 1 u · 2,00 € · -2,00 €" in days
     fields = {f["name"]: f["value"] for f in adri_new[0]["fields"]}
+    assert fields["📆 Por día"].endswith("· 0-1 · -2,00 €") and "puntos" not in fields["📆 Por día"]  # solo el resumen
     assert fields["Banca"].startswith("**98,00 €**") and fields["Desde el inicio"].startswith("0-1 · -2,00 €")
     assert url4.endswith("balance-vic") and "Banca" not in {f["name"] for f in vic_new[0]["fields"]}
     assert "0-1 · -1,00 u" in vic_new[2]["description"]
