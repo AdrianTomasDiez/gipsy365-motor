@@ -9,9 +9,9 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
-from bet321 import tracking
+from bet321 import links, tracking
 from bet321.db import SessionLocal
-from bet321.models import PickLog, Player, Team
+from bet321.models import Odds, PickLog, Player, Team
 from bet321.notify.images import nba_photo_url, team_logo_url
 from bet321.picks import WITHIN, find_team_picks, is_pick, prop_rows, team_insight_cards
 from bet321.players_api import SessionDep
@@ -126,6 +126,17 @@ def list_insights(session: SessionDep, sport: Sport = "nba", min_rate: float = 0
     return cards[:300]
 
 
+def _bet_url(session, p: dict) -> str | None:
+    """Enlace a la apuesta en su casa (Kambi necesita la selección: la última cuota guardada del pick)."""
+    player, line = p["player"], p.get("line")
+    ref = session.scalar(select(Odds.ref).where(
+        Odds.game_id == p["game"]["id"], Odds.market == p["market"], Odds.bookmaker == p["bookmaker"],
+        Odds.side == p["side"], Odds.player_id.is_(None) if player is None else Odds.player_id == player["id"],
+        Odds.line.is_(None) if line is None else Odds.line == line,
+    ).order_by(Odds.fetched_at.desc()).limit(1))  # fmt: skip
+    return links.bet_url(p["bookmaker"], p["game"].get("external_ids"), ref)
+
+
 @router.get("/picks")
 def todays_picks(session: SessionDep):
     """Los picks que el bot mandaría ahora, con la apuesta del plan de banca."""
@@ -149,6 +160,7 @@ def todays_picks(session: SessionDep):
             "insights": p["insights"], "alternatives": p["alternatives"], "strip": p.get("strip"),
             "pros": p.get("pros", []), "cons": p.get("cons", []),
             "key": p["player"] and _key(p), "stake": stake, "units": units, "stat": p["stat"], "side": p["side"],
+            "url": _bet_url(session, p),
         })  # fmt: skip
     return out
 
