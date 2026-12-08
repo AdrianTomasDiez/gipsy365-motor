@@ -120,3 +120,9 @@ def test_oddspapi_books_test_window_skips_bet365():
     after = datetime(2026, 12, 10).date()
     assert cloud._oddspapi_books(after, 1, True) == ["bet365.es", "bwin.es"]
     assert len(cloud._oddspapi_books(after, 0, False)) == 3
+
+
+def test_mark_twice_does_not_crash():
+    cloud._mark("cloud:trial:2026-12-08")
+    cloud._mark("cloud:trial:2026-12-08")
+    assert cloud._done("cloud:trial:2026-12-08")

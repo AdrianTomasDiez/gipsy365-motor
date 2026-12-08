@@ -58,6 +58,8 @@ def _done(key: str) -> bool:
 
 
 def _mark(key: str) -> None:
+    if _done(key):  # la clave es única: apuntarla dos veces tumbaba la pasada (08/12)
+        return
     with SessionLocal() as s:
         alerts._store(s, "CLOUD", [key])
 
