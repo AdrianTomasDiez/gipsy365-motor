@@ -367,17 +367,26 @@ def closing(session: Session, log_: PickLog, start: datetime) -> tuple[float | N
             sharp_sides = sides_for(log_.market, {SHARP: sharp_book})
             if sharp_sides and all(s in sharp_book for s in sharp_sides):
                 fair = devig({s: sharp_book[s] for s in sharp_sides})
+    if fair is None:  # una sola casa con los dos lados al cierre (p. ej. pick 74 del 06/12): mejor eso que sin CLV
+        fair = next((devig({s: b[s] for s in sides}) for b in books.values() if all(s in b for s in sides)), None)
     return books.get(log_.bookmaker, {}).get(log_.side), fair and fair.get(log_.side)
+
+
+def _set_clv(session: Session, log_, game: Game) -> None:
+    log_.close_price, log_.close_prob = closing(session, log_, game.start_time.replace(tzinfo=UTC))
+    if log_.close_prob:
+        log_.clv = round(log_.price * log_.close_prob - 1, 4)
+    elif log_.close_price:  # sin consenso: comparar con la cuota de cierre de la misma casa
+        log_.clv = round(log_.price / log_.close_price - 1, 4)
+
+
+CLV_RETRY = timedelta(days=3)  # picks liquidados sin CLV: se reintenta unos días (por si mejora el cálculo del cierre)
 
 
 def _grade(session: Session, log_, game: Game, now: datetime) -> bool:
     """Pone CLV, resultado y valor a un PickLog o ValueLog cuyo partido tiene marcador. False = esperar a las stats."""
     if log_.clv is None:
-        log_.close_price, log_.close_prob = closing(session, log_, game.start_time.replace(tzinfo=UTC))
-        if log_.close_prob:
-            log_.clv = round(log_.price * log_.close_prob - 1, 4)
-        elif log_.close_price:  # sin consenso: comparar con la cuota de cierre de la misma casa
-            log_.clv = round(log_.price / log_.close_price - 1, 4)
+        _set_clv(session, log_, game)
     if log_.player_id is not None:
         stats = session.scalar(select(PlayerGameStats.stats).where(
             PlayerGameStats.player_id == log_.player_id, PlayerGameStats.game_id == game.id))  # fmt: skip
@@ -411,6 +420,12 @@ def settle(session: Session, now: datetime | None = None) -> list[PickLog]:
         log_.profit = round(log_.stake * (log_.price - 1), 2) if log_.result == "win" else (
             -log_.stake if log_.result == "loss" else 0.0)  # fmt: skip
         done.append(log_)
+    retry = session.execute(
+        select(PickLog, Game).join(Game, Game.id == PickLog.game_id)
+        .where(PickLog.result.is_not(None), PickLog.clv.is_(None), PickLog.settled_at > _naive(now - CLV_RETRY))
+    ).all()  # fmt: skip
+    for log_, game in retry:
+        _set_clv(session, log_, game)
     session.commit()
     return done
 

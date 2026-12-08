@@ -77,23 +77,25 @@ def _alternatives(side: dict, prob: float) -> list[dict]:
 def season_rows(session: Session, sport: str, season: str) -> list:
     """Estadísticas de la temporada, una sola vez por deporte: Neon gratis solo deja 5 GB de descarga al mes (02/12)."""
     rows = session.execute(
-        select(PlayerGameStats.stats, PlayerGameStats.team_id, Game.id, Game.home_team_id, Game.away_team_id, Game.start_time)
+        select(PlayerGameStats.stats, PlayerGameStats.team_id, Game.id, Game.home_team_id, Game.away_team_id, Game.start_time,
+               Game.league)
         .join(Game, Game.id == PlayerGameStats.game_id)
         .where(Game.sport == sport, Game.home_score.is_not(None), Game.start_time >= datetime(int(season[:4]), 7, 1))
     )  # fmt: skip
     return [r for r in rows if _season(sport, r.start_time.date()) == season]
 
 
-def defense(rows: list, stat: str) -> dict[int, float]:
-    """Equipo -> media por partido de `stat` que conceden sus rivales (filas de `season_rows`)."""
+def defense(rows: list, stat: str, league: str | None = None) -> dict[int, float]:
+    """Equipo -> media por partido de `stat` que conceden sus rivales (filas de `season_rows`), solo de `league` si se da."""
     per_game = defaultdict(float)  # (partido, equipo que concede) -> total
-    for stats, team_id, game_id, home, away, _ in rows:
+    for stats, team_id, game_id, home, away, _, game_league in rows:
+        if league and game_league != league:
+            continue
         conceding = away if team_id == home else home
         per_game[(game_id, conceding)] += stat_value(stats, stat)
     totals = defaultdict(list)
     for (_, team), value in per_game.items():
         totals[team].append(value)
-    # shortcut: en fútbol mezcla LaLiga y Champions en un solo ranking; separar por liga si se nota raro
     return {team: sum(v) / len(v) for team, v in totals.items() if len(v) >= 5}
 
 
@@ -259,11 +261,12 @@ def prop_rows(session: Session, sport: str | None = None, within: timedelta = WI
         season = _season(game["sport"], start.date())
         if (game["sport"], season) not in tables:
             tables[(game["sport"], season)] = season_rows(session, game["sport"], season)
-        if (game["sport"], stat) not in tables:
-            tables[(game["sport"], stat)] = defense(tables[(game["sport"], season)], stat)
+        league = game["league"] if game["sport"] == "football" else None  # fútbol: LaLiga y Champions por separado
+        if (game["sport"], stat, league) not in tables:
+            tables[(game["sport"], stat, league)] = defense(tables[(game["sport"], season)], stat, league)
         for side in map(prefer_fresh, market["sides"]):
             mates = absent.get(team_id) if game["sport"] == "nba" else None
-            if a := analyze(game, market, side, games, team_id, stat, season, tables[(game["sport"], stat)], mates):
+            if a := analyze(game, market, side, games, team_id, stat, season, tables[(game["sport"], stat, league)], mates):
                 yield a, len(games)
 
 

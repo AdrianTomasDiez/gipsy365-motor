@@ -548,6 +548,19 @@ def test_closing_uses_pinnacle_on_a_nearby_line(session):
     assert tracking.shifted_over(0.5, 6.5, 6.5) == pytest.approx(0.5, abs=1e-6)  # misma línea: igual
 
 
+def test_closing_with_a_single_complete_book(session):
+    start = datetime.now(UTC) + timedelta(minutes=5)
+    _setup(session, start=start)
+    lg = _log(session, line=4.5, sent_at=(start - timedelta(hours=3)).replace(tzinfo=None))
+    at = (start - timedelta(minutes=12)).replace(tzinfo=None)
+    for book, side, price in (("Paf", "over", 1.80), ("Paf", "under", 1.95), ("LeoVegas", "under", 1.90)):
+        session.add(Odds(game_id=1, market="player_points", player_id=1, line=4.5, side=side, bookmaker=book,
+                         price=price, fetched_at=at))
+    session.commit()
+    _, prob = tracking.closing(session, lg, start)
+    assert prob == pytest.approx(tracking.devig({"over": 1.80, "under": 1.95})[lg.side])
+
+
 def _bet(market, side, line, player=None, sport="nba"):
     return {"game": {"id": 1, "sport": sport}, "market": market, "player": player, "line": line, "side": side,
             "bookmaker": "Winamax", "price": 2.10, "fair_price": 1.95}
