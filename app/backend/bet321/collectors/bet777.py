@@ -140,7 +140,8 @@ def sync() -> dict:
                 try:
                     markets = _get("markets", event_id=ev["id"], group="all").get("markets", [])
                 except httpx.HTTPError as e:
-                    log.warning("Bet777 event %s: %s", ev["id"], type(e).__name__)
+                    status = getattr(getattr(e, "response", None), "status_code", None)  # para ver qué responde desde la nube
+                    log.warning("Bet777 event %s: %s %s", ev["id"], type(e).__name__, status)
                     continue
                 rows = {}  # una fila por (mercado, jugador, línea, lado): la escalera "20 or More" repite la línea 19,5 del más/menos
                 for m in markets:
