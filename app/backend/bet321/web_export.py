@@ -1,0 +1,102 @@
+"""Exporta los datos de la web a archivos JSON para la web en la nube (Worker gipsy365-web, app/web).
+
+Cada URL que pide la web (/api/...) se guarda en <dir>/<data_name(url)>; el Worker calcula el mismo nombre y sirve
+el archivo. Tu banca personal no sale: solo el historial del sistema.
+Uso (en app/backend): uv run python -m bet321.web_export ../web/public/data
+"""
+
+import hashlib
+import json
+import logging
+import sys
+from pathlib import Path
+from urllib.parse import quote, unquote, urlsplit
+
+from fastapi.testclient import TestClient
+
+from bet321.main import app
+
+log = logging.getLogger(__name__)
+SPORTS = ("nba", "football")
+MIN_EVS = ("0.01", "0.02", "0.05")  # los botones de ValueView.tsx
+
+
+def data_name(url: str) -> str:
+    """Mismo nombre que dataName() de app/web/src/site.js: SHA-1 de la ruta sin %XX más la query."""
+    u = urlsplit(url)
+    return hashlib.sha1((unquote(u.path) + (f"?{u.query}" if u.query else "")).encode()).hexdigest()[:20] + ".json"
+
+
+def _public(url: str, body):
+    """Quita tus datos (nombre, id de Discord, euros): la web pública solo enseña el historial del sistema."""
+    if url == "/api/picks":
+        return [p | {"stake": None} for p in body]
+    if url == "/api/bankroll":
+        return body | {"summary": None, "start": None, "series": [],
+                       "picks": [p | {"stake": None, "profit": None, "placed": None} for p in body["picks"]]}  # fmt: skip
+    if url == "/api/health":
+        return body | {"public": True}
+    return body
+
+
+def export(out: Path) -> int:
+    out.mkdir(parents=True, exist_ok=True)
+    for old in out.glob("*.json"):
+        old.unlink()
+    client = TestClient(app)  # sin "with": no arranca los hilos del backend
+    saved = 0
+
+    def get(url: str):
+        nonlocal saved
+        r = client.get(url)
+        if r.status_code != 200:
+            log.warning("web_export: %s -> %s", url, r.status_code)
+            return None
+        body = _public(url, r.json())
+        (out / data_name(url)).write_text(json.dumps(body, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        saved += 1
+        return body
+
+    for url in ("/api/health", "/api/clv-health", "/api/media", "/api/injuries?sport=nba", "/api/bankroll"):
+        get(url)
+    for ev in MIN_EVS:
+        get(f"/api/value-bets?min_ev={ev}&")
+    get("/api/arbitrage?")
+
+    props: dict[str, str] = {}  # clave → deporte
+    players: set[int] = set()
+    for p in get("/api/picks") or []:
+        if p["key"]:
+            props[p["key"]] = p["game"]["sport"]
+        if p["player"]:
+            players.add(p["player"]["id"])
+    for s in SPORTS:
+        for url in (f"/api/insights?sport={s}", f"/api/news?sport={s}&limit=50", f"/api/arbitrage?sport={s}"):
+            get(url)
+        for ev in MIN_EVS:
+            get(f"/api/value-bets?min_ev={ev}&sport={s}")
+        get(f"/api/props?sport={s}&alt_lines=true")
+        # shortcut: solo hay ficha de las líneas principales (las alternativas son 3 veces más y alargan la pasada)
+        for row in get(f"/api/props?sport={s}") or []:
+            props[row["key"]] = s
+            players.add(row["player"]["id"])
+        for g in get(f"/api/games?sport={s}&days=3") or []:
+            get(f"/api/games/{g['id']}/odds")
+            get(f"/api/games/{g['id']}/odds?all_books=true")
+    for key, s in props.items():
+        get(f"/api/props/{quote(key, safe='')}?sport={s}")
+
+    index = []  # buscador de jugadores: el Worker filtra esta lista (solo los que tienen ficha)
+    for pid in sorted(players):
+        if get(f"/api/players/{pid}/games?limit=200") is not None:
+            get(f"/api/players/{pid}/props")
+            if (r := client.get(f"/api/players/{pid}")).status_code == 200:
+                index.append(r.json())
+    (out / "players.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    return saved
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    n = export(Path(sys.argv[1] if len(sys.argv) > 1 else "web-data"))
+    print(f"web_export: {n} archivos")

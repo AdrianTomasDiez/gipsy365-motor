@@ -1,0 +1,18 @@
+{
+  // La web de Gipsy365 en internet: la página (app/frontend compilada) y los datos que exporta el motor, en public/
+  // (public/ no está en git: lo llenan publicar_motor.py con la web y el workflow con los datos)
+  "name": "gipsy365-web",
+  "account_id": "bb009c18f9e55f72eb8ccbffd30822e4",
+  "main": "src/site.js",
+  "workers_dev": true,
+  "preview_urls": false,
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  // las cuentas las lleva el Worker gipsy365 (D1): se le pasan esas rutas por dentro de Cloudflare
+  "services": [{ "binding": "API", "service": "gipsy365" }]
+}
