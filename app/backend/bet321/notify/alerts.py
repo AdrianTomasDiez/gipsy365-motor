@@ -135,9 +135,12 @@ def matchday(start: datetime | str) -> date:
 
 
 def _units_by_matchday(session) -> defaultdict:
-    """Unidades ya enviadas por jornada (todos los deportes). Los retirados cuentan: ya se habrán apostado."""
+    """Unidades ya enviadas por jornada (todos los deportes). Un retirado solo cuenta si el dueño lo marcó con ✅:
+    ese dinero ya está en juego; si no lo apostó, deja hueco para otro pick (08/12)."""
     used = defaultdict(float)
-    for start, units in session.execute(select(Game.start_time, PickLog.units).join(PickLog, PickLog.game_id == Game.id)):
+    rows = select(Game.start_time, PickLog.units).join(PickLog, PickLog.game_id == Game.id).where(
+        PickLog.withdrawn_at.is_(None) | PickLog.placed.is_(True))
+    for start, units in session.execute(rows):
         used[matchday(start)] += units
     return used
 
