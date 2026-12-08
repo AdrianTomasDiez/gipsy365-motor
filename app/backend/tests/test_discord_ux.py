@@ -16,7 +16,7 @@ def test_match_url_and_freshness_in_pick_embed():
     }
     for book, expected in [
         ("Winamax", "https://www.winamax.es/apuestas-deportivas/match/73719848"),
-        ("LeoVegas", "https://www.leovegas.es/apuestas#event/10223344"),
+        ("LeoVegas", "https://www.leovegas.es/apuestas-deportivas#event/10223344"),
         ("Paf", "https://www.paf.es/apuestas#event/10223344"),
         ("Bet365", None),
     ]:

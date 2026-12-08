@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import delete, func, select
 
 from bet321.analysis.value import SPANISH_BOOKS
+from bet321 import links
 from bet321.collectors import moviodds
 from bet321.db import Base, SessionLocal, engine
 from bet321.models import AlertSent, Game, Injury, Odds, PickLog, Player, Team
@@ -92,6 +93,8 @@ def _with_freshness(session, item: dict) -> dict:
 
 def _embed(channel: str, item: dict, session=None) -> dict:
     item = _with_freshness(session, item)
+    if session is not None and channel in PICK_CHANNELS.values():
+        item = {**item, "url": links.pick_url(session, item)}
     if channel == "SUREBETS":
         return discord.surebet_embed(item)
     if channel in PICK_CHANNELS.values():

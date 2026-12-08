@@ -8,6 +8,8 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from bet321 import links
+
 log = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)  # httpx registra la URL, y la del webhook lleva el token
 
@@ -41,17 +43,8 @@ def match(game: dict) -> str:
 
 def match_url(item: dict) -> str | None:
     """Enlace directo al partido en la casa del aviso/pick cuando conocemos su id externo."""
-    ids = (item.get("game") or {}).get("external_ids") or {}
-    book = item.get("bookmaker")
-    if book == "Winamax" and ids.get("winamax"):
-        return f"https://www.winamax.es/apuestas-deportivas/match/{ids['winamax']}"
-    if book == "LeoVegas" and ids.get("kambi"):
-        return f"https://www.leovegas.es/apuestas#event/{ids['kambi']}"
-    if book == "Paf" and ids.get("kambi"):
-        return f"https://www.paf.es/apuestas#event/{ids['kambi']}"
-    if book == "Kirolbet" and ids.get("kirolbet"):
-        return f"https://apuestas.kirolbet.es/esp/Sport/Evento/{ids['kirolbet']}"
-    return None
+    ids = (item.get("game") or {}).get("external_ids")
+    return item.get("url") or links.bet_url(item.get("bookmaker"), ids)
 
 
 def _base(title: str, color: int, item: dict) -> dict:
@@ -64,7 +57,8 @@ def _base(title: str, color: int, item: dict) -> dict:
         {"name": "Mercado", "value": market_label(item["market"], item["player"])},
     ]
     if url:
-        fields.append({"name": "Enlace directo", "value": f"[Abrir partido en {item['bookmaker']}]({url})", "inline": True})
+        what = "Apostar en {} (apuesta ya en el boleto)" if "coupon=" in url else "Abrir partido en {}"
+        fields.append({"name": "Enlace directo", "value": f"[{what.format(item['bookmaker'])}]({url})"})
     if fetched := item.get("fetched_at"):
         fts = int(fetched.replace(tzinfo=UTC).timestamp()) if fetched.tzinfo is None else int(fetched.timestamp())
         fields.append({"name": "Cuota actualizada", "value": f"<t:{fts}:R>", "inline": True})
