@@ -34,3 +34,19 @@ def test_props_main_line_detail_and_insights(client, monkeypatch):
     # uno por jugador y partido, con la apuesta del plan: unidades × 1 € (1 % de 100 €)
     assert len(picks) == 1 and picks[0]["stake"] == picks[0]["units"] * 1
     assert client.get("/api/bankroll").json()["summary"]["bank"] == 100.0
+
+
+def test_media_logos_and_nba_photos(client, session):
+    from bet321.models import Player, Team
+
+    nba = Team(sport="nba", league="nba", name="San Antonio Spurs", short_name="SAS", external_ids={})
+    fc = Team(sport="football", league="laliga", name="Villarreal", short_name="VIL", external_ids={"espn": "102"})
+    session.add_all([nba, fc])
+    session.flush()
+    session.add_all([Player(name="Wemby", team_id=nba.id, external_ids={"espn": "5104157"}),
+                     Player(name="Gerard", team_id=fc.id, external_ids={"espn": "1"})])  # fmt: skip
+    session.commit()
+    m = client.get("/api/media").json()
+    assert m["teams"][str(nba.id)].endswith("/teamlogos/nba/500/sa.png")
+    assert m["teams"][str(fc.id)].endswith("/teamlogos/soccer/500/102.png")
+    assert list(m["players"].values()) == ["https://a.espncdn.com/i/headshots/nba/players/full/5104157.png"]

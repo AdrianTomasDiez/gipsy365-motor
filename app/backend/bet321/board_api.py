@@ -11,7 +11,8 @@ from sqlalchemy import select
 
 from bet321 import tracking
 from bet321.db import SessionLocal
-from bet321.models import PickLog
+from bet321.models import PickLog, Player, Team
+from bet321.notify.images import nba_photo_url, team_logo_url
 from bet321.picks import WITHIN, find_team_picks, is_pick, prop_rows, team_insight_cards
 from bet321.players_api import SessionDep
 
@@ -177,3 +178,15 @@ def bankroll(session: SessionDep):
 def clv_health(session: SessionDep):
     """Página "Salud" de la web: CLV y unidades por casa, mercado y tamaño del pick."""
     return tracking.health(session)
+
+
+@router.get("/media")
+def media(session: SessionDep):
+    """Escudos de todos los equipos y fotos de los jugadores de la NBA (ESPN; en fútbol ESPN casi no tiene fotos)."""
+    teams = list(session.scalars(select(Team)))
+    nba = {t.id for t in teams if t.sport == "nba"}
+    return {
+        "teams": {t.id: url for t in teams if (url := team_logo_url(t))},
+        "players": {p.id: nba_photo_url(p.external_ids["espn"]) for p in session.scalars(select(Player))
+                    if p.team_id in nba and (p.external_ids or {}).get("espn")},
+    }  # fmt: skip

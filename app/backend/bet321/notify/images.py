@@ -29,13 +29,20 @@ def _fetch(url: str) -> Image.Image | None:
         return None
 
 
-def team_logo(team: Team | None) -> Image.Image | None:
-    if team is None:
-        return None
+def team_logo_url(team: Team) -> str | None:
     if team.sport == "nba":
-        return _fetch(f"{ESPN}/teamlogos/nba/500/{NBA_ABBR.get(team.short_name, team.short_name.lower())}.png")
+        return f"{ESPN}/teamlogos/nba/500/{NBA_ABBR.get(team.short_name, team.short_name.lower())}.png"
     espn = (team.external_ids or {}).get("espn")
-    return _fetch(f"{ESPN}/teamlogos/soccer/500/{espn}.png") if espn else None
+    return f"{ESPN}/teamlogos/soccer/500/{espn}.png" if espn else None
+
+
+def nba_photo_url(espn: str | int) -> str:
+    return f"{ESPN}/headshots/nba/players/full/{espn}.png"
+
+
+def team_logo(team: Team | None) -> Image.Image | None:
+    url = team and team_logo_url(team)
+    return _fetch(url) if url else None
 
 
 @lru_cache(maxsize=256)
