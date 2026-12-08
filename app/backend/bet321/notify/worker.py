@@ -39,3 +39,8 @@ def placed() -> dict[str, list[str]] | None:
 def radar(candidates: list[dict]) -> bool:
     """Props cerca de ser pick (bet321.radar): el Worker los mira cada minuto y lanza una pasada si alguno llega."""
     return _call("PUT", "/radar", candidates) is not None
+
+
+def web_picks(rows: list[dict]) -> bool:
+    """Picks enviados y sus resultados para las cuentas de la web (el Worker solo escribe los que cambian)."""
+    return not rows or _call("PUT", "/web-picks", rows) is not None

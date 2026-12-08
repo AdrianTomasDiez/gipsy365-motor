@@ -189,6 +189,25 @@ def closing_lines(now: datetime) -> int:
     return done
 
 
+WEB_DAYS = timedelta(days=7)  # la web enseña y liquida las apuestas de los picks de la última semana
+
+
+def web_pick_rows(session, now: datetime) -> list[dict]:
+    """Picks enviados de los últimos días (y los pendientes) como los guarda el Worker para las cuentas de la web."""
+    since = (now - WEB_DAYS).replace(tzinfo=None)
+    rows = session.execute(select(PickLog, Game.start_time).join(Game, Game.id == PickLog.game_id)
+                           .where((PickLog.sent_at >= since) | PickLog.result.is_(None))).all()  # fmt: skip
+    ms = lambda d: d and int(d.replace(tzinfo=UTC).timestamp() * 1000)  # noqa: E731
+    return [{"id": lg.id, "key": lg.key, "sport": lg.sport, "title": lg.bet or lg.title, "bookmaker": lg.bookmaker,
+             "price": lg.price, "units": lg.units, "sent_at": ms(lg.sent_at), "kickoff": ms(start), "result": lg.result,
+             "value": lg.value, "withdrawn": lg.withdrawn_at is not None} for lg, start in rows]  # fmt: skip
+
+
+def sync_web_picks(now: datetime) -> None:
+    with SessionLocal() as s:
+        worker.web_picks(web_pick_rows(s, now))
+
+
 def tick(now: datetime | None = None) -> list[str]:
     """Una pasada. Devuelve lo que ha hecho (para el log de GitHub)."""
     now = now or datetime.now(UTC)
@@ -234,6 +253,7 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(radar.send)  # lo que casi es pick: el Worker lo mira cada minuto
     sch._step(alerts.check_placed)  # ✅ en vivo y las que guardó el Worker con el PC apagado
     sch._step(alerts.update_panels)  # el panel de balance de cada uno, con lo que tiene en juego
+    sch._step(sync_web_picks, now)  # picks y resultados para las cuentas de la web
     sch._step(combos.drafts, now)  # borrador de la combinada del día en cuanto la hay (o una mejor)
     sch._step(combos.settle, now)  # combinadas publicadas: ✅/❌ y balance de las fun bets
     sch._step(alerts.clean_channels, now)  # fuera de los canales los avisos de partidos ya empezados y lo viejo
