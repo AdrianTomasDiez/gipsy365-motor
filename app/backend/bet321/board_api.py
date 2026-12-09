@@ -128,14 +128,16 @@ def list_insights(session: SessionDep, sport: Sport = "nba", min_rate: float = 0
 
 
 def _espn(session, p: dict) -> dict | None:
-    """Ids de ESPN para que el navegador siga el pick en directo (solo props de la NBA)."""
-    # shortcut: solo NBA; el fútbol trae las stats por jugador en otro sitio del resumen (rosters), añadirlo si hay props de fútbol en los picks
-    if p["game"]["sport"] != "nba" or not p["player"]:
+    """Ids de ESPN para que el navegador siga una prop en directo; en fútbol, también la liga (va en la URL de ESPN)."""
+    if not p["player"]:
         return None
     event = (p["game"].get("external_ids") or {}).get("espn")
     player = session.get(Player, p["player"]["id"])
     espn_id = player and (player.external_ids or {}).get("espn")
-    return {"event": event, "player": espn_id} if event and espn_id else None
+    if not (event and espn_id):
+        return None
+    football = p["game"]["sport"] == "football"
+    return {"event": event, "player": espn_id} | ({"league": p["game"]["league"]} if football else {})
 
 
 @router.get("/picks")

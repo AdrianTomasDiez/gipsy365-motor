@@ -50,3 +50,19 @@ def test_media_logos_and_nba_photos(client, session):
     assert m["teams"][str(nba.id)].endswith("/teamlogos/nba/500/sa.png")
     assert m["teams"][str(fc.id)].endswith("/teamlogos/soccer/500/102.png")
     assert list(m["players"].values()) == ["https://a.espncdn.com/i/headshots/nba/players/full/5104157.png"]
+
+
+def test_espn_ids_for_live_bar(session):
+    from bet321.models import Player, Team
+
+    fc = Team(sport="football", league="ucl", name="Arsenal", short_name="ARS", external_ids={})
+    session.add(fc)
+    session.flush()
+    gk = Player(name="Gyökeres", team_id=fc.id, external_ids={"espn": "258906"})
+    session.add(gk)
+    session.commit()
+    game = {"sport": "football", "league": "ucl", "external_ids": {"espn": "401915367"}}
+    assert board_api._espn(session, {"game": game, "player": {"id": gk.id}}) == {"event": "401915367", "player": "258906", "league": "ucl"}
+    nba = {"sport": "nba", "league": "nba", "external_ids": {"espn": "9"}}
+    assert board_api._espn(session, {"game": nba, "player": {"id": gk.id}}) == {"event": "9", "player": "258906"}
+    assert board_api._espn(session, {"game": game, "player": None}) is None
