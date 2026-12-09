@@ -159,7 +159,8 @@ def todays_picks(session: SessionDep):
         out.append({
             "game": _game(p["game"]), "player": p["player"], "title": p.get("title"), "market": p["market"],
             "label": p["label"], "bookmaker": p["bookmaker"], "price": p["price"], "implied": p["implied"],
-            "prob": p["prob"], "edge": p["edge"], "rates": {k: [h, n] for k, h, n in p["rates"]},
+            "prob": p["prob"], "prudent_prob": p.get("prudent_prob"), "edge": p["edge"],
+            "rates": {k: [h, n] for k, h, n in p["rates"]},
             "insights": p["insights"], "alternatives": p["alternatives"], "strip": p.get("strip"),
             "pros": p.get("pros", []), "cons": p.get("cons", []),
             "key": p["player"] and _key(p), "stake": stake, "units": units, "stat": p["stat"], "side": p["side"],
