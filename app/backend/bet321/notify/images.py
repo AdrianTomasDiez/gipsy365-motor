@@ -2,13 +2,17 @@
 
 import io
 import logging
+import time
 import unicodedata
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 
 import httpx
 from PIL import Image
+from sqlalchemy import select
 
-from bet321.models import Player, Team
+from bet321.db import SessionLocal
+from bet321.models import Game, Player, Team
 
 log = logging.getLogger(__name__)
 
@@ -45,24 +49,54 @@ def team_logo(team: Team | None) -> Image.Image | None:
     return _fetch(url) if url else None
 
 
-@lru_cache(maxsize=256)
-def _sportsdb_url(name: str, team: str) -> str | None:
-    """Foto de un futbolista en TheSportsDB (gratis, clave pública 123): ESPN casi no tiene fotos de fútbol."""
+def _sportsdb_find(name: str, team: str) -> str | None:
+    """Foto de un futbolista en TheSportsDB (gratis, clave pública 123): ESPN casi no tiene fotos de fútbol.
+    Lanza httpx.HTTPError o ValueError si falla la petición (no es lo mismo que «no tiene foto»)."""
     plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
-    try:
-        r = httpx.get(SPORTSDB, params={"p": plain}, timeout=15)
-        found = [p for p in (r.json().get("player") or []) if p.get("strSport") == "Soccer" and (p.get("strCutout") or p.get("strThumb"))]
-    except (httpx.HTTPError, ValueError) as e:
-        log.warning("TheSportsDB %s: %s", plain, type(e).__name__)
-        return None
+    r = httpx.get(SPORTSDB, params={"p": plain}, timeout=15)
+    r.raise_for_status()
+    found = [p for p in (r.json().get("player") or []) if p.get("strSport") == "Soccer" and (p.get("strCutout") or p.get("strThumb"))]
     best = next((p for p in found if p.get("strTeam") == team), found[0] if found else None)  # tocayos: el de su equipo
     return best and (best.get("strCutout") or best.get("strThumb"))
+
+
+@lru_cache(maxsize=256)
+def _sportsdb_url(name: str, team: str) -> str | None:
+    try:
+        return _sportsdb_find(name, team)
+    except (httpx.HTTPError, ValueError) as e:
+        log.warning("TheSportsDB %s: %s", name, type(e).__name__)
+        return None
+
+
+def fill_football_photos(limit: int = 12, pause: float = 4.0) -> int:
+    """Guarda en external_ids["photo"] la foto de TheSportsDB de los futbolistas (\"\" = no tiene), para la web.
+    Pocos por pasada: con 2 s entre peticiones ya da 429; primero los equipos que juegan en los próximos 2 días."""
+    with SessionLocal() as s:
+        now = datetime.now(UTC).replace(tzinfo=None)
+        games = s.scalars(select(Game).where(Game.sport == "football", Game.start_time.between(now - timedelta(hours=3), now + timedelta(days=2)))).all()
+        live = {t for g in games if g.start_time <= now + timedelta(hours=2) for t in (g.home_team_id, g.away_team_id)}
+        soon = {t for g in games for t in (g.home_team_id, g.away_team_id)}
+        rows = s.execute(select(Player, Team).join(Team, Team.id == Player.team_id).where(Team.sport == "football")).all()
+        todo = sorted(((p, t) for p, t in rows if (p.external_ids or {}).get("espn") and "photo" not in (p.external_ids or {})),
+                      key=lambda pt: (pt[1].id not in live, pt[1].id not in soon))[:limit]  # en juego, luego próximos 2 días
+        for i, (p, t) in enumerate(todo):
+            if i:
+                time.sleep(pause)
+            try:
+                url = _sportsdb_find(p.name, t.name)
+            except (httpx.HTTPError, ValueError) as e:  # sin marcar: se reintenta en otra pasada
+                log.warning("TheSportsDB %s: %s", p.name, type(e).__name__)
+                return i
+            p.external_ids = p.external_ids | {"photo": url or ""}  # dict nuevo: SQLAlchemy no ve cambios dentro del JSON
+            s.commit()
+        return len(todo)
 
 
 def player_photo(player: Player | None, sport: str, team: Team | None = None) -> Image.Image | None:
     if player is None:
         return None
-    if sport != "nba" and (url := _sportsdb_url(player.name, team.name if team else "")):
+    if sport != "nba" and (url := (player.external_ids or {}).get("photo") or _sportsdb_url(player.name, team.name if team else "")):
         return _fetch(url)
     espn = (player.external_ids or {}).get("espn")
     return espn and _fetch(f"{ESPN}/headshots/{'nba' if sport == 'nba' else 'soccer'}/players/full/{espn}.png") or None

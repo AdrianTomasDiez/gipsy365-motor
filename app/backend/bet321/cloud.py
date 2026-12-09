@@ -25,7 +25,7 @@ from bet321 import scheduler as sch
 from bet321.collectors import espn, espn_football, espn_nba, kambi, kirolbet, winamax
 from bet321.db import Base, SessionLocal, add_missing_columns, engine
 from bet321.models import AlertSent, Game, Odds, PickBet, PickLog
-from bet321.notify import alerts, worker
+from bet321.notify import alerts, images, worker
 
 log = logging.getLogger(__name__)
 
@@ -267,6 +267,7 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(alerts.check_placed)  # ✅ en vivo y las que guardó el Worker con el PC apagado
     sch._step(alerts.update_panels)  # el panel de balance de cada uno, con lo que tiene en juego
     sch._step(sync_web_picks, now)  # picks y resultados para las cuentas de la web
+    sch._step(images.fill_football_photos)  # fotos de futbolistas para la web, 12 por pasada
     sch._step(combos.drafts, now)  # borrador de la combinada del día en cuanto la hay (o una mejor)
     sch._step(combos.settle, now)  # combinadas publicadas: ✅/❌ y balance de las fun bets
     sch._step(alerts.clean_channels, now)  # fuera de los canales los avisos de partidos ya empezados y lo viejo

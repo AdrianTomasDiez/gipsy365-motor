@@ -128,16 +128,17 @@ def list_insights(session: SessionDep, sport: Sport = "nba", min_rate: float = 0
 
 
 def _espn(session, p: dict) -> dict | None:
-    """Ids de ESPN para que el navegador siga una prop en directo; en fútbol, también la liga (va en la URL de ESPN)."""
-    if not p["player"]:
-        return None
+    """Ids de ESPN para que el navegador siga el pick en directo; en fútbol, también la liga (va en la URL de ESPN).
+    Picks de equipo: sin jugador y con la apuesta tal cual (mercado, lado y línea de la casa) para calcularla con el marcador."""
     event = (p["game"].get("external_ids") or {}).get("espn")
+    if not event:
+        return None
+    league = {"league": p["game"]["league"]} if p["game"]["sport"] == "football" else {}
+    if not p["player"]:
+        return {"event": event, "player": None, "bet": {"market": p["market"], "side": p.get("bet_side"), "line": p.get("bet_line")}} | league
     player = session.get(Player, p["player"]["id"])
     espn_id = player and (player.external_ids or {}).get("espn")
-    if not (event and espn_id):
-        return None
-    football = p["game"]["sport"] == "football"
-    return {"event": event, "player": espn_id} | ({"league": p["game"]["league"]} if football else {})
+    return {"event": event, "player": espn_id} | league if espn_id else None
 
 
 @router.get("/picks")
@@ -199,11 +200,17 @@ def clv_health(session: SessionDep):
 
 @router.get("/media")
 def media(session: SessionDep):
-    """Escudos de todos los equipos y fotos de los jugadores de la NBA (ESPN; en fútbol ESPN casi no tiene fotos)."""
+    """Escudos, fotos de los jugadores (NBA: ESPN; fútbol: la de TheSportsDB guardada) y, en fútbol, foto por id de ESPN
+    (las alineaciones en directo vienen con ids de ESPN)."""
     teams = list(session.scalars(select(Team)))
     nba = {t.id for t in teams if t.sport == "nba"}
-    return {
-        "teams": {t.id: url for t in teams if (url := team_logo_url(t))},
-        "players": {p.id: nba_photo_url(p.external_ids["espn"]) for p in session.scalars(select(Player))
-                    if p.team_id in nba and (p.external_ids or {}).get("espn")},
-    }  # fmt: skip
+    players, by_espn = {}, {}
+    for p in session.scalars(select(Player)):
+        ids = p.external_ids or {}
+        if p.team_id in nba and ids.get("espn"):
+            players[p.id] = nba_photo_url(ids["espn"])
+        elif ids.get("photo"):
+            players[p.id] = ids["photo"]
+            if ids.get("espn"):
+                by_espn[ids["espn"]] = ids["photo"]
+    return {"teams": {t.id: url for t in teams if (url := team_logo_url(t))}, "players": players, "football_espn": by_espn}

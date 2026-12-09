@@ -65,4 +65,7 @@ def test_espn_ids_for_live_bar(session):
     assert board_api._espn(session, {"game": game, "player": {"id": gk.id}}) == {"event": "401915367", "player": "258906", "league": "ucl"}
     nba = {"sport": "nba", "league": "nba", "external_ids": {"espn": "9"}}
     assert board_api._espn(session, {"game": nba, "player": {"id": gk.id}}) == {"event": "9", "player": "258906"}
-    assert board_api._espn(session, {"game": game, "player": None}) is None
+    team = {"game": game, "player": None, "market": "totals", "bet_side": "over", "bet_line": 2.5}
+    assert board_api._espn(session, team) == {"event": "401915367", "player": None, "league": "ucl",
+                                              "bet": {"market": "totals", "side": "over", "line": 2.5}}  # fmt: skip
+    assert board_api._espn(session, {"game": {**game, "external_ids": {}}, "player": None}) is None

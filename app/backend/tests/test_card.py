@@ -110,10 +110,38 @@ def test_sportsdb_photo_prefers_player_team(monkeypatch):
 
     def fake_get(url, params, timeout):
         seen.update(params)
-        return type("R", (), {"json": lambda self: found})()
+        return type("R", (), {"json": lambda self: found, "raise_for_status": lambda self: None})()
 
     monkeypatch.setattr(images.httpx, "get", fake_get)
     images._sportsdb_url.cache_clear()
     assert images._sportsdb_url("Kylian Mbappé", "Real Madrid") == "bueno.png"
     assert seen["p"] == "Kylian Mbappe"  # sin tildes, que TheSportsDB no siempre las encuentra
     assert images._sportsdb_url("Kylian Mbappé", "Sin equipo") == "otro.jpg"
+
+
+def test_fill_football_photos_saves_marks_and_retries(session, monkeypatch, client):
+    import httpx
+
+    from bet321.models import Player, Team
+    from bet321.notify import images
+
+    fc = Team(sport="football", league="ucl", name="Real Madrid", short_name="RMA", external_ids={})
+    session.add(fc)
+    session.flush()
+    ps = [Player(name=n, team_id=fc.id, external_ids={"espn": e}) for n, e in (("Courtois", "1"), ("Nadie", "2"), ("Caído", "3"))]
+    session.add_all(ps + [Player(name="SinEspn", team_id=fc.id, external_ids={})])
+    session.commit()
+
+    def find(name, team):
+        if name == "Caído":
+            raise httpx.ConnectError("x")
+        return "courtois.png" if name == "Courtois" else None
+
+    monkeypatch.setattr(images, "_sportsdb_find", find)
+    images.fill_football_photos(pause=0)
+    session.expire_all()
+    assert ps[0].external_ids["photo"] == "courtois.png"
+    assert ps[1].external_ids["photo"] == ""  # no tiene: no se vuelve a buscar
+    assert "photo" not in ps[2].external_ids  # falló la petición: se reintenta
+    m = client.get("/api/media").json()
+    assert m["players"][str(ps[0].id)] == "courtois.png" and m["football_espn"] == {"1": "courtois.png"}
