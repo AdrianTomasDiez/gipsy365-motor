@@ -29,12 +29,27 @@ def bet_url(bookmaker: str, external_ids: dict | None, ref: str | None = None) -
     return template.format(ids[key]) if key and ids.get(key) else None
 
 
+def _same_bet(p: dict):
+    """Filtro de Odds: la misma apuesta del pick (partido, mercado, lado, jugador y línea) en cualquier casa."""
+    player, line = p.get("player"), p.get("line")
+    return (Odds.game_id == p["game"]["id"], Odds.market == p["market"], Odds.side == p["side"],
+            Odds.player_id.is_(None) if player is None else Odds.player_id == player["id"],
+            Odds.line.is_(None) if line is None else Odds.line == line)  # fmt: skip
+
+
 def pick_url(session, p: dict) -> str | None:
     """bet_url de un pick (o aviso): Kambi necesita la selección, sacada de la última cuota guardada."""
-    player, line = p.get("player"), p.get("line")
-    ref = session.scalar(select(Odds.ref).where(
-        Odds.game_id == p["game"]["id"], Odds.market == p["market"], Odds.bookmaker == p["bookmaker"],
-        Odds.side == p["side"], Odds.player_id.is_(None) if player is None else Odds.player_id == player["id"],
-        Odds.line.is_(None) if line is None else Odds.line == line,
-    ).order_by(Odds.fetched_at.desc()).limit(1))  # fmt: skip
+    ref = session.scalar(select(Odds.ref).where(*_same_bet(p), Odds.bookmaker == p["bookmaker"])
+                         .order_by(Odds.fetched_at.desc()).limit(1))  # fmt: skip
     return bet_url(p["bookmaker"], p["game"].get("external_ids"), ref)
+
+
+def pick_books(session, p: dict, books) -> list[dict]:
+    """La cuota del pick en cada casa de `books` (la última descargada), de mayor a menor, con su enlace."""
+    seen = {}
+    rows = session.execute(select(Odds.bookmaker, Odds.price, Odds.ref).where(*_same_bet(p), Odds.bookmaker.in_(books))
+                           .order_by(Odds.fetched_at.desc()))  # fmt: skip
+    for book, price, ref in rows:
+        seen.setdefault(book, {"bookmaker": book, "price": price,
+                               "url": bet_url(book, p["game"].get("external_ids"), ref)})  # fmt: skip
+    return sorted(seen.values(), key=lambda b: -b["price"])

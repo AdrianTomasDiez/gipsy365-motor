@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
 from bet321 import links, tracking
+from bet321.analysis.value import SPANISH_BOOKS
 from bet321.db import SessionLocal
 from bet321.models import PickLog, Player, Team
 from bet321.notify.images import nba_photo_url, team_logo_url
@@ -126,6 +127,17 @@ def list_insights(session: SessionDep, sport: Sport = "nba", min_rate: float = 0
     return cards[:300]
 
 
+def _espn(session, p: dict) -> dict | None:
+    """Ids de ESPN para que el navegador siga el pick en directo (solo props de la NBA)."""
+    # shortcut: solo NBA; el fútbol trae las stats por jugador en otro sitio del resumen (rosters), añadirlo si hay props de fútbol en los picks
+    if p["game"]["sport"] != "nba" or not p["player"]:
+        return None
+    event = (p["game"].get("external_ids") or {}).get("espn")
+    player = session.get(Player, p["player"]["id"])
+    espn_id = player and (player.external_ids or {}).get("espn")
+    return {"event": event, "player": espn_id} if event and espn_id else None
+
+
 @router.get("/picks")
 def todays_picks(session: SessionDep):
     """Los picks que el bot mandaría ahora, con la apuesta del plan de banca."""
@@ -149,7 +161,8 @@ def todays_picks(session: SessionDep):
             "insights": p["insights"], "alternatives": p["alternatives"], "strip": p.get("strip"),
             "pros": p.get("pros", []), "cons": p.get("cons", []),
             "key": p["player"] and _key(p), "stake": stake, "units": units, "stat": p["stat"], "side": p["side"],
-            "url": links.pick_url(session, p),
+            "url": links.pick_url(session, p), "line": p.get("line"), "espn": _espn(session, p),
+            "books": links.pick_books(session, p, SPANISH_BOOKS),
         })  # fmt: skip
     return out
 
