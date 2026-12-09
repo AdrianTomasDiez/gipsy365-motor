@@ -500,6 +500,30 @@ def log_shadow(session: Session, rows: list[dict], now: datetime) -> int:
     return new
 
 
+LINEUP_FROM = timedelta(minutes=90)  # las alineaciones salen ~1 h antes: antes no se pregunta a ESPN
+
+
+def shadow_lineups(session: Session, now: datetime, fetch=None) -> int:
+    """Pone titular/suplente/fuera a las props en la sombra de partidos a punto de empezar. Devuelve cuántas."""
+    from bet321.collectors.espn_football import game_lineup  # perezoso: el colector importa mucho
+
+    fetch = fetch or game_lineup
+    pending = session.execute(
+        select(ValueLog, Game).join(Game, Game.id == ValueLog.game_id)
+        .where(ValueLog.key.like(f"{SHADOW}%"), ValueLog.lineup.is_(None),
+               Game.start_time > _naive(now), Game.start_time <= _naive(now + LINEUP_FROM))
+    ).all()  # fmt: skip
+    lineups, done = {}, 0
+    for log_, game in pending:
+        if game.id not in lineups:
+            lineups[game.id] = fetch(session, game)
+        if lineups[game.id] is not None:
+            log_.lineup = lineups[game.id].get(log_.player_id, "out")
+            done += 1
+    session.commit()
+    return done
+
+
 def settle_values(session: Session, now: datetime | None = None) -> list[ValueLog]:
     """Liquida los avisos de value pendientes cuyo partido ya tiene marcador."""
     now = now or datetime.now(UTC)

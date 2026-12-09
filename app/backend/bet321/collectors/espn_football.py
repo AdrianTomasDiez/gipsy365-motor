@@ -105,6 +105,23 @@ def player_stat_rows(summary: dict) -> list[dict]:
     return rows
 
 
+def lineup(summary: dict) -> dict[str, str] | None:
+    """Summary de ESPN -> id ESPN del jugador -> "starter"/"bench"; None si aún no hay alineaciones (~1 h antes)."""
+    rows = {p["athlete"]["id"]: "starter" if p.get("starter") else "bench"
+            for r in summary.get("rosters", []) for p in r.get("roster", [])}  # fmt: skip
+    return rows if "starter" in rows.values() else None
+
+
+def game_lineup(s, game: Game) -> dict[int, str] | None:
+    """Jugador de la base -> "starter"/"bench" en este partido; None sin alineaciones o sin id de ESPN."""
+    if not (espn := game.external_ids.get("espn")) or game.league not in LEAGUES:
+        return None
+    if not (rows := lineup(_get(game.league, "summary", event=espn))):
+        return None
+    players = s.execute(select(Player.id, Player.external_ids)).all()
+    return {pid: rows[ids["espn"]] for pid, ids in players if (ids or {}).get("espn") in rows}
+
+
 def _team(s, t: dict, league: str) -> Team:
     teams = list(s.scalars(select(Team).where(Team.sport == "football")))
     team = next((x for x in teams if x.external_ids.get("espn") == t["id"]), None)

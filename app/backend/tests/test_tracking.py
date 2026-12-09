@@ -13,6 +13,7 @@ from bet321.models import (
     Player,
     PlayerGameStats,
     Team,
+    ValueLog,
 )
 from bet321.notify import alerts, discord
 
@@ -592,6 +593,21 @@ def test_shadow_football_props_are_settled_but_not_in_value_record(session):
     assert tracking.log_shadow(session, [row], NOW) == 0
     assert [lg.result for lg in tracking.settle_values(session, NOW)] == ["win"]
     assert tracking.value_record(session)["n"] == 0
+
+
+def test_shadow_lineups_only_close_to_kickoff(session):
+    _setup(session, start=NOW + timedelta(minutes=60))
+    session.add(Player(id=2, name="Q", team_id=1))
+    for pid in (1, 2):
+        row = {**_bet("player_fouls", "over", 0.5, {"id": pid}, sport="football"), "stat": "fouls", "prob": 0.6}
+        tracking.log_shadow(session, [row], NOW)
+    calls = []
+    fetch = lambda s, game: calls.append(game.id) or {1: "bench"}  # el 2 no está convocado
+    assert tracking.shadow_lineups(session, NOW - timedelta(hours=1), fetch) == 0 and not calls  # aún lejos
+    assert tracking.shadow_lineups(session, NOW, fetch) == 2 and calls == [1]  # una petición por partido
+    got = dict(session.execute(select(ValueLog.player_id, ValueLog.lineup)).all())
+    assert got == {1: "bench", 2: "out"}
+    assert tracking.shadow_lineups(session, NOW, fetch) == 0  # ya puestas
 
 
 def test_value_report_every_25_settled(session, monkeypatch):

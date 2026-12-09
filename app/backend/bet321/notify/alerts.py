@@ -230,6 +230,7 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
         if not dry_run:
             try:
                 tracking.log_shadow(s, shadow_football(s), datetime.now(UTC))
+                tracking.shadow_lineups(s, datetime.now(UTC))
             except Exception:  # solo es para medir: nunca debe parar la pasada
                 s.rollback()
                 log.exception("Shadow football props failed")

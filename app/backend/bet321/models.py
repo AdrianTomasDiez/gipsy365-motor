@@ -174,6 +174,7 @@ class ValueLog(Base):
     close_price: Mapped[float | None]
     close_prob: Mapped[float | None]
     clv: Mapped[float | None]
+    lineup: Mapped[str | None]  # props de fútbol en la sombra: "starter", "bench" u "out" (alineación confirmada)
 
 
 class PickBet(Base):

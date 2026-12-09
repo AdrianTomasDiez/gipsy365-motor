@@ -94,3 +94,10 @@ def test_sync_day_links_existing_game_and_is_idempotent(session, monkeypatch):
     gk = session.scalar(select(Player).where(Player.name == "Joan García"))
     assert gk.team_id == barca.id
     assert session.scalar(select(PlayerGameStats).where(PlayerGameStats.player_id == gk.id)).stats["saves"] == 9
+
+
+def test_lineup_before_kickoff():
+    rosters = {"rosters": [{"roster": [{"athlete": {"id": "1"}, "starter": True}, {"athlete": {"id": "2"}, "starter": False}]}]}
+    assert ef.lineup(rosters) == {"1": "starter", "2": "bench"}
+    assert ef.lineup({"rosters": [{"roster": [{"athlete": {"id": "1"}}]}]}) is None  # aún sin titulares
+    assert ef.lineup({}) is None
