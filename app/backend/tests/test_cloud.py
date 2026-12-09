@@ -126,3 +126,22 @@ def test_mark_twice_does_not_crash():
     cloud._mark("cloud:trial:2026-12-08")
     cloud._mark("cloud:trial:2026-12-08")
     assert cloud._done("cloud:trial:2026-12-08")
+
+
+def test_discord_bets_only_for_known_bettors(session, monkeypatch):
+    from bet321.models import Game, PickBet, PickLog, Team
+
+    monkeypatch.setattr(cloud.tracking, "BETTORS", {"111": {"bank": 200.0}, "222": {"bank": None}})
+    session.add_all([Team(id=1, sport="nba", league="nba", name="A", short_name="A"),
+                     Team(id=2, sport="nba", league="nba", name="B", short_name="B")])
+    session.flush()
+    session.add(Game(id=1, sport="nba", league="nba", start_time=NOW.replace(tzinfo=None), home_team_id=1, away_team_id=2, status="scheduled"))
+    session.add(PickLog(id=9, key="k", sent_at=NOW, game_id=1, sport="nba", market="h2h", side="home", title="t",
+                        bookmaker="b", price=2.0, prob=0.5, units=1.0, stake=0.0))
+    session.flush()
+    session.add_all([PickBet(pick_id=9, user_id="111", stake=4.0, price=1.95, placed_at=NOW),
+                     PickBet(pick_id=9, user_id="999", stake=1.0, price=None, placed_at=NOW)])  # no está en BETTORS
+    session.commit()
+    body = cloud.discord_bets(session)
+    assert body["bettors"] == {"111": 200.0, "222": None}
+    assert body["bets"] == [{"discord_id": "111", "pick_id": 9, "price": 1.95, "stake": 4.0}]

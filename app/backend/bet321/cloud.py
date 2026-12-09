@@ -24,7 +24,7 @@ from bet321 import combos, radar, tracking
 from bet321 import scheduler as sch
 from bet321.collectors import espn, espn_football, espn_nba, kambi, kirolbet, winamax
 from bet321.db import Base, SessionLocal, add_missing_columns, engine
-from bet321.models import AlertSent, Game, Odds, PickLog
+from bet321.models import AlertSent, Game, Odds, PickBet, PickLog
 from bet321.notify import alerts, worker
 
 log = logging.getLogger(__name__)
@@ -205,9 +205,17 @@ def web_pick_rows(session, now: datetime) -> list[dict]:
              "value": lg.value, "withdrawn": lg.withdrawn_at is not None} for lg, start in rows]  # fmt: skip
 
 
+def discord_bets(session) -> dict:
+    """Lo apostado en Discord (✅) por cada persona y su banca inicial: la web lo enseña a quien vincula su Discord."""
+    bets = session.scalars(select(PickBet).where(PickBet.user_id.in_(tracking.BETTORS))).all()
+    return {"bettors": {k: v.get("bank") for k, v in tracking.BETTORS.items()},
+            "bets": [{"discord_id": b.user_id, "pick_id": b.pick_id, "price": b.price, "stake": b.stake} for b in bets]}
+
+
 def sync_web_picks(now: datetime) -> None:
     with SessionLocal() as s:
-        worker.web_picks(web_pick_rows(s, now))
+        if worker.web_picks(web_pick_rows(s, now)):  # primero los picks: las apuestas de Discord los necesitan
+            worker.discord_bets(discord_bets(s))
 
 
 def tick(now: datetime | None = None) -> list[str]:

@@ -41,6 +41,11 @@ def radar(candidates: list[dict]) -> bool:
     return _call("PUT", "/radar", candidates) is not None
 
 
+def discord_bets(body: dict) -> bool:
+    """Apuestas de Discord y bancas, para quien vincule Discord en la web (el Worker solo escribe lo que cambia)."""
+    return _call("PUT", "/discord-bets", body) is not None
+
+
 def web_picks(rows: list[dict]) -> bool:
     """Picks enviados y sus resultados para las cuentas de la web (el Worker solo escribe los que cambian)."""
     return not rows or _call("PUT", "/web-picks", rows) is not None
