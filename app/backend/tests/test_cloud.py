@@ -145,3 +145,27 @@ def test_discord_bets_only_for_known_bettors(session, monkeypatch):
     body = cloud.discord_bets(session)
     assert body["bettors"] == {"111": 200.0, "222": None}
     assert body["bets"] == [{"discord_id": "111", "pick_id": 9, "price": 1.95, "stake": 4.0}]
+
+
+def test_web_bets_reach_the_discord_balance(session, monkeypatch):
+    from bet321.models import Game, PickBet, PickLog, Team
+
+    monkeypatch.setattr(cloud.tracking, "BETTORS", {"111": {"bank": 200.0}, "222": {"bank": None}})
+    session.add_all([Team(id=1, sport="nba", league="nba", name="A", short_name="A"),
+                     Team(id=2, sport="nba", league="nba", name="B", short_name="B")])
+    session.flush()
+    session.add(Game(id=1, sport="nba", league="nba", start_time=NOW.replace(tzinfo=None), home_team_id=1, away_team_id=2, status="scheduled"))
+    for pid, result in ((9, None), (10, "win")):
+        session.add(PickLog(id=pid, key=f"k{pid}", sent_at=NOW, game_id=1, sport="nba", market="h2h", side="home", title="t",
+                            bookmaker="b", price=2.0, prob=0.5, units=1.0, stake=0.0, result=result))
+    session.flush()
+    session.add(PickBet(pick_id=9, user_id="111", stake=1.9, price=None, placed_at=NOW))
+    session.commit()
+    rows = [{"discord_id": "111", "pick_id": 9, "price": 1.95, "stake": 2.0},  # cambia la de Discord
+            {"discord_id": "111", "pick_id": 10, "price": 2.0, "stake": 5.0},  # ya liquidado: no se toca
+            {"discord_id": "222", "pick_id": 9, "price": 1.9, "stake": 3.0},  # solo unidades: sin euros
+            {"discord_id": "999", "pick_id": 9, "price": 1.9, "stake": 3.0}]  # no está en BETTORS
+    assert cloud.tracking.apply_web_bets(session, rows, NOW) == 2
+    bets = {b.user_id: (b.stake, b.price, b.locked) for b in session.query(PickBet).all()}
+    assert bets == {"111": (2.0, 1.95, True), "222": (None, 1.9, True)}
+    assert cloud.tracking.apply_web_bets(session, rows, NOW) == 0  # sin cambios, no escribe nada

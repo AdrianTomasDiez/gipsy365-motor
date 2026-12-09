@@ -253,6 +253,34 @@ def update_placed(session: Session, reactors, now: datetime | None = None) -> in
     return changed
 
 
+def apply_web_bets(session: Session, rows: list[dict], now: datetime | None = None) -> int:
+    """Lo apuntado en la web por quien vinculó su Discord pasa a su balance de Discord: su cuota y sus euros.
+
+    Solo picks sin liquidar y personas de BETTORS. Quedan fijadas (locked): quitar la ✅ no las borra, porque la
+    persona dijo en la web que apostó. Quien lleva solo unidades (banca None) se queda sin euros: solo cambia la cuota.
+    """
+    now = now or datetime.now(UTC)
+    changed = 0
+    for r in rows:
+        user, pick_id = r.get("discord_id"), r.get("pick_id")
+        if user not in BETTORS:
+            continue
+        lg = session.get(PickLog, pick_id)
+        if lg is None or lg.result is not None:
+            continue
+        stake = None if BETTORS[user].get("bank") is None else r.get("stake")
+        bet = session.scalar(select(PickBet).where(PickBet.pick_id == pick_id, PickBet.user_id == user))
+        if bet is None:
+            session.add(PickBet(pick_id=pick_id, user_id=user, stake=stake, price=r.get("price"), placed_at=now, locked=True))
+        elif (bet.stake, bet.price, bet.locked) != (stake, r.get("price"), True):
+            bet.stake, bet.price, bet.locked = stake, r.get("price"), True
+        else:
+            continue
+        changed += 1
+    session.commit()
+    return changed
+
+
 def add_frozen(session: Session, frozen: dict[str, list[str]], now: datetime | None = None) -> int:
     """Apuestas marcadas con ✅ mientras el PC dormía: el Worker de Cloudflare guardó quién reaccionó antes del partido.
 

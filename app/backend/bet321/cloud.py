@@ -215,6 +215,9 @@ def discord_bets(session) -> dict:
 def sync_web_picks(now: datetime) -> None:
     with SessionLocal() as s:
         if worker.web_picks(web_pick_rows(s, now)):  # primero los picks: las apuestas de Discord los necesitan
+            linked = worker.linked_bets()
+            if linked:  # lo cambiado en la web por quien vinculó Discord pasa a su balance de Discord
+                tracking.apply_web_bets(s, linked, now)
             worker.discord_bets(discord_bets(s))
 
 
