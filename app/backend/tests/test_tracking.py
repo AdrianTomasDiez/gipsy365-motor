@@ -584,6 +584,16 @@ def test_value_alerts_are_logged_settled_and_measured_at_one_unit(session):
     assert not tracking.settle_values(session, NOW)  # ya liquidados
 
 
+def test_shadow_football_props_are_settled_but_not_in_value_record(session):
+    _setup(session, score=(1, 0))
+    session.add(PlayerGameStats(player_id=1, game_id=1, team_id=1, stats={"sot": 2}))
+    row = {**_bet("player_shots_on_target", "over", 0.5, {"id": 1}, sport="football"), "stat": "sot", "prob": 0.6}
+    assert tracking.log_shadow(session, [row, row], NOW) == 1  # una vez por prop
+    assert tracking.log_shadow(session, [row], NOW) == 0
+    assert [lg.result for lg in tracking.settle_values(session, NOW)] == ["win"]
+    assert tracking.value_record(session)["n"] == 0
+
+
 def test_value_report_every_25_settled(session, monkeypatch):
     _setup(session, score=(110, 100))
     for i in range(25):

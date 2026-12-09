@@ -20,7 +20,7 @@ from bet321.odds_api import (
     value_bets,
 )
 from bet321 import tracking
-from bet321.picks import find_picks, rank
+from bet321.picks import find_picks, rank, shadow_football
 from bet321.players_api import player_games
 
 log = logging.getLogger(__name__)
@@ -227,6 +227,12 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
         if not dry_run and sent_picks:
             _post_star(s, sent_picks)
             post_tweets(s, sent_picks)
+        if not dry_run:
+            try:
+                tracking.log_shadow(s, shadow_football(s), datetime.now(UTC))
+            except Exception:  # solo es para medir: nunca debe parar la pasada
+                s.rollback()
+                log.exception("Shadow football props failed")
     return result
 
 

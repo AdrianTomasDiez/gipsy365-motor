@@ -288,7 +288,17 @@ def find_picks(session: Session, sport: str | None = None) -> list[dict]:
     return sorted(found, key=lambda p: -rank(p))
 
 
-TEAM_MARKETS = ("h2h", "totals", "spreads", "team_totals_home", "team_totals_away")
+SHADOW_WITHIN = timedelta(hours=3)  # como la simulación del 09/12: cuota 3 h antes del partido
+SHADOW_MIN_PRICE, SHADOW_MAX_PRICE, SHADOW_L20 = 1.50, 3.00, 0.5
+
+
+def shadow_football(session: Session) -> list[dict]:
+    """Props de fútbol que se apuntan sin enviar (09/12): listón amplio para probar reglas cuando haya datos."""
+    return [a for a, n_games in prop_rows(session, "football", SHADOW_WITHIN)
+            if n_games >= MIN_GAMES and SHADOW_MIN_PRICE <= a["price"] <= SHADOW_MAX_PRICE and _pct(a)["L20"] >= SHADOW_L20]
+
+
+TEAM_MARKETS = ("h2h","totals", "spreads", "team_totals_home", "team_totals_away")
 
 
 def team_games(session: Session, team_id: int, limit: int = 40) -> list[dict]:
