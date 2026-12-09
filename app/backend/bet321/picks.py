@@ -75,6 +75,11 @@ def _alternatives(side: dict, prob: float) -> list[dict]:
             and MIN_PRICE <= p["price"] <= MAX_PRICE and prob - 1 / p["price"] >= MIN_EDGE / 2][:3]  # fmt: skip
 
 
+def _books(side: dict) -> list[dict]:
+    """Esta apuesta en cada casa española, para que la web use la cuota de las casas de cada persona."""
+    return [{"bookmaker": p["bookmaker"], "price": p["price"]} for p in side.get("prices", []) if p["bookmaker"] in SPANISH_BOOKS]
+
+
 def season_rows(session: Session, sport: str, season: str) -> list:
     """Estadísticas de la temporada, una sola vez por deporte: Neon gratis solo deja 5 GB de descarga al mes (02/12)."""
     rows = session.execute(
@@ -163,7 +168,7 @@ def analyze(game: dict, market: dict, side: dict, games: list[dict], team_id: in
     return {
         "game": game, "market": market["market"], "player": market["player"], "line": line, "side": way,
         "pros": pros, "cons": cons, "market_prob": market_prob, "sharp_prob": side.get("sharp_prob"),
-        "bet_side": way, "bet_line": line, "alternatives": _alternatives(side, prob),
+        "bet_side": way, "bet_line": line, "alternatives": _alternatives(side, prob), "books": _books(side),
         "label": side["label"], "bookmaker": best["bookmaker"], "price": best["price"],
         "implied": implied, "prob": prob, "edge": prob - implied,
         "rates": [[f"Sin {mate['name'].split()[-1]}" if k == "Sin" else k, *rates[k]] for k in keys],
@@ -501,5 +506,5 @@ def team_insight_cards(session: Session, sport: str, window: timedelta) -> list[
                                                       sum(splits[name]) / n, ctx, unit)  # fmt: skip
                         cards.append({"key": None, "game": game, "player": None, "market": market["market"],
                                       "label": side["label"], "price": best["price"], "bookmaker": best["bookmaker"],
-                                      "split": name, "text": text, "hits": h, "n": n, "strip": strip})  # fmt: skip
+                                      "split": name, "text": text, "hits": h, "n": n, "strip": strip, "books": _books(side)})  # fmt: skip
     return cards

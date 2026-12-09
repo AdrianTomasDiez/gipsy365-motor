@@ -72,7 +72,7 @@ def _row(a: dict) -> dict:
     return {
         "key": a["key"], "game": _game(a["game"]), "player": a["player"], "market": a["market"], "stat": a["stat"],
         "line": a["line"], "side": a["side"], "label": a["label"], "bookmaker": a["bookmaker"], "price": a["price"],
-        "implied": a["implied"], "prob": a["prob"], "edge": a["edge"], "is_pick": a["is_pick"],
+        "implied": a["implied"], "prob": a["prob"], "edge": a["edge"], "is_pick": a["is_pick"], "books": a.get("books", []),
         "opponent": opp and {"name": opp["name"], "rank": opp["rank"], "of": opp["of"]},
         "rates": {k: [h, n] for k, h, n in a["rates"]}, "average": a["average"], "strip": a["strip"],
     }  # fmt: skip
@@ -122,7 +122,7 @@ def list_insights(session: SessionDep, sport: Sport = "nba", min_rate: float = 0
             if c["n"] >= 5 and c["hits"] / c["n"] >= min_rate:
                 cards.append({"key": a["key"], "game": _game(a["game"]), "player": a["player"], "market": a["market"],
                               "label": a["label"], "price": a["price"], "bookmaker": a["bookmaker"], "split": c["split"],
-                              "text": c["text"], "hits": c["hits"], "n": c["n"], "strip": c["strip"]})  # fmt: skip
+                              "text": c["text"], "hits": c["hits"], "n": c["n"], "strip": c["strip"], "books": a.get("books", []), "prob": a["prob"]})  # fmt: skip
     cards.sort(key=lambda c: (-c["hits"] / c["n"], -c["n"]))
     return cards[:300]
 
