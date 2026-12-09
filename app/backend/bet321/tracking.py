@@ -493,7 +493,7 @@ def log_shadow(session: Session, rows: list[dict], now: datetime) -> int:
         session.add(ValueLog(
             key=key, sent_at=now, game_id=a["game"]["id"], sport="football", market=a["market"],
             player_id=a["player"]["id"], stat=a["stat"], side=a["side"], line=a["line"], bookmaker=a["bookmaker"],
-            price=a["price"], prob=round(a["prob"], 4),
+            price=a["price"], prob=round(a["prob"], 4), score=a.get("score"), prudent_ev=a.get("prudent_ev"),
         ))  # fmt: skip
         new += 1
     session.commit()
@@ -521,7 +521,40 @@ def shadow_lineups(session: Session, now: datetime, fetch=None) -> int:
             log_.lineup = lineups[game.id].get(log_.player_id, "out")
             done += 1
     session.commit()
+    choose_shadow(session)
     return done
+
+
+# el usuario (09/12): 10 u por jornada y reserva hasta 20 u para los muy buenos (en la NBA la reserva está quitada)
+SHADOW_UNITS, SHADOW_STRONG_UNITS = 10.0, 20.0
+
+
+def choose_shadow(session: Session) -> int:
+    """Picks secretos de fútbol: de las props con alineación, solo titulares, uno por jugador y partido, de mejor a
+    peor nota, a 1 u hasta su propio tope por jornada, aparte de la NBA. Devuelve cuántos se eligen ahora."""
+    from bet321.notify.alerts import STRONG_EV, matchday  # perezoso: ciclo
+
+    shadow = ValueLog.key.like(f"{SHADOW}%")
+    used, taken = defaultdict(float), set()
+    for start, game_id, player_id in session.execute(select(Game.start_time, ValueLog.game_id, ValueLog.player_id)
+                                                     .join(Game, Game.id == ValueLog.game_id)
+                                                     .where(shadow, ValueLog.chosen.is_(True))):  # fmt: skip
+        used[matchday(start)] += 1
+        taken.add((game_id, player_id))
+    rows = session.execute(select(ValueLog, Game.start_time).join(Game, Game.id == ValueLog.game_id)
+                           .where(shadow, ValueLog.lineup.is_not(None), ValueLog.chosen.is_(None))).all()  # fmt: skip
+    new = 0
+    for log_, start in sorted(rows, key=lambda r: (r[1], -(r[0].score or 0))):
+        day = matchday(start)
+        cap = SHADOW_STRONG_UNITS if (log_.prudent_ev or 0) >= STRONG_EV else SHADOW_UNITS
+        log_.chosen = (log_.lineup == "starter" and (log_.game_id, log_.player_id) not in taken
+                       and used[day] + ValueLog.units <= cap)  # fmt: skip
+        if log_.chosen:
+            used[day] += ValueLog.units
+            taken.add((log_.game_id, log_.player_id))
+            new += 1
+    session.commit()
+    return new
 
 
 def settle_values(session: Session, now: datetime | None = None) -> list[ValueLog]:

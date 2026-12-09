@@ -610,6 +610,31 @@ def test_shadow_lineups_only_close_to_kickoff(session):
     assert tracking.shadow_lineups(session, NOW, fetch) == 0  # ya puestas
 
 
+def test_choose_shadow_starters_best_first_with_own_cap(session, monkeypatch):
+    _setup(session, start=NOW)
+    session.add_all(Player(id=i, name=f"P{i}", team_id=1) for i in range(2, 15))
+    rows = [(1, "player_fouls", "starter", 0.9), (1, "player_shots_on_target", "starter", 0.95),  # mismo jugador
+            (2, "player_fouls", "bench", 2.0), (3, "player_fouls", "out", 2.0)]  # suplente y fuera: no
+    rows += [(i, "player_fouls", "starter", 0.5) for i in range(4, 15)]  # 11 más: el tope deja 9
+    for pid, market, lineup, score in rows:
+        session.add(tracking.ValueLog(key=f"shadow:1:{market}:{pid}", sent_at=NOW, game_id=1, sport="football",
+                                      market=market, player_id=pid, stat="fouls", side="over", line=0.5,
+                                      bookmaker="Winamax", price=1.6, prob=0.6, lineup=lineup, score=score,
+                                      prudent_ev=0.0))
+    session.commit()
+    assert tracking.choose_shadow(session) == 10
+    chosen = session.execute(select(ValueLog.player_id, ValueLog.market).where(ValueLog.chosen.is_(True))).all()
+    assert (1, "player_shots_on_target") in chosen and (1, "player_fouls") not in chosen  # el de mejor nota
+    assert not {2, 3} & {p for p, _ in chosen}
+    monkeypatch.setattr(tracking, "SHADOW_STRONG_UNITS", 11.0)
+    session.add(tracking.ValueLog(key="shadow:1:x:15", sent_at=NOW, game_id=1, sport="football", market="x",
+                                  player_id=None, stat="fouls", side="over", line=0.5, bookmaker="Winamax",
+                                  price=1.6, prob=0.6, lineup="starter", score=0.1, prudent_ev=0.1))
+    session.commit()
+    assert tracking.choose_shadow(session) == 1  # muy bueno: cabe en la reserva
+    assert tracking.choose_shadow(session) == 0
+
+
 def test_value_report_every_25_settled(session, monkeypatch):
     _setup(session, score=(110, 100))
     for i in range(25):

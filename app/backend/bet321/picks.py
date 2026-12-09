@@ -294,7 +294,8 @@ SHADOW_MIN_PRICE, SHADOW_MAX_PRICE, SHADOW_L20 = 1.50, 3.00, 0.5
 
 def shadow_football(session: Session) -> list[dict]:
     """Props de fútbol que se apuntan sin enviar (09/12): listón amplio para probar reglas cuando haya datos."""
-    return [a for a, n_games in prop_rows(session, "football", SHADOW_WITHIN)
+    return [a | {"score": rank(a), "prudent_ev": prudent_ev(a["prob"], a["price"], a["market_prob"])}
+            for a, n_games in prop_rows(session, "football", SHADOW_WITHIN)
             if n_games >= MIN_GAMES and SHADOW_MIN_PRICE <= a["price"] <= SHADOW_MAX_PRICE and _pct(a)["L20"] >= SHADOW_L20]
 
 

@@ -175,6 +175,9 @@ class ValueLog(Base):
     close_prob: Mapped[float | None]
     clv: Mapped[float | None]
     lineup: Mapped[str | None]  # props de fútbol en la sombra: "starter", "bench" u "out" (alineación confirmada)
+    score: Mapped[float | None]  # en la sombra: picks.rank, para elegir los mejores de la jornada
+    prudent_ev: Mapped[float | None]  # en la sombra: valor prudente (≥ +6 % = muy bueno, puede usar la reserva)
+    chosen: Mapped[bool | None]  # en la sombra: True = pick secreto de fútbol (1 u, tope propio por jornada)
 
 
 class PickBet(Base):
