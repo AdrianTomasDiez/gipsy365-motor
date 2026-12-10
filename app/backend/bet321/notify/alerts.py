@@ -12,7 +12,7 @@ from bet321 import links
 from bet321.collectors import moviodds
 from bet321.db import Base, SessionLocal, engine
 from bet321.models import AlertSent, Game, Injury, Odds, PickLog, Player, Team
-from bet321.notify import card, discord, images, worker
+from bet321.notify import card, discord, images, telegram, worker
 from bet321.odds_api import (
     FOOTBALL_PROP_STATS,
     PROP_STATS,
@@ -40,6 +40,10 @@ PICK_CHANNELS = {"nba": "PICKS_NBA", "football": "PICKS_FOOTBALL"}
 # ampliación a 20 u: el "valor prudente" que la decidía no predecía nada
 UNITS_PER_DAY, STRONG_UNITS_PER_DAY = 10.0, 10.0
 STRONG_EV = 0.06  # valor prudente (tracking.conservative_prob) de un pick muy bueno
+VIP_MIN_EV = 0.06  # mínimo de EV prudente para salir como Pick VIP de la jornada
+VIP_MULTI_MIN_EV = 0.10  # si hay casi empate por encima de este EV, pueden entrar hasta 3 VIP
+VIP_TIE_GAP = 0.01  # diferencia máxima de EV respecto al nº1 para entrar en el empate VIP
+VIP_MAX_PER_SPORT = 3
 
 
 def _key(kind: str, item: dict, *extra) -> str:
@@ -102,11 +106,11 @@ def _embed(channel: str, item: dict, session=None) -> dict:
     return discord.bet_embed(item)
 
 
-def _image(session, channel: str, item: dict) -> bytes | None:
+def _image(session, channel: str, item: dict, vip: bool = False) -> bytes | None:
     """Tarjeta PNG para picks y value; en props lleva los últimos 10 partidos del jugador."""
     if channel in PICK_CHANNELS.values():
         try:
-            return card.render_pick(item, **images.for_pick(session, item))
+            return card.render_pick(item, **images.for_pick(session, item), vip=vip)
         except Exception:
             log.exception("Pick card render failed")
             return None
@@ -154,6 +158,67 @@ def _store(session, channel: str, keys: list[str]) -> None:
     session.commit()
 
 
+def _vip_ev(pick: dict) -> float:
+    return tracking.conservative_prob(pick) * pick["price"] - 1
+
+
+def select_vip(session, items: list[tuple[str, float, dict]], seen: set[str]) -> list[tuple[str, float, dict]]:
+    """Elige 1 (o hasta 3 si hay casi empate muy bueno) picks VIP por deporte y jornada."""
+    by_day = defaultdict(list)
+    for key, score, pick in sorted(items, key=lambda i: -i[1]):
+        by_day[(pick["game"]["sport"], matchday(pick["game"]["start_time"]))].append((key, score, pick))
+    chosen = []
+    for (sport, day), group in by_day.items():
+        if f"vip:{sport}:{day}" in seen:
+            continue
+        best_ev = _vip_ev(group[0][2])
+        if best_ev < VIP_MIN_EV:
+            continue
+        picked = [group[0]]
+        if best_ev >= VIP_MULTI_MIN_EV:
+            for item in group[1:]:
+                ev = _vip_ev(item[2])
+                if ev >= VIP_MULTI_MIN_EV and best_ev - ev <= VIP_TIE_GAP:
+                    picked.append(item)
+                if len(picked) >= VIP_MAX_PER_SPORT:
+                    break
+        chosen.extend(picked)
+    return chosen
+
+
+def _send_vip(session, found_now: dict, seen: set[str], moved: set[str], used: dict, dry_run: bool) -> set[str]:
+    """Reserva y envía los picks VIP a Telegram VIP (tarjeta dorada), Telegram público (teaser) y #vip-privado en Discord."""
+    vip_keys: set[str] = set()
+    now = datetime.now(UTC)
+    vip_url = _webhook("VIP_PRIVATE")
+    for channel in PICK_CHANNELS.values():
+        items = [i for i in found_now.get(channel, []) if i[0] not in seen and i[0] not in moved]
+        for key, _, pick in select_vip(session, items, seen):
+            pick["units"] = tracking.pick_units(s := session, pick)
+            day = matchday(pick["game"]["start_time"])
+            strong = _vip_ev(pick) >= STRONG_EV
+            if used[day] + pick["units"] > (STRONG_UNITS_PER_DAY if strong else UNITS_PER_DAY):
+                continue
+            vip_keys.add(key)
+            used[day] += pick["units"]
+            if dry_run:
+                continue
+            where = None
+            if vip_url:
+                item_url = {**pick, "url": links.pick_url(s, pick)}
+                vip_png = _image(s, channel, pick, vip=True)
+                where = discord.send_one(vip_url, discord.pick_embed(item_url) | {"title": f"★ VIP · {discord.bet_text(pick)}"}, vip_png)
+                if where:
+                    discord.react(*where)
+            else:
+                vip_png = _image(s, channel, pick, vip=True)
+            priv_ok, _ = telegram.send_vip_pick(pick, vip_png, silent=discord.quiet())
+            if where or priv_ok:
+                tracking.log(s, key, pick, now, where, vip=True)
+                _store(s, "VIP_PRIVATE", [key, f"vip:{pick['game']['sport']}:{day}"])
+    return vip_keys
+
+
 def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, list[str]]:
     """Canal -> claves enviadas (o que se enviarían con dry_run). Como mucho MAX_PER_CHANNEL por canal.
     Con dry_run y `found`, apunta en él clave -> lo que se enviaría."""
@@ -167,10 +232,13 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
             moved = _moved(s, found_now)
         if not dry_run:
             moved |= _stale(s, found_now)
+        used = _units_by_matchday(s)
+        vip_keys = _send_vip(s, found_now, seen, moved, used, dry_run)
+        if dry_run and vip_keys:
+            result["VIP_PRIVATE"] = sorted(vip_keys)
         for channel, items in found_now.items():
-            items = sorted((i for i in items if i[0] not in seen and i[0] not in moved), key=lambda i: -i[1])
+            items = sorted((i for i in items if i[0] not in seen and i[0] not in moved and i[0] not in vip_keys), key=lambda i: -i[1])
             if channel in PICK_CHANNELS.values():  # los de más ventaja hasta el tope de unidades de la jornada
-                used = _units_by_matchday(s)
                 shown = []
                 for item in items:
                     pick = item[2]
@@ -198,11 +266,13 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
                 result[channel] = []
                 for key, _, pick in shown:
                     # foro: cada pick es una publicación con lo sencillo; los detalles, dentro
-                    where = discord.send_one(url, _embed(channel, pick, s), _image(s, channel, pick), thread_name=discord.pick_title(pick))
+                    img = _image(s, channel, pick)
+                    where = discord.send_one(url, _embed(channel, pick, s), img, thread_name=discord.pick_title(pick))
                     if where is None:
                         break  # el resto se reintenta en la próxima ejecución
                     discord.send_one(url, discord.pick_details_embed(pick), thread_id=where[0])
                     discord.react(*where)
+                    telegram.send_public_pick(pick, img, silent=discord.quiet())
                     tracking.log(s, key, pick, now, where)
                     pick["log_id"] = s.scalar(select(PickLog.id).where(PickLog.key == key))  # para #tweets
                     result[channel].append(key)
@@ -407,6 +477,7 @@ def post_history(session, done: list, now: datetime | None = None) -> bool:
         if discord.delete_message(url, old.rsplit(":", 1)[-1]):
             session.execute(delete(AlertSent).where(AlertSent.key == old))
     _store(session, "HISTORY", [f"history:{label}:{mid}"])
+    telegram.send_positive_summary(done, label, silent=discord.quiet())
     return True
 
 

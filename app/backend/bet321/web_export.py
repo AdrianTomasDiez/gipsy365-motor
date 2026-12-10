@@ -8,6 +8,7 @@ Uso (en app/backend): uv run python -m bet321.web_export ../web/public/data
 import hashlib
 import json
 import logging
+import os
 import sys
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
@@ -27,15 +28,55 @@ def data_name(url: str) -> str:
     return hashlib.sha1((unquote(u.path) + (f"?{u.query}" if u.query else "")).encode()).hexdigest()[:20] + ".json"
 
 
+def _censor_vip_pick(p: dict, idx: int) -> dict:
+    """Censura los datos identificativos del pick VIP mientras no haya terminado el partido."""
+    g = p["game"]
+    return {
+        **p,
+        "key": None,
+        "player": None,
+        "title": "Pick VIP",
+        "label": "Exclusivo Gipsy365 VIP",
+        "bookmaker": "VIP",
+        "alternatives": [],
+        "books": [],
+        "insights": [],
+        "pros": [],
+        "cons": [],
+        "strip": None,
+        "url": None,
+        "espn": None,
+        "line": None,
+        "sent": None,
+        "stake": None,
+        "game": {
+            "id": -(idx + 1),
+            "sport": g["sport"],
+            "league": g["league"],
+            "start_time": g["start_time"],
+            "home": {"id": 0, "name": "Local", "short_name": "VIP"},
+            "away": {"id": 0, "name": "Visitante", "short_name": "VIP"},
+        },
+    }
+
+
 def _public(url: str, body):
     """Quita tus datos (nombre, id de Discord, euros): la web pública solo enseña el historial del sistema."""
     if url == "/api/picks":
-        return [p | {"stake": None} for p in body]
+        return [_censor_vip_pick(p, i) if p.get("vip") else (p | {"stake": None}) for i, p in enumerate(body)]
     if url == "/api/bankroll":
-        return body | {"summary": None, "start": None, "series": [],
-                       "picks": [p | {"stake": None, "profit": None, "placed": None} for p in body["picks"]]}  # fmt: skip
+        return body | {
+            "summary": None,
+            "start": None,
+            "series": [],
+            "picks": [
+                (p | {"stake": None, "profit": None, "placed": None})
+                | ({"title": "🔒 Pick VIP (pendiente)", "bookmaker": "VIP"} if p.get("vip") and p.get("result") is None else {})
+                for p in body["picks"]
+            ],
+        }
     if url == "/api/health":
-        return body | {"public": True}
+        return body | {"public": True, "vip_url": os.environ.get("WHOP_URL") or None}
     return body
 
 

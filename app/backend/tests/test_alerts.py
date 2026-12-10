@@ -24,11 +24,15 @@ def posts(monkeypatch):
     sent = Posts()
 
     def post(url, timeout, json=None, data=None, files=None):
-        sent.append((url, json or {**jsonlib.loads(data["payload_json"]), "files": files}))
-        return httpx.Response(sent.status, json={"retry_after": 0, "id": str(len(sent)), "channel_id": "c1"})
+        body = json or (jsonlib.loads(data["payload_json"]) if data and "payload_json" in data else (data or {}))
+        sent.append((url, body | ({"files": files} if files else {})))
+        return httpx.Response(sent.status, json={"retry_after": 0, "id": str(len(sent)), "channel_id": "c1", "ok": True})
 
     for ch in CHANNELS:
         monkeypatch.setenv(f"DISCORD_WEBHOOK_{ch}", f"https://discord.test/{ch}")
+    for var in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_PUBLIC_CHAT_ID", "TELEGRAM_PRIVATE_CHAT_ID", "WHOP_URL", "DISCORD_WEBHOOK_VIP_PRIVATE"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr(alerts, "VIP_MIN_EV", 9.0)
     monkeypatch.setattr(discord.httpx, "post", post)
     monkeypatch.setattr(discord.time, "sleep", lambda s: None)
     return sent

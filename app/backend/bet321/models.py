@@ -146,6 +146,7 @@ class PickLog(Base):
     bet: Mapped[str | None]  # la apuesta en una línea ("−3,5 rebotes Kris Murray"), para el registro
     # retirado antes del partido porque su cuota bajó de min_price: tachado en Discord, deja hueco para otro pick
     withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    vip: Mapped[bool | None] = mapped_column(default=False)  # True = enviado en exclusiva a Gipsy365 VIP
 
 
 class ValueLog(Base):

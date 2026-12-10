@@ -143,7 +143,7 @@ def pick_units(session: Session, pick: dict) -> float:
     return units_for(pick, KELLY_STAKE / 2 if losing else KELLY_STAKE, MAX_UNITS if trusted else CAP_UNITS)
 
 
-def log(session: Session, key: str, pick: dict, now: datetime, where: tuple[str, str] | None = None) -> None:
+def log(session: Session, key: str, pick: dict, now: datetime, where: tuple[str, str] | None = None, vip: bool = False) -> None:
     player = pick["player"]
     title = f"{player['name']} · {pick['label']}" if player else f"{pick['title']} · {pick['label']}"
     session.add(PickLog(
@@ -152,7 +152,7 @@ def log(session: Session, key: str, pick: dict, now: datetime, where: tuple[str,
         line=pick["bet_line"], title=title, bookmaker=pick["bookmaker"], price=pick["price"], prob=pick["prob"],
         raw_prob=pick["prob"], prudent_prob=round(conservative_prob(pick), 4),
         units=pick["units"], stake=0.0, channel_id=where and where[0], message_id=where and where[1],
-        bet=bet_text(pick), min_price=round(1 / conservative_prob(pick), 2),
+        bet=bet_text(pick), min_price=round(1 / conservative_prob(pick), 2), vip=vip,
     ))  # fmt: skip
 
 

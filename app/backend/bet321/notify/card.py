@@ -43,7 +43,8 @@ N_PANEL = (15, 19, 32, 235)
 ORANGE, ORANGE_CORE = (255, 138, 42), (255, 226, 196)
 N_GREEN, N_GREEN_CORE = (57, 255, 138), (214, 255, 230)
 N_AMBER, N_AMBER_CORE = (255, 190, 40), (255, 240, 200)
-N_RED, N_RED_CORE = (255, 64, 96), (255, 214, 222)
+N_RED, N_RED_CORE = (255, 64, 96), (214, 255, 222)
+GOLD, GOLD_CORE = (255, 204, 64), (255, 244, 204)
 EDGE, EDGE_CORE = (70, 80, 112), (150, 160, 195)
 DIM, TXT = (128, 136, 160), (225, 230, 240)
 
@@ -223,19 +224,26 @@ def _paste_logo(img, logo, cx: float, cy: float, size: int):
         img.alpha_composite(logo, (int(cx - logo.width / 2), int(cy - logo.height / 2)))
 
 
-def render_pick(pick: dict, photo=None, home_logo=None, away_logo=None) -> bytes:
+def render_pick(pick: dict, photo=None, home_logo=None, away_logo=None, vip: bool = False) -> bytes:
     """Tarjeta del pick (1200x675, 16:9 para X): partido con escudos, foto, apuesta, cuota de la casa en grande,
-    lo que dice la casa en naranja y lo que dicen nuestras estadísticas en verde, y los últimos 10 partidos.
+    lo que dice la casa en naranja y lo que dicen nuestras estadísticas en verde (o dorado si vip=True), y los últimos 10 partidos.
 
     Diseño elegido por el usuario el 01/12/2026. photo/home_logo/away_logo: imágenes PIL o None (notify/images.py).
     """
     W, H, m = 1200, 675, 44
     img = _background(W, H)
     d = ImageDraw.Draw(img)
+    accent, accent_core = (GOLD, GOLD_CORE) if vip else (N_GREEN, N_GREEN_CORE)
+    if vip:
+        _neon(img, lambda dr, c, cw: dr.rounded_rectangle((8, 8, W - 8, H - 8), 24, outline=c, width=cw or 4),
+              GOLD, GOLD_CORE, wide=12, near=4, core_w=2)
     game, player = pick["game"], pick["player"]
     start = datetime.fromisoformat(game["start_time"]).astimezone(MADRID)
     _logo(img, m + 22, 50, 22)
-    _ntext(img, (m + 56, 50), APP, _nfont(34), ORANGE, ORANGE_CORE, "lm", wide=6, near=2)
+    _ntext(img, (m + 56, 50), APP, _nfont(34), GOLD if vip else ORANGE, GOLD_CORE if vip else ORANGE_CORE, "lm", wide=6, near=2)
+    if vip:
+        _panel(img, (268, 28, 378, 72), GOLD, GOLD_CORE, 12, wide=6, near=2)
+        _ntext(img, (323, 50), "VIP", _nfont(26, "Bold Condensed"), GOLD, GOLD_CORE, "mm", wide=5, near=2)
 
     # el partido arriba a la derecha, con los escudos: la gente busca primero el partido
     x0 = 400  # grande y en dos líneas (equipos; fecha y hora) para que no se corte
@@ -258,28 +266,28 @@ def render_pick(pick: dict, photo=None, home_logo=None, away_logo=None) -> bytes
     if player:  # el nombre ya va encima: "+13,5 PUNTOS"
         bet = f"{bet.split(' ', 1)[0]} {STAT_SHORT.get(pick['market'], pick['market'])}"
     s, f = _fit_size(d, bet.upper(), (64, 56, 48, 40), 520, "Bold Condensed")
-    _ntext(img, (nx, 232), s, f, N_GREEN, N_GREEN_CORE, "lm", wide=14, near=4)
+    _ntext(img, (nx, 232), s, f, accent, accent_core, "lm", wide=14, near=4)
     sub = ("MENOS DE LA LÍNEA" if pick["side"] == "under" else "MÁS DE LA LÍNEA") if player else MARKETS.get(pick["market"], "").upper()
     _text(img, (nx + 2, 282), sub, _nfont(19, "SemiBold"), DIM, "lm")
 
     # la cuota de la casa en grande, con el nombre de la casa en sus colores
     bc, bcore = _book_colors(pick["bookmaker"])
-    _panel(img, (830, 120, W - m, 290), N_GREEN, N_GREEN_CORE, 18)
+    _panel(img, (830, 120, W - m, 290), accent, accent_core, 18)
     cx = 830 + (W - m - 830) / 2
     _text(img, (cx, 148), "CUOTA", _nfont(17, "SemiBold"), DIM, "mm")
-    _ntext(img, (cx, 205), f"{pick['price']:.2f}".replace(".", ","), _nfont(66), N_GREEN, N_GREEN_CORE, "mm", wide=12, near=4)
+    _ntext(img, (cx, 205), f"{pick['price']:.2f}".replace(".", ","), _nfont(66), accent, accent_core, "mm", wide=12, near=4)
     s, f = _fit_size(d, _clean(pick["bookmaker"]).upper(), (30, 26, 22), W - m - 860, "Bold Condensed")
     _ntext(img, (cx, 262), s, f, bc, bcore, "mm", wide=6, near=2)
 
-    # naranja: lo que dice la casa (y la cuota que "debería" pagar); verde: nuestras estadísticas y el stake
+    # naranja: lo que dice la casa (y la cuota que "debería" pagar); verde/oro: nuestras estadísticas y el stake
     units = pick.get("units")
     from bet321.tracking import conservative_prob  # perezoso: tracking importa este módulo
 
-    tiles = [("CUOTA MÍNIMA", f"{1 / conservative_prob(pick):.2f}".replace(".", ","), N_GREEN, N_GREEN_CORE),
+    tiles = [("CUOTA MÍNIMA", f"{1 / conservative_prob(pick):.2f}".replace(".", ","), accent, accent_core),
              ("CUOTA SEGÚN ESTADÍSTICAS", f"{1 / pick['prob']:.2f}".replace(".", ","), ORANGE, ORANGE_CORE),
              ("PROB. CASA", f"{pick['implied']:.0%}", ORANGE, ORANGE_CORE),
-             ("PROB. ESTADÍSTICA", f"{pick['prob']:.0%}", N_GREEN, N_GREEN_CORE),
-             ("STAKE", units_text(units).upper() if units else "-", N_GREEN, N_GREEN_CORE)]  # fmt: skip
+             ("PROB. ESTADÍSTICA", f"{pick['prob']:.0%}", accent, accent_core),
+             ("STAKE", units_text(units).upper() if units else "-", accent, accent_core)]  # fmt: skip
     tw = (W - 2 * m - (len(tiles) - 1) * 16) / len(tiles)
     for i, (label, value, c, core) in enumerate(tiles):
         x0 = m + i * (tw + 16)
@@ -289,8 +297,14 @@ def render_pick(pick: dict, photo=None, home_logo=None, away_logo=None) -> bytes
         _ntext(img, (x0 + tw / 2, 405), value, _nfont(46), c, core, "mm", wide=8, near=3)
 
     _games_chart(img, d, m, W, pick)
-    _text(img, (W / 2, H - 14), "+18 · No es una recomendación de apuesta · jugarbien.es", _nfont(15, "Regular"), DIM, "mm")
+    foot = "+18 · Exclusivo Gipsy365 VIP · juegoseguro.es" if vip else "+18 · No es una recomendación de apuesta · jugarbien.es"
+    _text(img, (W / 2, H - 14), foot, _nfont(15, "Regular"), DIM, "mm")
     return _png(img)
+
+
+def render_vip_pick(pick: dict, photo=None, home_logo=None, away_logo=None) -> bytes:
+    """Tarjeta VIP exclusiva en negro y dorado para el canal privado de Telegram."""
+    return render_pick(pick, photo=photo, home_logo=home_logo, away_logo=away_logo, vip=True)
 
 
 def _games_chart(img, d, m: int, W: int, pick: dict) -> bool:

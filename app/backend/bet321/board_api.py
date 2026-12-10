@@ -181,6 +181,7 @@ def todays_picks(session: SessionDep):
             "sent": {"bookmaker": lg.bookmaker, "price": lg.price, "at": lg.sent_at.replace(tzinfo=UTC).isoformat()},
             "url": links.pick_url(session, bet), "line": a.get("line"), "espn": _espn(session, a | {"game": game}),
             "books": links.pick_books(session, bet, SPANISH_BOOKS),
+            "vip": bool(lg.vip),
         })  # fmt: skip
     return out
 
@@ -202,7 +203,8 @@ def bankroll(session: SessionDep):
                    "bookmaker": lg.bookmaker, "price": lg.price, "prob": lg.prob, "units": lg.units,
                    "stake": mine[lg.id].stake if lg.id in mine else 0.0, "result": lg.result, "value": lg.value,
                    "profit": tracking.euros_profit(mine[lg.id], lg) if lg.id in mine and lg.result else None,
-                   "close_price": lg.close_price, "clv": lg.clv, "placed": lg.id in mine} for lg in logs],  # fmt: skip
+                   "close_price": lg.close_price, "clv": lg.clv, "placed": lg.id in mine,
+                   "vip": bool(lg.vip)} for lg in logs],  # fmt: skip
     }
 
 
