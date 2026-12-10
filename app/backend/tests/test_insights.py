@@ -36,13 +36,17 @@ MARKET = {"market": "player_points", "player": {"id": 5, "name": "P"}, "line": 8
 
 
 def _side(price, side="over"):
-    return {"side": side, "label": "Más de 8.5", "best": {"bookmaker": "Bet365", "price": price}, "sharp_prob": 0.6}
+    best = {"bookmaker": "Bet365", "price": price}
+    return {"side": side, "label": "Más de 8.5", "best": best, "sharp_prob": 0.6,
+            "prices": [best, {"bookmaker": "Paf", "price": round(price - 0.05, 2)}]}
 
 
 def test_evaluate_picks_a_solid_streak_at_a_fair_price():
     pick = picks.evaluate(GAME, MARKET, _side(1.90), _games([12] * 4 + [5] + [12] * 13 + [5] * 2), 1, "pts", "2025-26", {})
     assert pick["prob"] > 0.7 and pick["edge"] == pytest.approx(pick["prob"] - 1 / 1.90)
     assert [r[0] for r in pick["rates"]] == ["L5", "L10", "L20", "H2H", "Temporada"]
+    alone = _side(1.90) | {"prices": [{"bookmaker": "Kirolbet", "price": 1.90}]}  # una sola casa: aún no hay mercado
+    assert picks.evaluate(GAME, MARKET, alone, _games([12] * 4 + [5] + [12] * 13 + [5] * 2), 1, "pts", "2025-26", {}) is None
     assert pick["insights"][0].startswith("Ha superado 8,5 puntos en 9 de sus últimos 10")
     assert picks.with_min_price(pick)["prudent_prob"] * 1.90 == pytest.approx(1 + picks.RULE_ROI)
 

@@ -25,7 +25,7 @@ from bet321 import scheduler as sch
 from bet321.collectors import espn, espn_football, espn_nba, kambi, kirolbet, winamax
 from bet321.db import Base, SessionLocal, add_missing_columns, engine
 from bet321.models import AlertSent, Game, Odds, PickBet, PickLog
-from bet321.notify import alerts, images, worker
+from bet321.notify import alerts, bajas, images, worker
 
 log = logging.getLogger(__name__)
 
@@ -259,6 +259,7 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(kirolbet.sync)  # Kirolbet (NBA): su web, gratis
     # Bet777 y DAZN Bet no: desde la nube dan 403 (Cloudflare cuenta EE. UU. aunque salga por Europa; probado 08/12)
     sch._step(espn.sync_injuries)
+    sch._step(bajas.send)  # 🚑 oportunidad por baja: compañeros a los que sin él les va mucho mejor
     sch._step(alerts.withdraw_lost)  # antes de los picks nuevos: los retirados dejan hueco
     sch._step(alerts.explain_rises)  # si la cuota de un pick sube: por qué y si sigue valiendo
     sch._step(alerts.update_values)  # avisos de value: si su cuota cambia, se dice encima

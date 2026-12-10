@@ -190,12 +190,17 @@ def _pct(a: dict) -> dict[str, float]:
     return {k: h / n if n else 0 for k, h, n in a.get("rates", [])}
 
 
+# 10/12, con 7 picks: los de Kirolbet, CLV medio −10,9 % (1 de 7 batió al cierre). Kirolbet saca las props la tarde
+# antes y, sola, su cuota parece buena; luego las demás salen más altas. Con otra casa en la misma línea, ya hay mercado.
+PROP_MIN_BOOKS = 2
+
+
 def is_pick(a: dict, n_games: int) -> bool:
     """Props: solo NBA (las de fútbol perdían en la simulación) con la regla de racha sólida del 07/12."""
     pct = _pct(a)
     return (a["game"]["sport"] == "nba" and a["market"] in PROP_MARKETS and MIN_PRICE <= a["price"] <= PROP_MAX_PRICE
             and n_games >= MIN_GAMES and PROP_L5 <= pct["L5"] < 1 and pct["L20"] >= PROP_L20
-            and beats_sharp(a["price"], a.get("sharp_prob")))  # fmt: skip
+            and len(a.get("books", [])) >= PROP_MIN_BOOKS and beats_sharp(a["price"], a.get("sharp_prob")))  # fmt: skip
 
 
 def rank(p: dict) -> float:
