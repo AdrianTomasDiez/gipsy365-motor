@@ -87,13 +87,15 @@ def export(out: Path) -> int:
     client = TestClient(app)  # sin "with": no arranca los hilos del backend
     saved = 0
 
-    def get(url: str):
+    def get(url: str, transform=None):
         nonlocal saved
         r = client.get(url)
         if r.status_code != 200:
             log.warning("web_export: %s -> %s", url, r.status_code)
             return None
         body = _public(url, r.json())
+        if transform:
+            body = transform(body)
         (out / data_name(url)).write_text(json.dumps(body, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         saved += 1
         return body
@@ -125,7 +127,10 @@ def export(out: Path) -> int:
             get(f"/api/games/{g['id']}/odds")
             get(f"/api/games/{g['id']}/odds?all_books=true")
     for key, s in props.items():
-        get(f"/api/props/{quote(key, safe='')}?sport={s}")
+        get(
+            f"/api/props/{quote(key, safe='')}?sport={s}",
+            lambda b: b | {"lines": [l for l in b.get("lines", []) if l.get("key") in props]} if isinstance(b, dict) else b,
+        )
 
     index = []  # buscador de jugadores: el Worker filtra esta lista (solo los que tienen ficha)
     for pid in sorted(players):

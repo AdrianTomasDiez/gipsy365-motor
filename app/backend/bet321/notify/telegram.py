@@ -128,7 +128,7 @@ def public_vip_teaser(pick: dict) -> str:
     return "\n".join([
         f"<b>🔥 PICK VIP DISPONIBLE · {_sport_label(game['sport'])}</b>",
         f"💰 Cuota: <b>{pick['price']:.2f}</b> · EV: <b>{_ev(pick):+.1%}</b> · Stake: <b>{_esc(units_text(units))}</b>",
-        "🔒 Pick nº1 de la jornada ya publicado en el canal VIP.",
+        "🔒 Pick Premium ya publicado en Gipsy365 VIP.",
         f"<i>{LEGAL_PUBLIC}</i>",
     ])
 
