@@ -38,9 +38,9 @@ def _sample_pick(sport="nba", price=2.0, prob=0.60, ev_boost=0.0, pid=1, gid=10)
 
 def test_select_vip_single_and_tie():
     p1 = _sample_pick(prob=0.80, pid=1)
-    p2 = _sample_pick(prob=0.79, pid=2)
-    p3 = _sample_pick(prob=0.785, pid=3)
-    p4 = _sample_pick(prob=0.782, pid=4)  # límite de 3
+    p2 = _sample_pick(prob=0.796, pid=2)
+    p3 = _sample_pick(prob=0.794, pid=3)
+    p4 = _sample_pick(prob=0.793, pid=4)  # límite de 3
     items = [(f"k{i}", 10 - i, p) for i, p in enumerate((p1, p2, p3, p4), start=1)]
     chosen = alerts.select_vip(None, items, set())
     assert [k for k, _, _ in chosen] == ["k1", "k2", "k3"]

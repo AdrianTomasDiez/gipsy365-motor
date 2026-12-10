@@ -37,9 +37,7 @@ def _sport_label(sport: str) -> str:
 
 
 def _ev(pick: dict) -> float:
-    from bet321.tracking import conservative_prob
-
-    return conservative_prob(pick) * pick["price"] - 1
+    return pick["prob"] * pick["price"] - 1
 
 
 def whop_markup(url: str | None = None) -> dict | None:

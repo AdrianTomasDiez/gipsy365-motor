@@ -40,9 +40,9 @@ PICK_CHANNELS = {"nba": "PICKS_NBA", "football": "PICKS_FOOTBALL"}
 # ampliación a 20 u: el "valor prudente" que la decidía no predecía nada
 UNITS_PER_DAY, STRONG_UNITS_PER_DAY = 10.0, 10.0
 STRONG_EV = 0.06  # valor prudente (tracking.conservative_prob) de un pick muy bueno
-VIP_MIN_EV = 0.06  # mínimo de EV prudente para salir como Pick VIP de la jornada
-VIP_MULTI_MIN_EV = 0.10  # si hay casi empate por encima de este EV, pueden entrar hasta 3 VIP
-VIP_TIE_GAP = 0.01  # diferencia máxima de EV respecto al nº1 para entrar en el empate VIP
+VIP_MIN_EV = 0.08  # mínimo de EV estadístico real para salir como Pick VIP de la jornada
+VIP_MULTI_MIN_EV = 0.15  # si hay casi empate por encima de este EV, pueden entrar hasta 3 VIP
+VIP_TIE_GAP = 0.015  # diferencia máxima de EV respecto al nº1 para entrar en el empate VIP
 VIP_MAX_PER_SPORT = 3
 
 
@@ -159,13 +159,13 @@ def _store(session, channel: str, keys: list[str]) -> None:
 
 
 def _vip_ev(pick: dict) -> float:
-    return tracking.conservative_prob(pick) * pick["price"] - 1
+    return pick["prob"] * pick["price"] - 1
 
 
 def select_vip(session, items: list[tuple[str, float, dict]], seen: set[str]) -> list[tuple[str, float, dict]]:
-    """Elige 1 (o hasta 3 si hay casi empate muy bueno) picks VIP por deporte y jornada."""
+    """Elige 1 (o hasta 3 si hay casi empate muy bueno) picks VIP por deporte y jornada, ordenados por EV real."""
     by_day = defaultdict(list)
-    for key, score, pick in sorted(items, key=lambda i: -i[1]):
+    for key, score, pick in sorted(items, key=lambda i: (-_vip_ev(i[2]), -i[1])):
         by_day[(pick["game"]["sport"], matchday(pick["game"]["start_time"]))].append((key, score, pick))
     chosen = []
     for (sport, day), group in by_day.items():
