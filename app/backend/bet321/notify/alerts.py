@@ -386,6 +386,8 @@ def post_tweets(session, sent: list[tuple[str, dict]]) -> None:
             text = discord.pick_tweet(title(group), [e["line"] for e in group])
             mid = discord.send_tweet(url, f"```\n{text}\n```", files)
             if isinstance(mid, str):  # para juntarle picks y borrarlo cuando acaben todos (clean_tweets)
+                if human := discord.human_pick_tweet([e["pick"] for e in group]):
+                    discord.send_one(url, {"content": f"💬 **Texto humano para X:**\n```\n{human}\n```"})
                 keys = [f"tweet:{sport}:{mid}:{','.join(str(e['id']) for e in group if e['id'])}"]
                 if n == 0 and old_mid and discord.delete_tweet(url, old_mid):  # el de antes, rehecho en este
                     keys.append(f"tweet-deleted:{old_mid}")

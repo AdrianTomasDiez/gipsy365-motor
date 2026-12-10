@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
-from bet321.notify import alerts, card, telegram
+from bet321.notify import alerts, card, discord, telegram
 from bet321.web_export import _public
 
 
@@ -83,6 +83,15 @@ def test_telegram_texts_and_positive_summary():
 def test_render_vip_pick_png():
     png = card.render_vip_pick(_sample_pick(prob=0.74))
     assert png.startswith(b"\x89PNG")
+
+
+def test_human_pick_tweet():
+    p = _sample_pick(prob=0.74)
+    p["reasons"] = ["8 de sus últimos 10 partidos"]
+    txt = discord.human_pick_tweet([p])
+    assert "Player 1" in txt
+    assert "🎯" not in txt
+    assert discord.tweet_len(txt) <= discord.TWEET_MAX
 
 
 def test_web_export_censors_vip():

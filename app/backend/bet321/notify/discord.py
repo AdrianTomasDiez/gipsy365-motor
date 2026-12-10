@@ -260,6 +260,28 @@ def pick_tweet(title: str, lines: list[str]) -> str:
     return f"🚨 {title} 🚨 👇\n\n" + "\n".join(lines)
 
 
+def human_pick_tweet(picks: list[dict]) -> str:
+    """Versión más natural para copiar y pegar en X sin parecer un bot (≤ 280 caracteres)."""
+    if not picks:
+        return ""
+    lead = max(picks, key=lambda p: p.get("edge", 0))
+    sport = "NBA" if lead["game"]["sport"] == "nba" else "fútbol"
+    who = lead["player"]["name"] if lead.get("player") else (lead.get("title") or match(lead["game"]))
+    what = bet_text(lead).replace("−", "-").replace(",", ".")
+    if lead.get("player") and who in what:
+        what = what.replace(who, "").strip()
+    reason = next((r for r in (lead.get("reasons") or []) if r), "")
+    reason_txt = f" ({reason[0].lower() + reason[1:]})" if reason else ""
+    extra = f" + {len(picks) - 1} más en la imagen" if len(picks) > 1 else ""
+    head = f"Ojo a lo que deja hoy la jornada de {sport} 👀\n\n"
+    body = f"Nos gusta mucho {who} {what} @ {lead['price']:.2f}{reason_txt}{extra}."
+    tail = "\n\nTodas las líneas y estadísticas gratis en mi perfil 👇"
+    text = head + body + tail
+    if tweet_len(text) > TWEET_MAX and reason_txt:
+        text = head + f"Nos gusta mucho {who} {what} @ {lead['price']:.2f}{extra}." + tail
+    return text
+
+
 def tweet_len(text: str) -> int:
     """Longitud como la cuenta X/Twitter: los emojis y caracteres fuera de lo latino básico valen 2."""
     return sum(1 if ord(ch) <= 0x10FF or 0x2000 <= ord(ch) <= 0x200D or 0x2010 <= ord(ch) <= 0x201F
