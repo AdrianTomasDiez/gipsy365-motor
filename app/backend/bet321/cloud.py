@@ -259,6 +259,9 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(kirolbet.sync)  # Kirolbet (NBA): su web, gratis
     # Bet777 y DAZN Bet no: desde la nube dan 403 (Cloudflare cuenta EE. UU. aunque salga por Europa; probado 08/12)
     sch._step(espn.sync_injuries)
+    if not _done(news := f"cloud:news:{madrid:%Y-%m-%d-%H}:{madrid.minute // 30}"):  # noticias RSS cada 30 min
+        sch._step(sch.rss.sync_news)
+        _mark(news)
     sch._step(bajas.send)  # 🚑 oportunidad por baja: compañeros a los que sin él les va mucho mejor
     sch._step(alerts.withdraw_lost)  # antes de los picks nuevos: los retirados dejan hueco
     sch._step(alerts.explain_rises)  # si la cuota de un pick sube: por qué y si sigue valiendo
