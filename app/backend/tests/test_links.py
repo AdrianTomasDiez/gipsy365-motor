@@ -32,6 +32,7 @@ def test_pick_books_takes_the_last_price_per_book(session):
     session.commit()
     pick = {"game": {"id": 1, "external_ids": {"winamax": 7}}, "market": "h2h", "side": "home", "player": None, "line": None}
     assert pick_books(session, pick, ["Winamax", "Bet365"]) == [
-        {"bookmaker": "Bet365", "price": 2.0, "url": None},
-        {"bookmaker": "Winamax", "price": 1.8, "url": "https://www.winamax.es/apuestas-deportivas/match/7"},
+        {"bookmaker": "Bet365", "price": 2.0, "at": "2026-12-08T12:00:00+00:00", "url": None},
+        {"bookmaker": "Winamax", "price": 1.8, "at": "2026-12-08T12:00:00+00:00",
+         "url": "https://www.winamax.es/apuestas-deportivas/match/7"},
     ]

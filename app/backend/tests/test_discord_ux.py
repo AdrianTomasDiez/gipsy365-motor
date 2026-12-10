@@ -29,7 +29,7 @@ def test_match_url_and_freshness_in_pick_embed():
         assert match_url(pick) == expected
         emb = pick_embed(pick)
         names = {f["name"]: f["value"] for f in emb["fields"]}
-        assert "Cuota actualizada" in names
+        assert names["Cuota vista"] == f"1,90 en {book} · <t:1796341800:f> (<t:1796341800:R>)"
         if expected:
             assert emb["url"] == expected
             assert expected in names["Enlace directo"]

@@ -4,6 +4,7 @@ Paf y LeoVegas (Kambi) abren el partido con la selección ya en el boleto (forma
 Winamax y Kirolbet solo abren el partido: no hay formato público para llenar su boleto.
 """
 
+from datetime import UTC
 from urllib.parse import quote
 
 from sqlalchemy import select
@@ -45,11 +46,12 @@ def pick_url(session, p: dict) -> str | None:
 
 
 def pick_books(session, p: dict, books) -> list[dict]:
-    """La cuota del pick en cada casa de `books` (la última descargada), de mayor a menor, con su enlace."""
+    """La cuota del pick en cada casa de `books` (la última descargada), de mayor a menor, con su enlace y la hora
+    a la que se descargó (`at`, UTC): la web la enseña para que se sepa de cuándo es cada cuota."""
     seen = {}
-    rows = session.execute(select(Odds.bookmaker, Odds.price, Odds.ref).where(*_same_bet(p), Odds.bookmaker.in_(books))
-                           .order_by(Odds.fetched_at.desc()))  # fmt: skip
-    for book, price, ref in rows:
-        seen.setdefault(book, {"bookmaker": book, "price": price,
+    rows = session.execute(select(Odds.bookmaker, Odds.price, Odds.ref, Odds.fetched_at)
+                           .where(*_same_bet(p), Odds.bookmaker.in_(books)).order_by(Odds.fetched_at.desc()))  # fmt: skip
+    for book, price, ref, at in rows:
+        seen.setdefault(book, {"bookmaker": book, "price": price, "at": at.replace(tzinfo=UTC).isoformat(),
                                "url": bet_url(book, p["game"].get("external_ids"), ref)})  # fmt: skip
     return sorted(seen.values(), key=lambda b: -b["price"])

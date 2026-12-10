@@ -9,12 +9,12 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
-from bet321 import links, tracking
+from bet321 import links, odds_api, tracking
 from bet321.analysis.value import SPANISH_BOOKS
 from bet321.db import SessionLocal
-from bet321.models import PickLog, Player, Team
+from bet321.models import Game, PickLog, Player, Team
 from bet321.notify.images import nba_photo_url, team_logo_url
-from bet321.picks import WITHIN, find_team_picks, is_pick, prop_rows, team_insight_cards
+from bet321.picks import find_team_picks, is_pick, prop_rows, team_insight_cards
 from bet321.players_api import SessionDep
 
 router = APIRouter(prefix="/api")
@@ -141,32 +141,46 @@ def _espn(session, p: dict) -> dict | None:
     return {"event": event, "player": espn_id} | league if espn_id else None
 
 
+def _sent_row(session, lg: PickLog, rows: list[dict]) -> dict:
+    """La fila de análisis de un pick enviado (la de la caché, si sigue ahí) o una mínima con lo que guarda PickLog."""
+    a = next((r for r in rows if r["game"]["id"] == lg.game_id and (r["player"] or {}).get("id") == lg.player_id
+              and r["market"] == lg.market and r.get("bet_side") == lg.side and r.get("bet_line") == lg.line), None)  # fmt: skip
+    if a:
+        return a
+    player = lg.player_id and session.get(Player, lg.player_id)
+    return {"player": player and {"id": player.id, "name": player.name}, "title": None if player else lg.title,
+            "label": lg.bet or lg.title, "stat": lg.stat or "v", "side": lg.side, "line": lg.line, "bet_side": lg.side,
+            "bet_line": lg.line, "implied": 1 / lg.price, "prob": lg.prob, "prudent_prob": lg.prudent_prob,
+            "edge": lg.prob - 1 / lg.price, "rates": [], "insights": [], "alternatives": [], "strip": None,
+            "pros": [], "cons": []}  # fmt: skip
+
+
 @router.get("/picks")
 def todays_picks(session: SessionDep):
-    """Los picks que el bot mandaría ahora, con la apuesta del plan de banca."""
+    """Los picks enviados a Discord que aún se pueden apostar (partido sin empezar y no retirados), con la cuota y la
+    hora a la que se publicaron (`sent`) y la cuota de ahora en cada casa con la hora en que se comprobó (`books`)."""
     now = datetime.now(UTC)
+    found = session.execute(odds_api._games_query().join(PickLog, PickLog.game_id == Game.id).add_columns(PickLog)
+                            .where(PickLog.result.is_(None), PickLog.withdrawn_at.is_(None),
+                                   Game.start_time > tracking._naive(now))).all()  # fmt: skip
     out = []
-    # mismos picks que find_picks, pero de la caché de la tabla: no se recalcula todo en cada visita
-    best = {}
-    for sport in ("nba", "football"):
-        for a in _rows(session, sport):
-            k = (a["game"]["id"], a["player"]["id"])
-            soon = datetime.fromisoformat(a["game"]["start_time"]) <= now + WITHIN
-            if a["is_pick"] and soon and (k not in best or a["edge"] > best[k]["edge"]):
-                best[k] = a
-    for p in sorted([*best.values(), *_rows(session, "team")], key=lambda p: -p["edge"])[:10]:
-        units = tracking.pick_units(session, p)
-        stake = tracking.euros_for(session, tracking.OWNER, units, now) or 0.0  # lo que serían tus euros
+    for g, home, away, lg in found:
+        game = odds_api._game(g, home, away)
+        a = _sent_row(session, lg, _rows(session, lg.sport if lg.player_id else "team"))
+        bet = {"game": game, "player": a["player"], "market": lg.market, "side": lg.side, "line": lg.line,
+               "bookmaker": lg.bookmaker}  # la apuesta tal cual se envió, para buscar sus cuotas de ahora
         out.append({
-            "game": _game(p["game"]), "player": p["player"], "title": p.get("title"), "market": p["market"],
-            "label": p["label"], "bookmaker": p["bookmaker"], "price": p["price"], "implied": p["implied"],
-            "prob": p["prob"], "prudent_prob": p.get("prudent_prob"), "edge": p["edge"],
-            "rates": {k: [h, n] for k, h, n in p["rates"]},
-            "insights": p["insights"], "alternatives": p["alternatives"], "strip": p.get("strip"),
-            "pros": p.get("pros", []), "cons": p.get("cons", []),
-            "key": p["player"] and _key(p), "stake": stake, "units": units, "stat": p["stat"], "side": p["side"],
-            "url": links.pick_url(session, p), "line": p.get("line"), "espn": _espn(session, p),
-            "books": links.pick_books(session, p, SPANISH_BOOKS),
+            "game": _game(game), "player": a["player"], "title": a.get("title"), "market": lg.market,
+            "label": a["label"], "bookmaker": lg.bookmaker, "price": lg.price, "implied": a["implied"],
+            "prob": a["prob"], "prudent_prob": a.get("prudent_prob"), "edge": a["edge"],
+            "rates": {k: [h, n] for k, h, n in a["rates"]},
+            "insights": a.get("insights", []), "alternatives": a["alternatives"], "strip": a.get("strip"),
+            "pros": a.get("pros", []), "cons": a.get("cons", []),
+            "key": lg.player_id and a.get("key"), "units": lg.units, "stat": a["stat"], "side": a["side"],
+            "stake": tracking.euros_for(session, tracking.OWNER, lg.units, now) or 0.0,  # lo que serían tus euros
+            "sent": {"bookmaker": lg.bookmaker, "price": lg.price, "at": lg.sent_at.replace(tzinfo=UTC).isoformat()},
+            "url": links.pick_url(session, bet), "line": a.get("line"), "espn": _espn(session, a | {"game": game}),
+            "books": links.pick_books(session, bet, SPANISH_BOOKS),
         })  # fmt: skip
     return out
 

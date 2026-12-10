@@ -61,7 +61,8 @@ def _base(title: str, color: int, item: dict) -> dict:
         fields.append({"name": "Enlace directo", "value": f"[{what.format(item['bookmaker'])}]({url})"})
     if fetched := item.get("fetched_at"):
         fts = int(fetched.replace(tzinfo=UTC).timestamp()) if fetched.tzinfo is None else int(fetched.timestamp())
-        fields.append({"name": "Cuota actualizada", "value": f"<t:{fts}:R>", "inline": True})
+        # fecha y hora fijas (Discord las pinta en la hora de quien lo lee): horas después se sabe de cuándo es la cuota
+        fields.append({"name": "Cuota vista", "value": f"{item['price']:.2f} en {item['bookmaker']} · <t:{fts}:f> (<t:{fts}:R>)".replace(".", ",", 1), "inline": True})
     return {
         "title": title, "color": color, "url": url or GAME_URL.format(game["id"]), "footer": FOOTER,
         "fields": fields,
