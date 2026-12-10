@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from bet321.analysis.insights import hits
 from bet321.analysis.value import SHARP, devig, fair_probs, net_price, poisson_over, sides_for
-from bet321.models import Game, Odds, PickBet, PickLog, Player, PlayerGameStats, ValueLog
+from bet321.models import AlertSent, Game, Odds, PickBet, PickLog, Player, PlayerGameStats, ValueLog
 from bet321.notify.card import stat_value
 from bet321.notify.discord import MARKETS, PROPS, bet_text
 from bet321.odds_api import FOOTBALL_PROP_STATS, PROP_STATS
@@ -553,8 +553,49 @@ def choose_shadow(session: Session) -> int:
             used[day] += ValueLog.units
             taken.add((log_.game_id, log_.player_id))
             new += 1
+    _choose_top(session)
     session.commit()
     return new
+
+
+def _choose_top(session: Session) -> None:
+    """Pick nº1 de fútbol de cada jornada: el elegido de mejor nota (solo por nota, sin mirar resultados; así también
+    sirve para las jornadas de antes del 10/12).
+
+    shortcut: como la ⭐ de la NBA, se fija con la primera tanda de alineaciones de la jornada; si un partido de más
+    tarde trae uno mejor, no lo cambia (el nº1 tiene que saberse antes de su partido para poder venderlo).
+    """
+    from bet321.notify.alerts import matchday  # perezoso: ciclo
+
+    rows = session.execute(select(ValueLog, Game.start_time).join(Game, Game.id == ValueLog.game_id)
+                           .where(ValueLog.key.like(f"{SHADOW}%"), ValueLog.chosen.is_(True))).all()  # fmt: skip
+    done = {matchday(start) for log_, start in rows if log_.top}
+    best = {}
+    for log_, start in rows:
+        day = matchday(start)
+        if day not in done and (day not in best or (log_.score or 0) > (best[day].score or 0)):
+            best[day] = log_
+    for log_ in best.values():
+        log_.top = True
+
+
+def top_record(session: Session) -> dict[str, dict]:
+    """Balance del pick nº1 de cada jornada a 1 u fija: NBA = la ⭐ (clave star-of:<id> desde el 07/12), fútbol = el
+    nº1 de los picks secretos (ValueLog.top desde el 10/12)."""
+    star_ids = [int(k.split(":")[1]) for k in session.scalars(select(AlertSent.key).where(AlertSent.key.like("star-of:%")))]
+    groups = {
+        "nba": list(session.scalars(select(PickLog).where(PickLog.id.in_(star_ids), PickLog.result.is_not(None)))),
+        "football": list(session.scalars(select(ValueLog).where(ValueLog.top.is_(True), ValueLog.result.is_not(None)))),
+    }
+    out = {}
+    for sport, logs in groups.items():
+        decided = [lg for lg in logs if lg.result in ("win", "loss")]
+        won = sum(lg.result == "win" for lg in decided)
+        units = sum(lg.price - 1 if lg.result == "win" else -1.0 if lg.result == "loss" else 0.0 for lg in logs)
+        clvs = [lg.clv for lg in logs if lg.clv is not None]
+        out[sport] = {"n": len(logs), "won": won, "lost": len(decided) - won, "units": round(units, 2),
+                      "roi": units / len(decided) if decided else None, "clv": _mean(clvs)}
+    return out
 
 
 def settle_values(session: Session, now: datetime | None = None) -> list[ValueLog]:

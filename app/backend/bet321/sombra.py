@@ -3,6 +3,7 @@
 No se publican: se guardan en un CSV para ver cómo habrían ido (08/12/2026).
     uv run python -m bet321.sombra guardar archivo.csv   (antes de los partidos)
     uv run python -m bet321.sombra resolver archivo.csv  (después: rellena resultado y valor)
+    uv run python -m bet321.sombra top                   (balance del pick nº1 de cada jornada, NBA y fútbol)
 Con DATABASE_URL apuntando a una copia de la base real (ver «Cómo hacer cosas habituales»).
 """
 
@@ -97,8 +98,16 @@ def settle(path: str) -> dict:
 
 
 if __name__ == "__main__":
-    cmd, path = sys.argv[1], sys.argv[2]
-    if cmd == "guardar":
+    cmd, path = sys.argv[1], (sys.argv[2:] or [""])[0]
+    if cmd == "top":  # balance del pick nº1 (el premium) de cada jornada, NBA y fútbol
+        from bet321.db import SessionLocal
+        from bet321.tracking import top_record
+
+        with SessionLocal() as s:
+            for sport, r in top_record(s).items():
+                roi = f"{r['roi']:+.1%}" if r["roi"] is not None else "—"
+                print(f"{sport}: {r['n']} liquidados, {r['won']}-{r['lost']}, {r['units']:+.2f} u, yield {roi}")
+    elif cmd == "guardar":
         print(save(path), "picks en sombra guardados")
     else:
         for (kind, top), (n, units) in sorted(settle(path).items()):

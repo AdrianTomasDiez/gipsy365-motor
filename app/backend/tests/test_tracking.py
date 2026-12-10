@@ -649,3 +649,28 @@ def test_value_report_every_25_settled(session, monkeypatch):
     alerts.value_report(session)  # una vez por cada 25
     assert len(sent) == 1 and sent[0]["title"] == "💰 Repaso del value (25 avisos)"
     assert "25 acertados y 0 fallados · +27,50 u" in sent[0]["description"]
+
+
+def test_top_pick_per_matchday_and_record(session):
+    _setup(session, start=NOW)
+    session.add_all(Player(id=i, name=f"P{i}", team_id=1) for i in range(2, 5))
+    for pid, score in ((2, 0.5), (3, 0.9), (4, 0.7)):
+        session.add(tracking.ValueLog(key=f"shadow:1:player_fouls:{pid}", sent_at=NOW, game_id=1, sport="football",
+                                      market="player_fouls", player_id=pid, stat="fouls", side="over", line=0.5,
+                                      bookmaker="Winamax", price=1.8, prob=0.6, lineup="starter", score=score,
+                                      prudent_ev=0.0))
+    session.commit()
+    tracking.choose_shadow(session)
+    assert session.scalars(select(ValueLog.player_id).where(ValueLog.top.is_(True))).all() == [3]
+    session.add(tracking.ValueLog(key="shadow:1:x:5", sent_at=NOW, game_id=1, sport="football", market="x",
+                                  player_id=None, stat="fouls", side="over", line=0.5, bookmaker="Winamax",
+                                  price=1.6, prob=0.6, lineup="starter", score=5.0, prudent_ev=0.0))
+    session.commit()
+    tracking.choose_shadow(session)  # uno mejor más tarde: el nº1 de la jornada ya está fijado
+    assert session.scalars(select(ValueLog.player_id).where(ValueLog.top.is_(True))).all() == [3]
+    top = session.scalar(select(ValueLog).where(ValueLog.top.is_(True)))
+    top.result = "win"
+    session.add(tracking.AlertSent(key="star-of:99:nba:2026-12-02:m", channel="STAR_NBA", sent_at=NOW))
+    session.commit()
+    rec = tracking.top_record(session)
+    assert rec["football"]["n"] == 1 and rec["football"]["units"] == 0.8 and rec["nba"]["n"] == 0

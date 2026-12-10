@@ -178,6 +178,7 @@ class ValueLog(Base):
     score: Mapped[float | None]  # en la sombra: picks.rank, para elegir los mejores de la jornada
     prudent_ev: Mapped[float | None]  # en la sombra: valor prudente (≥ +6 % = muy bueno, puede usar la reserva)
     chosen: Mapped[bool | None]  # en la sombra: True = pick secreto de fútbol (1 u, tope propio por jornada)
+    top: Mapped[bool | None]  # en la sombra: True = pick nº1 de fútbol de su jornada (el premium; el de la NBA es la ⭐)
 
 
 class PickBet(Base):
