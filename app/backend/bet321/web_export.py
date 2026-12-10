@@ -14,8 +14,11 @@ from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
+from bet321.db import SessionLocal
 from bet321.main import app
+from bet321.models import PlayerGameStats
 
 log = logging.getLogger(__name__)
 SPORTS = ("nba", "football")
@@ -132,7 +135,9 @@ def export(out: Path) -> int:
             lambda b: b | {"lines": [l for l in b.get("lines", []) if l.get("key") in props]} if isinstance(b, dict) else b,
         )
 
-    index = []  # buscador de jugadores: el Worker filtra esta lista (solo los que tienen ficha)
+    with SessionLocal() as s:
+        players.update(s.scalars(select(PlayerGameStats.player_id).distinct()))
+    index = []  # buscador de jugadores: todos los que tienen estadísticas en la base + los de hoy
     for pid in sorted(players):
         if get(f"/api/players/{pid}/games?limit=200") is not None:
             get(f"/api/players/{pid}/props")
