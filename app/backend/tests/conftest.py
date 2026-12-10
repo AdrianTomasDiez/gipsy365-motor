@@ -31,8 +31,8 @@ def _no_discord_bot(monkeypatch):
     from bet321.notify import discord
 
     monkeypatch.setattr(discord, "_bot", lambda *a, **k: None)
-    # ni webhooks ni Worker reales: un envío que se escape no tiene adónde ir (el 30/11 se colaron 6 resúmenes de prueba)
-    for key in [k for k in os.environ if k.startswith(("DISCORD_WEBHOOK_", "WORKER_"))]:
+    # ni webhooks, Worker ni Telegram reales: un envío que se escape no tiene adónde ir
+    for key in [k for k in os.environ if k.startswith(("DISCORD_WEBHOOK_", "WORKER_", "TELEGRAM_", "WHOP_"))]:
         monkeypatch.delenv(key)
 
 
