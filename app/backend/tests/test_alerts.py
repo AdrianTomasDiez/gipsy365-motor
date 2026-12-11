@@ -194,7 +194,7 @@ def test_embeds():
     value = discord.bet_embed(_bet(0.05, side="over", player={"id": 7, "name": "Jayson Tatum"}))
     assert value["color"] == 0x22C55E and value["title"] == "💎 Apuesta de valor · Jayson Tatum"
     assert value["url"] == "http://localhost:5173/?view=games&game=1"
-    assert value["footer"]["text"] == "+18 · No es una recomendación de apuesta · jugarbien.es"
+    assert value["footer"]["text"] == "+18 · La ludopatía es un riesgo del juego · juegoseguro.es"
     assert value["description"].startswith("**+2,5 triples Jayson Tatum @ 2,00 (Bet365)**")
     assert "52,5%" in value["description"] and "Ventaja: **+5,0%**" in value["description"]
     ts = int((NOW + timedelta(days=1)).timestamp())

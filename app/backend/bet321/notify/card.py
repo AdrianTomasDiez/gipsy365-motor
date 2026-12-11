@@ -297,7 +297,7 @@ def render_pick(pick: dict, photo=None, home_logo=None, away_logo=None, vip: boo
         _ntext(img, (x0 + tw / 2, 405), value, _nfont(46), c, core, "mm", wide=8, near=3)
 
     _games_chart(img, d, m, W, pick)
-    foot = "+18 · Exclusivo Gipsy365 VIP · juegoseguro.es" if vip else "+18 · No es una recomendación de apuesta · jugarbien.es"
+    foot = "+18 · Exclusivo Gipsy365 VIP · juegoseguro.es" if vip else "+18 · La ludopatía es un riesgo del juego · juegoseguro.es"
     _text(img, (W / 2, H - 14), foot, _nfont(15, "Regular"), DIM, "mm")
     return _png(img)
 
@@ -426,7 +426,7 @@ def render_value(bet: dict, photo=None, home_logo=None, away_logo=None, games: l
     chart = {**pick, "games": games or [], "stat": stat}
     if not (stat and games and _games_chart(img, d, m, W, chart)):
         _value_note(img, m, W, bet)
-    _text(img, (W / 2, H - 14), "+18 · No es una recomendación de apuesta · jugarbien.es", _nfont(15, "Regular"), DIM, "mm")
+    _text(img, (W / 2, H - 14), "+18 · La ludopatía es un riesgo del juego · juegoseguro.es", _nfont(15, "Regular"), DIM, "mm")
     return _png(img)
 
 
@@ -546,7 +546,7 @@ def render_summary(day_label: str, rows: list[tuple[str, str, float, float, floa
         cx = m + cell * i + cell / 2
         _text(img, (cx, H - 92), label, _nfont(16, "SemiBold"), DIM, "mm")
         _text(img, (cx, H - 66), value, _nfont(26, "Bold"), TXT, "mm")
-    _text(img, (W / 2, H - 22), "€ de ejemplo: bank de 1.000 €, 1 u = 1 % = 10 € · +18 · No es una recomendación de apuesta · jugarbien.es", _nfont(16, "Regular"), DIM, "mm")
+    _text(img, (W / 2, H - 22), "€ de ejemplo: bank de 1.000 €, 1 u = 1 % = 10 € · +18 · La ludopatía es un riesgo del juego · juegoseguro.es", _nfont(16, "Regular"), DIM, "mm")
     return _png(img)
 
 
@@ -599,7 +599,7 @@ def render_balance(mine: dict, system: dict, title: str) -> bytes:
     ], W, m, color=(N_GREEN, N_GREEN_CORE) if system["units"] >= 0 else (N_RED, N_RED_CORE))  # fmt: skip
     plan = "1 u = 1 % de la banca del lunes · Kelly 1/4 · tope 10 % al día" if mine["euros"] else "Solo unidades · 1 u = 1 % de tu banca"
     _text(img, (W / 2, H - 58), plan, _nfont(19, "SemiBold"), DIM, "mm")
-    _text(img, (W / 2, H - 26), "+18 · No es una recomendación de apuesta · jugarbien.es", _nfont(16, "Regular"), DIM, "mm")
+    _text(img, (W / 2, H - 26), "+18 · La ludopatía es un riesgo del juego · juegoseguro.es", _nfont(16, "Regular"), DIM, "mm")
     return _png(img)
 
 
@@ -641,7 +641,7 @@ def render_pick_list(title: str, rows: list[dict]) -> bytes:
         s, fb = _fit_size(d, _clean(r["bookmaker"]).upper(), (24, 20, 17), 150, "Bold Condensed")
         _ntext(img, (960, cy), s, fb, bc, bcore, "mm", wide=4, near=2)
         _text(img, (W - m - 10, cy), units_text(r["units"]).upper() if r.get("units") else "-", _nfont(26, "Bold"), TXT, "rm")
-    _text(img, (W / 2, H - 26), "+18 · No es una recomendación de apuesta · jugarbien.es", _nfont(16, "Regular"), DIM, "mm")
+    _text(img, (W / 2, H - 26), "+18 · La ludopatía es un riesgo del juego · juegoseguro.es", _nfont(16, "Regular"), DIM, "mm")
     return _png(img)
 
 
@@ -727,7 +727,7 @@ def render_combo(title: str, date_label: str, legs: list[dict], book: str = "Win
         _text(img, (fx, ay), "MÓNTALA EN", f, DIM, "lm")
         _ntext(img, (fx + d.textlength("MÓNTALA EN ", font=f), ay), book.upper(), _nfont(24, "Bold"), bc, bcore, "lm", wide=4, near=2)
         _text(img, (W - m - 34, ay), "LA CUOTA FINAL LA DA LA CASA", _nfont(18, "SemiBold"), DIM, "rm")
-    _text(img, (W / 2, H - 26), "+18 · Apuesta de diversión, sin análisis · jugarbien.es", _nfont(16, "Regular"), DIM, "mm")
+    _text(img, (W / 2, H - 26), "+18 · Apuesta de diversión, sin análisis · juegoseguro.es", _nfont(16, "Regular"), DIM, "mm")
     return _png(img)
 
 

@@ -14,7 +14,7 @@ log = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)  # httpx registra la URL, y la del webhook lleva el token
 
 VALUE, SUREBET, ERROR, SUMMARY = 0x22C55E, 0x3B82F6, 0xEF4444, 0x737373
-FOOTER = {"text": "+18 · No es una recomendación de apuesta · jugarbien.es"}
+FOOTER = {"text": "+18 · La ludopatía es un riesgo del juego · juegoseguro.es"}
 GAME_URL = "http://localhost:5173/?view=games&game={}"
 BATCH = 10  # máximo de embeds por mensaje de Discord
 LEAGUES = {"nba": "NBA", "laliga": "LaLiga", "ucl": "Champions League"}
