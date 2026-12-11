@@ -729,3 +729,11 @@ def render_combo(title: str, date_label: str, legs: list[dict], book: str = "Win
         _text(img, (W - m - 34, ay), "LA CUOTA FINAL LA DA LA CASA", _nfont(18, "SemiBold"), DIM, "rm")
     _text(img, (W / 2, H - 26), "+18 · Apuesta de diversión, sin análisis · jugarbien.es", _nfont(16, "Regular"), DIM, "mm")
     return _png(img)
+
+
+def blur(png: bytes, radius: int = 18) -> bytes:
+    """La tarjeta VIP borrosa para el aviso del canal gratis: se ve que hay pick, pero no cuál."""
+    img = Image.open(io.BytesIO(png)).convert("RGB").filter(ImageFilter.GaussianBlur(radius))
+    out = io.BytesIO()
+    img.save(out, "PNG")
+    return out.getvalue()

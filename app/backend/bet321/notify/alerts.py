@@ -186,6 +186,49 @@ def select_vip(session, items: list[tuple[str, float, dict]], seen: set[str]) ->
     return chosen
 
 
+def vip_record(session, now: datetime | None = None) -> dict:
+    """Cómo va el VIP este mes (hora de Madrid): aciertos, decididos, unidades y el último liquidado."""
+    first = (now or datetime.now(UTC)).astimezone(MADRID).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    logs = list(session.scalars(select(PickLog).where(PickLog.vip.is_(True), PickLog.result.is_not(None),
+                                                      PickLog.settled_at >= tracking._naive(first)).order_by(PickLog.settled_at)))
+    decided = [lg for lg in logs if lg.result in ("win", "loss")]
+    last = logs[-1] if logs else None
+    return {"won": sum(lg.result == "win" for lg in decided), "decided": len(decided),
+            "units": sum(tracking.units_profit(lg) for lg in logs), "last": last,
+            "last_units": tracking.units_profit(last) if last else 0.0}
+
+
+NO_VIP_LEAD = timedelta(hours=3)  # la NBA de las 02:00 avisa a las 23:00, no de madrugada
+
+
+def no_vip_notice(now: datetime | None = None) -> int:
+    """Canal VIP de Telegram: 3 h antes del primer partido con picks de la jornada, si ese deporte no tiene VIP, se
+    avisa de que hoy no hay (una vez por jornada y deporte).
+
+    shortcut: si después sale un VIP para un partido más tardío de la misma jornada, el aviso ya se mandó.
+    """
+    now = now or datetime.now(UTC)
+    sent = 0
+    with SessionLocal() as s:
+        rows = s.execute(select(PickLog.sport, PickLog.game_id, PickLog.vip, Game.start_time).join(Game, Game.id == PickLog.game_id)
+                         .where(Game.start_time > tracking._naive(now - timedelta(hours=12)),
+                                Game.start_time < tracking._naive(now + timedelta(hours=36)))).all()  # fmt: skip
+        days = defaultdict(list)
+        for sport, game_id, vip, start in rows:
+            days[(sport, matchday(start.replace(tzinfo=UTC)))].append((game_id, bool(vip), start.replace(tzinfo=UTC)))
+        seen = set(s.scalars(select(AlertSent.key).where(AlertSent.key.like("vip:%") | AlertSent.key.like("novip:%"))))
+        for (sport, day), picks in days.items():
+            first = min(start for _, _, start in picks)
+            if not first - NO_VIP_LEAD <= now < first or any(vip for _, vip, _ in picks):
+                continue
+            if f"vip:{sport}:{day}" in seen or f"novip:{sport}:{day}" in seen:
+                continue
+            if telegram.send_no_vip(sport, len({g for g, _, _ in picks}), silent=discord.quiet()):
+                _store(s, "VIP_PRIVATE", [f"novip:{sport}:{day}"])
+                sent += 1
+    return sent
+
+
 def _send_vip(session, found_now: dict, seen: set[str], moved: set[str], used: dict, dry_run: bool) -> set[str]:
     """Reserva y envía los picks VIP a Telegram VIP (tarjeta dorada), Telegram público (teaser) y #vip-privado en Discord."""
     vip_keys: set[str] = set()
@@ -212,7 +255,8 @@ def _send_vip(session, found_now: dict, seen: set[str], moved: set[str], used: d
                     discord.react(*where)
             else:
                 vip_png = _image(s, channel, pick, vip=True)
-            priv_ok, _ = telegram.send_vip_pick(pick, vip_png, silent=discord.quiet())
+            teaser_png = card.blur(vip_png) if vip_png else None
+            priv_ok, _ = telegram.send_vip_pick(pick, vip_png, teaser_png, vip_record(s), silent=discord.quiet())
             if where or priv_ok:
                 tracking.log(s, key, pick, now, where, vip=True)
                 _store(s, "VIP_PRIVATE", [key, f"vip:{pick['game']['sport']}:{day}"])
@@ -479,7 +523,7 @@ def post_history(session, done: list, now: datetime | None = None) -> bool:
         if discord.delete_message(url, old.rsplit(":", 1)[-1]):
             session.execute(delete(AlertSent).where(AlertSent.key == old))
     _store(session, "HISTORY", [f"history:{label}:{mid}"])
-    telegram.send_positive_summary(done, label, silent=discord.quiet())
+    telegram.send_jornada_summary(done, label, silent=discord.quiet())
     return True
 
 
@@ -803,6 +847,10 @@ def settle_and_report() -> int:
                 value = "" if lg.value is None else f" ({lg.value:g})"
                 discord.note_pick(lg.channel_id, lg.message_id, f"{icon} {text.upper()} · {_post_name(lg)}",
                                   f"{icon} **{text}**{value} · {_c(lg.price)} {lg.bookmaker} · {discord.units_text(lg.units)}")
+        if vips := [lg for lg in done if lg.vip]:
+            record = vip_record(s)
+            for lg in vips:
+                telegram.send_vip_result(lg, record, silent=discord.quiet())
         report_results(s)
         if done:
             health_report(s)

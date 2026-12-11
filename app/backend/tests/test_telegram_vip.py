@@ -54,30 +54,53 @@ def test_select_vip_skips_low_ev_and_seen():
     assert alerts.select_vip(None, [("k1", 1.0, good)], {f"vip:nba:{day}"}) == []
 
 
-def test_telegram_texts_and_positive_summary():
+def test_telegram_texts_and_jornada_summary():
+    now = datetime(2026, 12, 10, 12, tzinfo=UTC)
     p = _sample_pick(prob=0.74)
-    cap = telegram.vip_caption(p)
-    assert "GIPSY365 VIP" in cap
-    assert "Player 1" in cap
-    assert "juegoseguro.es" in cap
+    cap = telegram.vip_caption(p, now)
+    assert "PICK VIP" in cap and "Player 1 · Más de 20,5 puntos" in cap
+    assert "Cuota <b>2,00</b>" in cap and "No apostar por debajo de" in cap
+    assert "Hoy a las 23:00" in cap and "juegoseguro.es" in cap
 
-    teaser = telegram.public_vip_teaser(p)
-    assert "Player 1" not in teaser
-    assert "Winamax" not in teaser
-    assert "2.00" in teaser
+    teaser = telegram.public_vip_teaser(p, None, now)
+    assert "Player 1" not in teaser and "Winamax" not in teaser
+    assert "2,00" in teaser and "hoy a las 23:00" in teaser
 
-    loss_only = [SimpleNamespace(result="loss", bet="A", title="A", price=2.0, units=1.0)]
-    assert telegram.positive_summary_text(loss_only, "10/12") is None
+    last = SimpleNamespace(result="win", bet="A", title="A", price=2.0, units=1.0, value=25, vip=True)
+    few = {"won": 1, "decided": 1, "units": 1.0, "last": last, "last_units": 1.0}
+    assert "Último VIP: ✅ ganado (+1,00 u)" in telegram.public_vip_teaser(p, few, now)
+    many = {"won": 7, "decided": 10, "units": 4.3, "last": last, "last_units": 1.0}
+    assert "7 de 10" in telegram.record_line(many)
 
+    pub = telegram.public_pick_caption(p, now)
+    assert "Home vs Away" in pub and "vale hasta" in pub and "<blockquote>" in pub
+
+    assert telegram.jornada_summary_text([], "10/12") is None
     mixed = [
-        SimpleNamespace(result="win", bet="Player 1 +20.5", title="T", price=2.10, units=1.0),
-        SimpleNamespace(result="loss", bet="Player 2", title="T", price=1.90, units=1.0),
+        SimpleNamespace(result="loss", bet="Player 2", title="T", price=1.90, units=1.0, value=10, vip=False),
+        SimpleNamespace(result="win", bet="Player 1 +20.5", title="T", price=2.10, units=1.0, value=25, vip=True),
     ]
-    txt = telegram.positive_summary_text(mixed, "10/12")
-    assert txt is not None
-    assert "+1.10 u" in txt
-    assert "Player 2" not in txt
-    assert telegram.WEB_URL in txt
+    txt = telegram.jornada_summary_text(mixed, "10/12")
+    assert "1 de 2 · +0,10 u" in txt
+    assert txt.index("Player 1") < txt.index("Player 2")  # el VIP, arriba
+    assert "★ VIP" in txt and "−1" not in txt and "-1,00 u" in txt
+
+    res = telegram.vip_result_text(mixed[1], few)
+    assert "VIP GANADO" in res and "Hizo <b>25</b>" in res and "+1,10 u" in res
+    assert "Solo hay 1 partido" in telegram.no_vip_text("nba", 1)
+
+
+def test_when_labels():
+    now = datetime(2026, 12, 11, 12, tzinfo=UTC)
+    assert telegram._when("2026-12-12T01:00:00+00:00", now) == "Esta madrugada a las 02:00"
+    assert telegram._when("2026-12-12T17:30:00+00:00", now) == "Mañana a las 18:30"
+    assert telegram._when("2026-12-14T19:00:00+00:00", now) == "14/12 a las 20:00"
+
+
+def test_blur_keeps_png():
+    png = card.render_vip_pick(_sample_pick(prob=0.74))
+    out = card.blur(png)
+    assert out.startswith(b"\x89PNG") and out != png
 
 
 def test_render_vip_pick_png():
@@ -141,3 +164,30 @@ def test_web_export_censors_vip():
     })
     assert "LeBron" not in bank["picks"][0]["title"]
     assert bank["picks"][1]["title"] == "Curry +25.5"
+
+
+def test_no_vip_notice_once_and_only_without_vip(monkeypatch):
+    from bet321.db import SessionLocal
+    from bet321.models import Game, PickLog, Team
+
+    sent = []
+    monkeypatch.setattr(telegram, "send_no_vip", lambda sport, games, silent=False: sent.append((sport, games)) or True)
+    start = datetime(2026, 12, 12, 1, tzinfo=UTC)  # 02:00 en Madrid
+    with SessionLocal() as s:
+        s.add_all([Team(id=1, sport="nba", league="nba", name="A", short_name="A"),
+                   Team(id=2, sport="nba", league="nba", name="B", short_name="B")])
+        s.flush()
+        s.add(Game(id=1, sport="nba", league="nba", start_time=start, home_team_id=1, away_team_id=2, status="scheduled"))
+        s.add(PickLog(key="k1", sent_at=start, game_id=1, sport="nba", market="player_points", side="over", title="t",
+                      bookmaker="Paf", price=1.5, prob=0.7, units=1.0, stake=0.0))
+        s.commit()
+    assert alerts.no_vip_notice(datetime(2026, 12, 11, 21, tzinfo=UTC)) == 0  # 4 h antes: aún no
+    assert alerts.no_vip_notice(datetime(2026, 12, 11, 22, 30, tzinfo=UTC)) == 1
+    assert alerts.no_vip_notice(datetime(2026, 12, 11, 23, tzinfo=UTC)) == 0  # una vez por jornada
+    assert sent == [("nba", 1)]
+    with SessionLocal() as s:
+        s.add(Game(id=2, sport="nba", league="nba", start_time=start.replace(day=13), home_team_id=1, away_team_id=2, status="scheduled"))
+        s.add(PickLog(key="k2", sent_at=start, game_id=2, sport="nba", market="player_points", side="over", title="t",
+                      bookmaker="Paf", price=1.5, prob=0.7, units=1.0, stake=0.0, vip=True))
+        s.commit()
+    assert alerts.no_vip_notice(datetime(2026, 12, 12, 22, 30, tzinfo=UTC)) == 0  # con VIP, nada

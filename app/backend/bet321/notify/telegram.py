@@ -9,7 +9,13 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from bet321.notify.discord import bet_text, match, units_text
+from bet321.notify.discord import (
+    RESULT_ES,
+    RESULT_ICON,
+    STAT_SHORT,
+    bet_text,
+    units_text,
+)
 
 log = logging.getLogger(__name__)
 MADRID = ZoneInfo("Europe/Madrid")
@@ -17,6 +23,9 @@ API = "https://api.telegram.org/bot{token}/{method}"
 WEB_URL = "https://gipsy365.pages.dev"
 LEGAL_PUBLIC = "+18 · La ludopatía es un riesgo del juego · juegoseguro.es"
 LEGAL_PRIVATE = "+18 · juegoseguro.es"
+HISTORY_URL = f"{WEB_URL}/?view=health&sport=nba"
+VIP_PRICE = "10 € a la semana"  # shortcut: precio escrito a mano; si cambia en Whop, cambiarlo aquí
+SPORT_ICON = {"nba": "🏀", "football": "⚽"}
 
 
 def _cfg() -> tuple[str | None, str | None, str | None, str | None]:
@@ -40,11 +49,72 @@ def _ev(pick: dict) -> float:
     return pick["prob"] * pick["price"] - 1
 
 
+def _num(x: float, d: int = 2) -> str:
+    return f"{x:.{d}f}".replace(".", ",")
+
+
+def _pct(x: float, sign: bool = False) -> str:
+    return (f"{x * 100:+.1f}" if sign else f"{x * 100:.0f}").replace(".", ",") + " %"
+
+
+def _units(x: float) -> str:
+    return f"{x:+.2f} u".replace(".", ",")
+
+
+def _when(start: str, now: datetime | None = None) -> str:
+    """"Hoy a las 21:00", "Esta madrugada a las 02:00", "Mañana a las 18:30" o "13/12 a las 20:00" (hora de Madrid)."""
+    at = datetime.fromisoformat(start).astimezone(MADRID)
+    today = (now or datetime.now(MADRID)).astimezone(MADRID).date()
+    days = (at.date() - today).days
+    if days == 0:
+        return f"Hoy a las {at:%H:%M}"
+    if days == 1:
+        return f"{'Esta madrugada' if at.hour < 8 else 'Mañana'} a las {at:%H:%M}"
+    return f"{at:%d/%m} a las {at:%H:%M}"
+
+
+def _game(game: dict) -> str:
+    return f"{game['home']['name']} vs {game['away']['name']}"
+
+
+def _bet(pick: dict) -> str:
+    """"Jayson Tatum · Más de 21,5 puntos"; los de equipo, como en Discord ("Gana Lakers")."""
+    if not pick.get("player"):
+        return bet_text(pick)
+    side, line = pick.get("bet_side", pick["side"]), pick.get("bet_line", pick["line"])
+    stat = STAT_SHORT.get(pick["market"], pick["market"])
+    return f"{pick['player']['name']} · {'Más' if side == 'over' else 'Menos'} de {_num(line, 1).removesuffix(',0')} {stat}"
+
+
+def _quote(lines: list[str]) -> str:
+    return f"<blockquote>{chr(10).join(_esc(x) for x in lines)}</blockquote>" if lines else ""
+
+
+def _min_price(pick: dict) -> float:
+    from bet321.tracking import conservative_prob  # perezoso: tracking importa notify
+
+    return round(1 / conservative_prob(pick), 2)
+
+
+def record_line(record: dict | None) -> str | None:
+    """Cómo va el VIP: "VIP este mes: 7 de 10 ✅ · +4,30 u", o el último resultado mientras haya pocos."""
+    if not record or not record.get("decided"):
+        return None
+    if record["decided"] >= 5:
+        return f"📈 VIP este mes: <b>{record['won']} de {record['decided']}</b> ✅ · <b>{_units(record['units'])}</b>"
+    last = record["last"]
+    return f"📈 Último VIP: {RESULT_ICON[last.result]} {RESULT_ES[last.result].lower()} ({_units(record['last_units'])})"
+
+
 def whop_markup(url: str | None = None) -> dict | None:
     url = url or _cfg()[3]
     if not url:
         return None
-    return {"inline_keyboard": [[{"text": "🔓 Desbloquear en Gipsy365 VIP", "url": url}]]}
+    return {"inline_keyboard": [[{"text": f"🔓 Entrar al VIP · {VIP_PRICE}", "url": url}]]}
+
+
+def history_markup() -> dict:
+    return {"inline_keyboard": [[{"text": "📊 Ver historial completo", "url": HISTORY_URL}]]}
 
 
 def send_message(chat_id: str, text: str, reply_markup: dict | None = None, silent: bool = False,
@@ -101,75 +171,113 @@ def send_photo(chat_id: str, png: bytes, caption: str, reply_markup: dict | None
         return False
 
 
-def vip_caption(pick: dict) -> str:
+def vip_caption(pick: dict, now: datetime | None = None) -> str:
     game = pick["game"]
-    start = datetime.fromisoformat(game["start_time"]).astimezone(MADRID)
     units = pick.get("units") or 1.0
-    profit_u = units * (pick["price"] - 1)
     lines = [
-        f"<b>★ GIPSY365 VIP · {_sport_label(game['sport'])}</b>",
-        f"{_esc(match(game))} · {start:%d/%m %H:%M}",
-        f"🎯 <b>{_esc(bet_text(pick))}</b>",
-        f"💰 Cuota: <b>{pick['price']:.2f}</b> ({_esc(pick['bookmaker'])})",
-        f"📈 EV: <b>{_ev(pick):+.1%}</b> · Prob.: <b>{pick['prob']:.0%}</b> · Stake: <b>{_esc(units_text(units))}</b> (+{profit_u:.2f} u)",
+        f"<b>★ PICK VIP · {_sport_label(game['sport'])}</b>",
+        f"{_esc(_game(game))} · {_when(game['start_time'], now)}",
+        "",
+        f"🎯 <b>{_esc(_bet(pick))}</b>",
+        f"💶 Cuota <b>{_num(pick['price'])}</b> en {_esc(pick['bookmaker'])}",
+        f"✋ No apostar por debajo de <b>{_num(_min_price(pick))}</b>",
+        f"📊 Stake <b>{_esc(units_text(units))}</b> · Prob. <b>{_pct(pick['prob'])}</b> · Ventaja <b>{_pct(_ev(pick), True)}</b>",
     ]
-    reasons = [r for r in (pick.get("reasons") or []) if r][:3]
-    if reasons:
-        lines.append("• " + "\n• ".join(_esc(r) for r in reasons))
+    pros = [r for r in (pick.get("pros") or pick.get("insights") or pick.get("reasons") or []) if r][:3]
+    cons = [r for r in (pick.get("cons") or []) if r][:2]
+    if pros or cons:
+        why = (["<b>Por qué puede salir</b>"] + [f"• {_esc(r)}" for r in pros] if pros else []) + (
+            ["<b>Riesgo</b>"] + [f"• {_esc(r)}" for r in cons] if cons else [])
+        lines.append(f"<blockquote>{chr(10).join(why)}</blockquote>")
     lines.append(f"<i>{LEGAL_PRIVATE}</i>")
     return "\n".join(lines)
 
 
-def public_vip_teaser(pick: dict) -> str:
+def public_vip_teaser(pick: dict, record: dict | None = None, now: datetime | None = None) -> str:
     game = pick["game"]
-    units = pick.get("units") or 1.0
-    return "\n".join([
-        f"<b>🔥 PICK VIP DISPONIBLE · {_sport_label(game['sport'])}</b>",
-        f"💰 Cuota: <b>{pick['price']:.2f}</b> · EV: <b>{_ev(pick):+.1%}</b> · Stake: <b>{_esc(units_text(units))}</b>",
-        "🔒 Pick Premium ya publicado en Gipsy365 VIP.",
-        f"<i>{LEGAL_PUBLIC}</i>",
-    ])
-
-
-def public_pick_caption(pick: dict) -> str:
-    game = pick["game"]
-    units = pick.get("units") or 1.0
-    return "\n".join([
-        f"<b>🎯 PICK {_sport_label(game['sport'])}</b> · {_esc(match(game))}",
-        f"<b>{_esc(bet_text(pick))}</b>",
-        f"💰 Cuota: <b>{pick['price']:.2f}</b> ({_esc(pick['bookmaker'])}) · EV: <b>{_ev(pick):+.1%}</b> · Stake: <b>{_esc(units_text(units))}</b>",
-        f"<i>{LEGAL_PUBLIC}</i>",
-    ])
-
-
-def positive_summary_text(done: list, label: str, for_x: bool = False) -> str | None:
-    """Resumen solo de aciertos del día (suma positiva de unidades ganadas), con enlace al historial completo."""
-    from bet321.tracking import units_profit
-
-    wins = [lg for lg in done if lg.result == "win"]
-    if not wins:
-        return None
-    total_u = sum(units_profit(lg) for lg in wins)
-    if for_x:
-        lines = [f"🔥 ACIERTOS GIPSY365 ({label}): +{total_u:.2f} u", ""]
-        for lg in wins[:6]:
-            lines.append(f"✅ {lg.bet or lg.title} @ {lg.price:.2f} (+{units_profit(lg):.2f} u)")
-        lines += ["", f"📊 Historial completo: {WEB_URL}", LEGAL_PUBLIC]
-        return "\n".join(lines)
-    lines = [f"<b>🔥 ACIERTOS DE LA JORNADA ({_esc(label)})</b>", ""]
-    for lg in wins:
-        lines.append(f"✅ {_esc(lg.bet or lg.title)} @ <b>{lg.price:.2f}</b> (+{units_profit(lg):.2f} u)")
-    lines += [
+    lines = [
+        f"<b>🔒 PICK VIP DE HOY · {_sport_label(game['sport'])}</b>",
+        "Ya está en el canal VIP.",
         "",
-        f"💰 Total sumado en aciertos: <b>+{total_u:.2f} u</b>",
-        f"📊 Historial completo verificado: {WEB_URL}",
-        f"<i>{LEGAL_PUBLIC}</i>",
+        f"🕑 Empieza {(when := _when(game['start_time'], now))[0].lower()}{when[1:]}",
+        f"💶 Cuota <b>{_num(pick['price'])}</b> · Probabilidad <b>{_pct(pick['prob'])}</b>",
     ]
+    if line := record_line(record):
+        lines.append(line)
+    lines.append(f"<i>{LEGAL_PUBLIC}</i>")
     return "\n".join(lines)
 
 
-def send_vip_pick(pick: dict, vip_png: bytes | None, silent: bool = False) -> tuple[bool, bool]:
-    """Envía el pick VIP al canal privado (tarjeta dorada) y su teaser con botón Whop al canal público."""
+def public_pick_caption(pick: dict, now: datetime | None = None) -> str:
+    game = pick["game"]
+    units = pick.get("units") or 1.0
+    lines = [
+        f"<b>{SPORT_ICON.get(game['sport'], '🎯')} {_sport_label(game['sport'])} · {_esc(_game(game))}</b>",
+        f"🕑 {_when(game['start_time'], now)}",
+        "",
+        f"🎯 <b>{_esc(_bet(pick))}</b>",
+        f"💶 Cuota <b>{_num(pick['price'])}</b> en {_esc(pick['bookmaker'])} <i>(vale hasta {_num(_min_price(pick))})</i>",
+        f"📊 Stake <b>{_esc(units_text(units))}</b>",
+    ]
+    why = [r for r in (pick.get("insights") or pick.get("reasons") or []) if r][:3]
+    if (opp := pick.get("opponent")) and pick.get("player"):
+        why.append(f"{opp['name']}: {opp['rank']}.º de {opp['of']} que más {STAT_SHORT.get(pick['market'], '')} concede")
+    if why:
+        lines.append(_quote(why))
+    lines.append(f"<i>{LEGAL_PUBLIC}</i>")
+    return "\n".join(lines)
+
+
+def _result_line(lg) -> str:
+    from bet321.tracking import units_profit
+
+    value = "" if lg.value is None else f" ({lg.value:g})".replace(".", ",")
+    star = "★ VIP " if getattr(lg, "vip", False) else ""
+    return f"{RESULT_ICON[lg.result]} {star}{_esc(lg.bet or lg.title)}{value} · {_units(units_profit(lg))}"
+
+
+def jornada_summary_text(done: list, label: str) -> str | None:
+    """Resumen de la jornada con todos los picks (aciertos y fallos) y su balance en unidades."""
+    from bet321.tracking import units_profit
+
+    if not done:
+        return None
+    decided = [lg for lg in done if lg.result in ("win", "loss")]
+    won = sum(lg.result == "win" for lg in decided)
+    total = sum(units_profit(lg) for lg in done)
+    rows = sorted(done, key=lambda lg: (not getattr(lg, "vip", False), lg.result != "win"))
+    lines = [f"<b>📋 JORNADA {_esc(label)} · {won} de {len(decided)} · {_units(total)}</b>", ""]
+    lines += [_result_line(lg) for lg in rows[:30]]
+    if len(rows) > 30:
+        lines.append(f"…y {len(rows) - 30} más en la web")
+    lines += ["", f"<i>{LEGAL_PUBLIC}</i>"]
+    return "\n".join(lines)
+
+
+def vip_result_text(lg, record: dict | None = None) -> str:
+    from bet321.tracking import units_profit
+
+    title = {"win": "★ VIP GANADO ✅", "loss": "★ VIP PERDIDO ❌"}.get(lg.result, "★ VIP DEVUELTO ➖")
+    lines = [f"<b>{title}</b>", _esc(lg.bet or lg.title)]
+    made = f"Hizo <b>{lg.value:g}</b> · ".replace(".", ",") if lg.value is not None else ""
+    lines.append(f"{made}cuota {_num(lg.price)} · <b>{_units(units_profit(lg))}</b>")
+    if record and record.get("decided", 0) >= 5 and (line := record_line(record)):  # con menos, repetiría este mismo
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def no_vip_text(sport: str, games: int) -> str:
+    n = f"Solo hay {games} partido" if games == 1 else f"Hay {games} partidos"
+    return "\n".join([
+        f"<b>★ Hoy no hay pick VIP de {_sport_label(sport)}</b>",
+        f"{n} con picks y ninguno llega al nivel VIP (ventaja de +8 % o más).",
+        "Preferimos no publicar a publicar por publicar. Mañana más.",
+    ])
+
+
+def send_vip_pick(pick: dict, vip_png: bytes | None, teaser_png: bytes | None = None, record: dict | None = None,
+                  silent: bool = False) -> tuple[bool, bool]:
+    """El pick VIP al canal privado (tarjeta dorada) y su aviso, con la tarjeta borrosa y el botón de Whop, al público."""
     token, pub, priv, whop = _cfg()
     priv_ok = False
     if priv:
@@ -179,24 +287,41 @@ def send_vip_pick(pick: dict, vip_png: bytes | None, silent: bool = False) -> tu
         )
     pub_ok = False
     if pub:
-        pub_ok = send_message(pub, public_vip_teaser(pick), reply_markup=whop_markup(whop), silent=silent, token=token)
+        cap = public_vip_teaser(pick, record)
+        pub_ok = send_photo(pub, teaser_png, cap, reply_markup=whop_markup(whop), silent=silent, token=token) if teaser_png \
+            else send_message(pub, cap, reply_markup=whop_markup(whop), silent=silent, token=token)
     return priv_ok, pub_ok
 
 
 def send_public_pick(pick: dict, png: bytes | None, silent: bool = False) -> bool:
-    """Envía un pick normal al canal público de Telegram."""
+    """Un pick normal al canal público de Telegram."""
     token, pub, _, _ = _cfg()
     if not pub:
         return False
     cap = public_pick_caption(pick)
-    return send_photo(pub, png, cap, silent=silent, token=token) if png else send_message(
-        pub, cap, silent=silent, token=token
+    return send_photo(pub, png, cap, reply_markup=history_markup(), silent=silent, token=token) if png else send_message(
+        pub, cap, reply_markup=history_markup(), silent=silent, token=token
     )
 
 
-def send_positive_summary(done: list, label: str, silent: bool = False) -> bool:
-    """Envía al canal público de Telegram el resumen solo de aciertos del día."""
-    token, pub, _, whop = _cfg()
-    if not pub or not (text := positive_summary_text(done, label)):
+def send_jornada_summary(done: list, label: str, silent: bool = False) -> bool:
+    """Al canal público, el resumen de la jornada (aciertos y fallos)."""
+    token, pub, _, _ = _cfg()
+    if not pub or not (text := jornada_summary_text(done, label)):
         return False
-    return send_message(pub, text, reply_markup=whop_markup(whop), silent=silent, token=token)
+    return send_message(pub, text, reply_markup=history_markup(), silent=silent, token=token)
+
+
+def send_vip_result(lg, record: dict | None = None, silent: bool = False) -> bool:
+    """El resultado del VIP a los dos canales; en el público, con el botón de Whop."""
+    token, pub, priv, whop = _cfg()
+    text = vip_result_text(lg, record)
+    ok = bool(priv) and send_message(priv, text, silent=silent, token=token)
+    if pub:
+        ok = send_message(pub, text, reply_markup=whop_markup(whop), silent=silent, token=token) or ok
+    return ok
+
+
+def send_no_vip(sport: str, games: int, silent: bool = False) -> bool:
+    token, _, priv, _ = _cfg()
+    return bool(priv) and send_message(priv, no_vip_text(sport, games), silent=silent, token=token)

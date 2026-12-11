@@ -267,6 +267,7 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(alerts.explain_rises)  # si la cuota de un pick sube: por qué y si sigue valiendo
     sch._step(alerts.update_values)  # avisos de value: si su cuota cambia, se dice encima
     sch._step(alerts.safe_send_alerts)  # picks nuevos en cada pasada (los de Bet365, Betway o bwin, confirmados con OddsPapi)
+    sch._step(alerts.no_vip_notice)  # canal VIP de Telegram: avisa los días sin pick VIP
     sch._step(radar.send)  # lo que casi es pick: el Worker lo mira cada minuto
     sch._step(alerts.check_placed)  # ✅ en vivo y las que guardó el Worker con el PC apagado
     sch._step(alerts.update_panels)  # el panel de balance de cada uno, con lo que tiene en juego
