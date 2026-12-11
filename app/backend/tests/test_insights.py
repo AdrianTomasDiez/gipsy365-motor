@@ -65,6 +65,19 @@ def test_evaluate_rejects(price, values, team):
     assert picks.evaluate(GAME, MARKET, _side(price), _games(values), team, "pts", "2025-26", {}) is None
 
 
+def test_is_pick_rejects_negative_ev_and_minutes_scaling():
+    # Aunque tenga 4/5 y 14/20, si prob * price <= 1 no pasa is_pick
+    p = picks.analyze(GAME, MARKET, _side(1.50), _games([12] * 4 + [5] + [12] * 9 + [5] * 6), 1, "pts", "2025-26", {})
+    assert p is not None and picks.is_pick(p | {"prob": 0.65}, 20) is False
+
+    # Minutos recientes (36 min en L5) mucho mayores que L20 (24 min -> +50 %, acotado a 1.30x) suben la prob
+    base_games = _games([8] * 20)
+    flat = picks.analyze(GAME, MARKET, _side(1.90), [g | {"minutes": 24} for g in base_games], 1, "pts", "2025-26", {})
+    boosted = picks.analyze(GAME, MARKET, _side(1.90),
+                            [g | {"minutes": 36 if i < 5 else 24} for i, g in enumerate(base_games)], 1, "pts", "2025-26", {})
+    assert boosted["prob"] > flat["prob"]
+
+
 def _team_games(results, home=True, opp=50):
     """results: [(goles a favor, en contra)] del más nuevo al más antiguo."""
     return [{"date": "2026-11-20T00:00:00+00:00", "season": "2025-26", "home": home, "opponent": {"id": opp},

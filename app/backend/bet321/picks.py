@@ -110,6 +110,21 @@ def _ranks(allowed: dict[int, float]) -> dict[int, int]:
     return {team: i + 1 for i, (team, _) in enumerate(sorted(allowed.items(), key=lambda t: -t[1]))}
 
 
+def _minutes_ratio(games: list[dict]) -> float | None:
+    """Factor de ajuste si los minutos recientes (L5) cambian >= 12 % respecto a L20."""
+    m5 = [g["minutes"] for g in games[:5] if g.get("minutes") and g["minutes"] > 0]
+    m20 = [g["minutes"] for g in games[:20] if g.get("minutes") and g["minutes"] > 0]
+    if len(m5) < 5 or len(m20) < 10:
+        return None
+    avg5, avg20 = sum(m5) / len(m5), sum(m20) / len(m20)
+    if avg20 < 10:
+        return None
+    ratio = avg5 / avg20
+    if abs(ratio - 1.0) < 0.12:
+        return None
+    return max(0.75, min(1.30, ratio))
+
+
 def analyze(game: dict, market: dict, side: dict, games: list[dict], team_id: int | None, stat: str, season: str,
             allowed: dict[int, float], absent: list[dict] | None = None) -> dict | None:
     """Análisis completo de un lado de una prop, sin filtros de pick (la web enseña todas).
@@ -154,7 +169,13 @@ def analyze(game: dict, market: dict, side: dict, games: list[dict], team_id: in
     keys = ["L5", "L10", "L20", "H2H", "Temporada"] + (["Sin"] if len(splits.get("Sin", [])) >= 2 else [])
     rates = {k: insights.rate(insights.hits(splits[k], way, line)) for k in keys}
     implied = 1 / best["price"]
-    prob = insights.probability(rates, implied, len(games))
+    prob_rates = rates
+    if ratio := _minutes_ratio(games):
+        prob_rates = dict(rates)
+        for k in ("L20", "Temporada"):
+            if splits[k]:
+                prob_rates[k] = insights.rate(insights.hits([v * ratio for v in splits[k]], way, line))
+    prob = insights.probability(prob_rates, implied, len(games))
     avg, med = insights.summary(splits["L10"])
     market_prob = side.get("sharp_prob") or side.get("fair_prob")  # Pinnacle si está: la mejor cuota justa
     pros, cons = reasons(
@@ -196,10 +217,11 @@ PROP_MIN_BOOKS = 2
 
 
 def is_pick(a: dict, n_games: int) -> bool:
-    """Props: solo NBA (las de fútbol perdían en la simulación) con la regla de racha sólida del 07/12."""
+    """Props: solo NBA (las de fútbol perdían en la simulación) con la regla de racha sólida del 07/12 y EV > 0."""
     pct = _pct(a)
     return (a["game"]["sport"] == "nba" and a["market"] in PROP_MARKETS and MIN_PRICE <= a["price"] <= PROP_MAX_PRICE
             and n_games >= MIN_GAMES and PROP_L5 <= pct["L5"] < 1 and pct["L20"] >= PROP_L20
+            and a["prob"] * a["price"] > 1
             and len(a.get("books", [])) >= PROP_MIN_BOOKS and beats_sharp(a["price"], a.get("sharp_prob")))  # fmt: skip
 
 

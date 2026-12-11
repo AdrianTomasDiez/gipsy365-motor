@@ -58,6 +58,12 @@ def test_fair_probs_ignores_incomplete_books():
     assert fair["over"] == pytest.approx((devig(books["A"])["over"] + 0.5) / 2)
 
     assert fair_probs({"A": books["A"], "C": books["C"]}, ["over", "under"]) == (None, 1)
+    # LeoVegas y Paf son ambas Kambi: juntas cuentan como 1 grupo (insuficiente sin otra casa independiente)
+    kambi = {"LeoVegas": {"over": 1.85, "under": 1.95}, "Paf": {"over": 1.85, "under": 1.95}}
+    assert fair_probs(kambi, ["over", "under"]) == (None, 1)
+    kambi_plus = kambi | {"Winamax": {"over": 1.90, "under": 1.90}}
+    fair_k, n_k = fair_probs(kambi_plus, ["over", "under"])
+    assert n_k == 2 and fair_k["over"] == pytest.approx((devig(kambi["Paf"])["over"] + 0.5) / 2)
 
 
 def test_poisson_over():

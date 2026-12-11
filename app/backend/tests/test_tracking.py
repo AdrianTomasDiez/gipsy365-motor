@@ -445,7 +445,7 @@ def test_paf_in_fresh_books_and_raw_prudent_prob_and_pinnacle_clv(session):
     assert lg.raw_prob == 0.70
     assert lg.prudent_prob == pytest.approx(0.55, abs=1e-4)
     (done,) = tracking.settle(session, NOW)
-    assert done.close_prob is not None and done.clv > 0
+    assert done.close_prob is None and done.clv is None  # sin cuota posterior al envío, no se mide CLV con datos previos
 
 
 def test_history_waits_for_the_whole_jornada(session, monkeypatch):

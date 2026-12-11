@@ -43,13 +43,20 @@ def devig(prices: dict[str, float]) -> dict[str, float]:
     return {side: q / total for side, q in probs.items()}
 
 
+BOOK_GROUP = {"LeoVegas": "Kambi", "Paf": "Kambi"}  # misma plataforma: 1 voto conjunto en el consenso
+
+
 def fair_probs(
     books: dict[str, dict[str, float]], sides: list[str]
 ) -> tuple[dict[str, float] | None, int]:
-    complete = [devig({s: book[s] for s in sides}) for book in books.values() if all(s in book for s in sides)]
-    if len(complete) < 2:
-        return None, len(complete)
-    return {s: sum(probs[s] for probs in complete) / len(complete) for s in sides}, len(complete)
+    grouped: dict[str, list[dict[str, float]]] = {}
+    for name, book in books.items():
+        if all(s in book for s in sides):
+            grouped.setdefault(BOOK_GROUP.get(name, name), []).append(devig({s: book[s] for s in sides}))
+    if len(grouped) < 2:
+        return None, len(grouped)
+    votes = [{s: sum(p[s] for p in group) / len(group) for s in sides} for group in grouped.values()]
+    return {s: sum(v[s] for v in votes) / len(votes) for s in sides}, len(votes)
 
 
 def ev(prob: float, price: float) -> float:

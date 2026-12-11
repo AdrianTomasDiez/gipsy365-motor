@@ -101,8 +101,6 @@ WARNINGS = ("back-to-back",)  # razones en contra que restan media unidad
 def conservative_prob(pick: dict) -> float:
     """Nuestra probabilidad encogida hacia la del mercado (Baker y McHale, 2013): las estadísticas sobreestiman la
     ventaja y el mercado sabe cosas que no vemos (bajas, minutos). Con TRUST = 0,25 manda sobre todo el mercado."""
-    if pick.get("prudent_prob"):  # 07/12: los picks de la regla de rachas traen la suya (picks.with_min_price)
-        return pick["prudent_prob"]
     market = pick.get("market_prob") or (1 / pick["price"]) * (1 - VIG)
     return market + TRUST * (pick["prob"] - market)
 
@@ -382,20 +380,7 @@ def closing(session: Session, log_: PickLog, start: datetime) -> tuple[float | N
         fair = devig({s: books[SHARP][s] for s in sides})
     elif not (fair := _sharp_other_line(session, log_, start)):  # Pinnacle en otra línea cercana, antes que el resto
         fair, _ = fair_probs(books, sides)
-    if fair is None:
-        sharp_rows = session.scalars(select(Odds).where(
-            Odds.game_id == log_.game_id, Odds.market == log_.market, Odds.bookmaker == SHARP,
-            Odds.player_id.is_(None) if log_.player_id is None else Odds.player_id == log_.player_id,
-            Odds.line.is_(None) if log_.line is None else Odds.line == log_.line,
-            Odds.fetched_at < _naive(start),
-        ).order_by(Odds.fetched_at.desc())).all()  # fmt: skip
-        if sharp_rows:
-            latest = sharp_rows[0].fetched_at
-            sharp_book = {o.side: o.price for o in sharp_rows if o.fetched_at == latest}
-            sharp_sides = sides_for(log_.market, {SHARP: sharp_book})
-            if sharp_sides and all(s in sharp_book for s in sharp_sides):
-                fair = devig({s: sharp_book[s] for s in sharp_sides})
-    if fair is None:  # una sola casa con los dos lados al cierre (p. ej. pick 74 del 06/12): mejor eso que sin CLV
+    if fair is None:  # una sola casa con los dos lados al cierre posterior al envío: mejor eso que sin CLV
         fair = next((devig({s: b[s] for s in sides}) for b in books.values() if all(s in b for s in sides)), None)
     return books.get(log_.bookmaker, {}).get(log_.side), fair and fair.get(log_.side)
 
