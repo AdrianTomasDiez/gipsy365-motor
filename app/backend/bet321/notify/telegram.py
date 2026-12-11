@@ -18,6 +18,7 @@ from bet321.notify.discord import (
 )
 
 log = logging.getLogger(__name__)
+logging.getLogger("httpx").setLevel(logging.WARNING)  # httpx registra la URL, y la de Telegram lleva el token
 MADRID = ZoneInfo("Europe/Madrid")
 API = "https://api.telegram.org/bot{token}/{method}"
 WEB_URL = "https://gipsy365.pages.dev"
@@ -137,8 +138,8 @@ def send_message(chat_id: str, text: str, reply_markup: dict | None = None, sile
         if not ok:
             log.warning("Telegram sendMessage %s -> %s", r.status_code, r.text[:200])
         return ok
-    except httpx.HTTPError:
-        log.exception("Telegram sendMessage failed")
+    except httpx.HTTPError as exc:
+        log.warning("Error HTTP al enviar a Telegram (%s)", type(exc).__name__)
         return False
 
 
@@ -166,8 +167,8 @@ def send_photo(chat_id: str, png: bytes, caption: str, reply_markup: dict | None
         if not ok:
             log.warning("Telegram sendPhoto %s -> %s", r.status_code, r.text[:200])
         return ok
-    except httpx.HTTPError:
-        log.exception("Telegram sendPhoto failed")
+    except httpx.HTTPError as exc:
+        log.warning("Error HTTP al enviar a Telegram (%s)", type(exc).__name__)
         return False
 
 
@@ -263,6 +264,7 @@ def vip_result_text(lg, record: dict | None = None) -> str:
     lines.append(f"{made}cuota {_num(lg.price)} · <b>{_units(units_profit(lg))}</b>")
     if record and record.get("decided", 0) >= 5 and (line := record_line(record)):  # con menos, repetiría este mismo
         lines.append(line)
+    lines.append(f"<i>{LEGAL_PUBLIC}</i>")
     return "\n".join(lines)
 
 

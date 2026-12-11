@@ -3,8 +3,17 @@
 // - el resto de GET /api/... → el JSON que el motor exporta en cada pasada (bet321/web_export.py) a public/data
 const ACCOUNT = /^\/api\/(auth|me|open-picks)(\/|$)/;
 
+const SECURITY_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+};
+
 const json = (body, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8" } });
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", ...SECURITY_HEADERS },
+  });
 
 // Mismo nombre que data_name() de web_export.py: SHA-1 de la ruta sin %XX más la query.
 export async function dataName(url) {
@@ -45,7 +54,7 @@ export default {
     if (!res) return json({ detail: "No hay datos" }, 404);
     // los datos cambian en cada pasada del motor: el navegador puede guardarlos solo 1 minuto
     return new Response(res.body, {
-      headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=60" },
+      headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=60", ...SECURITY_HEADERS },
     });
   },
 };

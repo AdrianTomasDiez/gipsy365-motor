@@ -55,6 +55,8 @@ def parse_rss(content: bytes) -> list[dict]:
     items = []
     for item in ET.fromstring(content).iter("item"):
         url, date = _clean(item.findtext("link")), item.findtext("pubDate")
+        if not url.lower().startswith(("http://", "https://")):
+            url = ""
         if not url or not date:
             continue
         published = parsedate_to_datetime(date.strip())

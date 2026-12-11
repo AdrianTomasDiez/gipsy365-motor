@@ -94,12 +94,16 @@ def test_refresh_props_errors(session, monkeypatch):
                 home_team_id=t.id, away_team_id=t.id, external_ids={"oddsapi": "e"})  # fmt: skip
     session.add(game)
     session.commit()
-    assert client.post("/api/games/999/props/refresh").status_code == 404
-    assert client.post(f"/api/games/{game.id}/props/refresh").status_code == 400
+    assert client.post("/api/games/999/props/refresh").status_code == 403
+    monkeypatch.setenv("ADMIN_TOKEN", "test-secret")
+    assert client.post("/api/games/999/props/refresh").status_code == 401
+    hdrs = {"X-Admin-Token": "test-secret"}
+    assert client.post("/api/games/999/props/refresh", headers=hdrs).status_code == 404
+    assert client.post(f"/api/games/{game.id}/props/refresh", headers=hdrs).status_code == 400
     game.sport = "nba"
     session.commit()
     monkeypatch.delenv("ODDS_API_KEY", raising=False)
-    assert client.post(f"/api/games/{game.id}/props/refresh").status_code == 503
+    assert client.post(f"/api/games/{game.id}/props/refresh", headers=hdrs).status_code == 503
 
 
 def test_pace_guard():
