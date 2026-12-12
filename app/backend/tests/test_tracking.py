@@ -674,3 +674,11 @@ def test_top_pick_per_matchday_and_record(session):
     session.commit()
     rec = tracking.top_record(session)
     assert rec["football"]["n"] == 1 and rec["football"]["units"] == 0.8 and rec["nba"]["n"] == 0
+
+
+def test_streak_pick_is_not_born_below_its_min_price():
+    """12/12: la cuota mínima salía por encima de la de salida y el pick se retiraba nada más enviarse."""
+    from bet321.picks import with_min_price
+
+    pick = with_min_price({"price": 1.80, "prob": 0.62, "market_prob": 0.52})
+    assert round(1 / tracking.conservative_prob(pick), 2) < pick["price"]
