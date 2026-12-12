@@ -122,6 +122,31 @@ def test_oddspapi_books_test_window_skips_bet365():
     assert len(cloud._oddspapi_books(after, 0, False)) == 3
 
 
+def test_repair_unmarks_the_picks_with_the_old_bad_min_price(session):
+    """12/12: entre los dos commits la mínima salía por encima de la cuota y el pick se tachaba al nacer."""
+    from bet321.models import Game, PickLog, Player, Team
+
+    session.add_all([Team(id=1, sport="nba", league="nba", name="A", short_name="A"),
+                     Team(id=2, sport="nba", league="nba", name="B", short_name="B")])
+    session.flush()
+    session.add(Player(id=1, team_id=1, name="P"))
+    session.add(Game(id=1, sport="nba", league="nba", start_time=(NOW + timedelta(hours=3)).replace(tzinfo=None),
+                     home_team_id=1, away_team_id=2, status="scheduled"))
+    session.commit()
+    bad = PickLog(key="bad", sent_at=(cloud.BAD_MIN_FROM + timedelta(minutes=5)).replace(tzinfo=None), game_id=1,
+                  sport="nba", market="player_points", player_id=1, side="over", line=20.5, title="t", bookmaker="Paf",
+                  price=1.80, prob=0.62, prudent_prob=0.5464, min_price=1.83, units=1.0, stake=0.0, withdrawn_at=NOW)
+    old = PickLog(key="old", sent_at=(cloud.BAD_MIN_FROM - timedelta(minutes=5)).replace(tzinfo=None), game_id=1,
+                  sport="nba", market="player_points", player_id=1, side="over", line=20.5, title="t", bookmaker="Paf",
+                  price=1.80, prob=0.62, prudent_prob=0.6111, min_price=1.64, units=1.0, stake=0.0, withdrawn_at=NOW)
+    session.add_all([bad, old])
+    session.commit()
+    assert cloud.repair_min_prices(session) == {"picks": 1, "restored": 1}  # el de antes del fallo no se toca
+    session.refresh(bad)
+    assert bad.withdrawn_at is None and bad.min_price == 1.64 and bad.prudent_prob == 0.6111
+    assert session.get(PickLog, old.id).withdrawn_at is not None
+
+
 def test_mark_twice_does_not_crash():
     cloud._mark("cloud:trial:2026-12-08")
     cloud._mark("cloud:trial:2026-12-08")

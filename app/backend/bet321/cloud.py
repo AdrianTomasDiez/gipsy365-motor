@@ -221,6 +221,36 @@ def sync_web_picks(now: datetime) -> None:
             worker.discord_bets(discord_bets(s))
 
 
+# 12/12: entre estos dos commits el motor calculó mal la cuota mínima de los picks de jugador (la tachaba al salir)
+BAD_MIN_FROM = datetime(2026, 12, 11, 21, 20, 51)  # UTC: commit 661337a, publicado con el motor 9ca1940
+BAD_MIN_UNTIL = datetime(2026, 12, 12, 16, 43, 54)  # UTC: commit del arreglo, publicado con el motor 51f0097
+
+
+def repair_min_prices(session) -> dict:
+    """Una vez (12/12): picks de jugador enviados con la cuota mínima mal calculada.
+
+    En esa franja `conservative_prob` ignoraba `prudent_prob`: la mínima salía por encima de la cuota de salida y la
+    pasada tachaba el pick nada más nacer. Se recalcula la mínima de la regla de rachas (cuota / 1,10) y se quita el
+    tachado; la pasada siguiente decide otra vez con la cuota de ahora (si de verdad bajó, se vuelve a tachar).
+    """
+    from bet321.picks import RULE_ROI  # perezoso: picks importa medio proyecto
+
+    rows = session.scalars(select(PickLog).where(
+        PickLog.player_id.is_not(None), PickLog.sent_at >= BAD_MIN_FROM.replace(tzinfo=None),
+        PickLog.sent_at < BAD_MIN_UNTIL.replace(tzinfo=None),
+        PickLog.withdrawn_at.is_not(None) | PickLog.result.is_(None),
+    )).all()  # fmt: skip
+    restored = 0
+    for lg in rows:
+        prob = (1 + RULE_ROI) / lg.price
+        lg.prudent_prob, lg.min_price = round(prob, 4), round(1 / prob, 2)
+        if lg.withdrawn_at is not None:
+            lg.withdrawn_at = None
+            restored += 1
+    session.commit()
+    return {"picks": len(rows), "restored": restored}
+
+
 def tick(now: datetime | None = None) -> list[str]:
     """Una pasada. Devuelve lo que ha hecho (para el log de GitHub)."""
     now = now or datetime.now(UTC)
@@ -283,7 +313,7 @@ def tick(now: datetime | None = None) -> list[str]:
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["tick", "settle", "combo"])  # settle: solo liquidar (madrugada); combo: publicar la combinada (env COMBO)
+    parser.add_argument("command", choices=["tick", "settle", "combo", "repair"])  # settle: solo liquidar (madrugada); combo: publicar la combinada (env COMBO); repair: una vez, arreglar las mínimas del 12/12
     command = parser.parse_args().command
     Base.metadata.create_all(engine)
     add_missing_columns()
@@ -291,5 +321,8 @@ if __name__ == "__main__":
         print("Combinada:", combos.publish(os.environ.get("COMBO", "")))
     elif command == "settle":
         print("Liquidar:", "hecho" if settle_now(datetime.now(UTC)) else "ningún partido acabado")
+    elif command == "repair":
+        with SessionLocal() as s:
+            print("Reparar mínimas:", repair_min_prices(s))
     else:
         print("Hecho:", ", ".join(tick()))
