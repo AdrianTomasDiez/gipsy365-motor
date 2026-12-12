@@ -500,7 +500,31 @@ def test_price_rise_is_explained_once_per_step(session, monkeypatch):
     session.add(Odds(**line, bookmaker="Winamax", price=1.86, fetched_at=(now - timedelta(minutes=1)).replace(tzinfo=None)))
     session.commit()
     assert alerts.explain_rises(now) == 1 and "1,86" in sent[1]  # sube otro escalón: otro aviso
+    assert "1,86 en Winamax" in fields[-1]
+
+    def winamax(price):
+        session.add(Odds(**line, bookmaker="Winamax", price=price, fetched_at=now.replace(tzinfo=None)))
+        session.commit()
+        assert alerts.explain_rises(now) == 0  # sin avisos nuevos dentro del pick
+        return len(fields), fields[-1]
+
+    n, value = winamax(1.78)  # baja, pero aún mejora la de salida: el campo de arriba lo dice
+    assert n == 3 and "1,78 en Winamax" in value
+    assert winamax(1.60) == (4, None)  # ya no mejora la de salida: se quita
+    assert winamax(1.60) == (4, None)  # y no se edita otra vez sin cambios
     assert lg.id
+
+
+def test_set_field_without_value_only_removes_it(monkeypatch):
+    import httpx
+
+    req = httpx.Request("GET", "https://discord.test")
+    embed = {"fields": [{"name": "📈 Mejor cuota ahora", "value": "1,67"}, {"name": "Otro", "value": "x"}]}
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: httpx.Response(200, json={"embeds": [embed]}, request=req))
+    patched = []
+    monkeypatch.setattr(httpx, "patch", lambda *a, json, **k: patched.append(json) or httpx.Response(200, request=req))
+    assert discord.set_field("https://discord.test", "m1", "📈 Mejor cuota", "📈 Mejor cuota ahora", None)
+    assert [f["name"] for f in patched[0]["embeds"][0]["fields"]] == ["Otro"]
 
 
 

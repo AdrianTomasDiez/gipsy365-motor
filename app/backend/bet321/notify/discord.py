@@ -567,16 +567,17 @@ def edit_message(url: str, message_id: str, embeds: list[dict]) -> bool:
     return r.status_code != 404
 
 
-def set_field(url: str, message_id: str, prefix: str, name: str, value: str, thread_id: str | None = None) -> bool:
+def set_field(url: str, message_id: str, prefix: str, name: str, value: str | None, thread_id: str | None = None) -> bool:
     """Pone (o cambia) un campo al principio del embed de un mensaje del webhook; el resto y la imagen se quedan.
-    prefix: cómo empieza el nombre del campo, para quitar el de antes (p. ej. "📈 Mejor cuota")."""
+    prefix: cómo empieza el nombre del campo, para quitar el de antes (p. ej. "📈 Mejor cuota").
+    value None: solo lo quita."""
     params = {"thread_id": thread_id} if thread_id else None
     try:
         r = httpx.get(f"{url}/messages/{message_id}", params=params, timeout=15)
         embed = r.json()["embeds"][0] if r.is_success and r.json().get("embeds") else None
         if embed is None:
             return False
-        embed["fields"] = [{"name": name, "value": value, "inline": False},
+        embed["fields"] = [*([{"name": name, "value": value, "inline": False}] if value is not None else []),
                            *(f for f in embed.get("fields", []) if not f["name"].startswith(prefix))]  # fmt: skip
         if embed.get("image"):
             embed["image"] = {"url": "attachment://card0.png"}  # la misma imagen que ya tiene

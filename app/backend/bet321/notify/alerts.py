@@ -752,6 +752,28 @@ def _rise_text(session, lg: PickLog, prices: dict[str, tuple[float | None, float
     return "\n".join(lines)
 
 
+def _show_best(session, lg: PickLog, prices: dict[str, tuple[float | None, float]], book: str, price: float) -> None:
+    """El campo "Mejor cuota ahora" del mensaje principal, al día: sigue a la cuota y se quita si ya no mejora la de salida."""
+    if not (url := _webhook(PICK_CHANNELS[lg.sport])):
+        return
+    value = None
+    if price > lg.price + 0.005:
+        worth = "Sigue valiendo" in _rise_text(session, lg, prices, book, price)  # lo mismo que dice el mensaje de dentro
+        value = f"**{_c(price)} en {book}** (salió a {_c(lg.price)} en {lg.bookmaker})" + (
+            f" · ✅ sigue valiendo (mínimo {_c(lg.min_price)})" if worth else " · ⚠️ con cuidado: mira el hilo")
+    key = f"risenow:{lg.id}:{value or '-'}"  # lo que enseña ahora el mensaje: solo se edita si cambia
+    row = session.scalar(select(AlertSent).where(AlertSent.key.like(f"risenow:{lg.id}:%")))
+    if row and row.key == key:
+        return
+    if discord.set_field(url, lg.message_id, BEST_FIELD, f"{BEST_FIELD} ahora", value,
+                         thread_id=lg.channel_id if lg.channel_id == lg.message_id else None):
+        if row:
+            row.key = key
+            session.commit()
+        else:
+            _store(session, "PICKS", [key])
+
+
 def explain_rises(now: datetime | None = None) -> int:
     """Si la mejor cuota de un pick abierto sube RISE o más, explica dentro del pick por qué y si sigue valiendo
     (también de los retirados: otra casa puede volver a darle valor). Un aviso por cada nueva subida de RISE."""
@@ -762,22 +784,15 @@ def explain_rises(now: datetime | None = None) -> int:
             PickLog.result.is_(None), PickLog.message_id.is_not(None), Game.start_time > tracking._naive(now))).all()  # fmt: skip
         for lg in open_:
             prices = _line_prices(s, lg, now)
-            if not prices:
-                continue
-            book, (_, price) = max(prices.items(), key=lambda i: i[1][1])
+            book, price = max(((b, p) for b, (_, p) in prices.items()), key=lambda i: i[1], default=("", 0.0))
             done = [float(k.rsplit(":", 1)[1]) for k in s.scalars(select(AlertSent.key).where(AlertSent.key.like(f"rise:{lg.id}:%")))]
-            if price < max([lg.price, *done]) + RISE - 1e-9:
-                continue
-            text = _rise_text(s, lg, prices, book, price)
-            if discord.post_in_thread(lg.channel_id, text):
-                _store(s, "PICKS", [f"rise:{lg.id}:{price:.2f}"])
-                told += 1
-                if url := _webhook(PICK_CHANNELS[lg.sport]):  # y en el mensaje principal, arriba del todo
-                    worth = "Sigue valiendo" in text  # lo mismo que dice el mensaje de dentro
-                    value = f"**{_c(price)} en {book}** (salió a {_c(lg.price)} en {lg.bookmaker})" + (
-                        f" · ✅ sigue valiendo (mínimo {_c(lg.min_price)})" if worth else " · ⚠️ con cuidado: mira el hilo")
-                    discord.set_field(url, lg.message_id, BEST_FIELD, f"{BEST_FIELD} ahora", value,
-                                      thread_id=lg.channel_id if lg.channel_id == lg.message_id else None)
+            if price >= max([lg.price, *done]) + RISE - 1e-9:
+                if discord.post_in_thread(lg.channel_id, _rise_text(s, lg, prices, book, price)):
+                    _store(s, "PICKS", [f"rise:{lg.id}:{price:.2f}"])
+                    done.append(price)
+                    told += 1
+            if done:
+                _show_best(s, lg, prices, book, price)
     return told
 
 
