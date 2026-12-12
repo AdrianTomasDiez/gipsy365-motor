@@ -1,7 +1,7 @@
 // Web de Gipsy365 en la nube (Worker gipsy365-web). Sirve la web (archivos estáticos) y sus datos:
 // - cuentas (/api/auth, /api/me, /api/open-picks) → al Worker gipsy365 por un "service binding" (llamada interna, gratis)
 // - el resto de GET /api/... → el JSON que el motor exporta en cada pasada (bet321/web_export.py) a public/data
-const ACCOUNT = /^\/api\/(auth|me|open-picks)(\/|$)/;
+const ACCOUNT = /^\/api\/(auth|me|open-picks|vip-picks)(\/|$)/;
 
 const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",

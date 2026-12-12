@@ -8,6 +8,15 @@ def test_data_name_matches_the_web_worker():
     assert data_name("/api/arbitrage?") == "7161172d69fc88c37a76.json"
 
 
+def test_vip_payload_matches_the_public_index():
+    from bet321.web_export import vip_payload
+
+    picks = [{"stake": 3, "vip": False}, {"vip": True, "stake": 2, "key": "k"}]
+    out = vip_payload(picks)
+    assert [v["idx"] for v in out] == [1]  # el pick censurado lleva game.id = -(idx + 1)
+    assert out[0]["pick"]["stake"] is None and out[0]["pick"]["key"] == "k"
+
+
 def test_public_export_hides_the_owner():
     bank = {
         "summary": {"user": "123", "name": "dueño", "bank": 195.0},

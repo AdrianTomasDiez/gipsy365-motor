@@ -19,6 +19,7 @@ from sqlalchemy import select
 from bet321.db import SessionLocal
 from bet321.main import app
 from bet321.models import PlayerGameStats
+from bet321.notify import worker
 
 log = logging.getLogger(__name__)
 SPORTS = ("nba", "football")
@@ -63,6 +64,14 @@ def _censor_vip_pick(p: dict, idx: int) -> dict:
     }
 
 
+def vip_payload(picks: list[dict]) -> list[dict]:
+    """Picks VIP sin censura para quien es VIP en la web, con su sitio en la lista pública.
+
+    El pick censurado lleva `game.id = -(idx + 1)`: el navegador cruza las dos listas por ese número.
+    """
+    return [{"idx": i, "pick": p | {"stake": None}} for i, p in enumerate(picks) if p.get("vip")]
+
+
 def _public(url: str, body):
     """Quita tus datos (nombre, id de Discord, euros): la web pública solo enseña el historial del sistema."""
     if url == "/api/picks":
@@ -89,6 +98,7 @@ def export(out: Path) -> int:
         old.unlink()
     client = TestClient(app)  # sin "with": no arranca los hilos del backend
     saved = 0
+    raw: dict[str, object] = {}  # lo que devuelve la API antes de quitar los datos privados
 
     def get(url: str, transform=None):
         nonlocal saved
@@ -96,7 +106,8 @@ def export(out: Path) -> int:
         if r.status_code != 200:
             log.warning("web_export: %s -> %s", url, r.status_code)
             return None
-        body = _public(url, r.json())
+        raw[url] = r.json()
+        body = _public(url, raw[url])
         if transform:
             body = transform(body)
         (out / data_name(url)).write_text(json.dumps(body, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -116,6 +127,9 @@ def export(out: Path) -> int:
             props[p["key"]] = p["game"]["sport"]
         if p["player"]:
             players.add(p["player"]["id"])
+    vips = vip_payload(raw.get("/api/picks") or [])
+    if not worker.vip_picks(vips):
+        log.warning("web_export: no se pudieron mandar los %d picks VIP al Worker", len(vips))
     for s in SPORTS:
         for url in (f"/api/insights?sport={s}", f"/api/news?sport={s}&limit=50", f"/api/arbitrage?sport={s}"):
             get(url)

@@ -51,6 +51,11 @@ def discord_bets(body: dict) -> bool:
     return _call("PUT", "/discord-bets", body) is not None
 
 
+def vip_picks(rows: list[dict]) -> bool:
+    """Picks VIP sin censura para la web: solo los ve quien tiene la condición VIP (el Worker los guarda)."""
+    return not rows or _call("PUT", "/vip-picks", rows) is not None
+
+
 def web_picks(rows: list[dict]) -> bool:
     """Picks enviados y sus resultados para las cuentas de la web (el Worker solo escribe los que cambian)."""
     return not rows or _call("PUT", "/web-picks", rows) is not None
