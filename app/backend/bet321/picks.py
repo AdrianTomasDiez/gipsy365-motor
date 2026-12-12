@@ -326,6 +326,11 @@ def shadow_football(session: Session) -> list[dict]:
             if n_games >= MIN_GAMES and SHADOW_MIN_PRICE <= a["price"] <= SHADOW_MAX_PRICE and _pct(a)["L20"] >= SHADOW_L20]
 
 
+def study_nba(session: Session) -> list[dict]:
+    """Todas las props de la NBA que ahora cumplen la regla (sin quedarse con una por jugador): para tracking.log_study."""
+    return [a for a, n_games in prop_rows(session, "nba") if is_pick(a, n_games)]
+
+
 TEAM_MARKETS = ("h2h","totals", "spreads", "team_totals_home", "team_totals_away")
 
 

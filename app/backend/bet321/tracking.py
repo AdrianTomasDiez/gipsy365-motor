@@ -487,6 +487,56 @@ def log_shadow(session: Session, rows: list[dict], now: datetime) -> int:
     return new
 
 
+# 12/12: ¿es mejor enviar al momento, unas horas antes o justo antes? Los mismos picks de la NBA, en secreto, con la
+# primera cuota que cumple la regla dentro de cada plazo; y lo mismo exigiendo buen precio frente a las demás casas
+STUDY = "estudio:"
+STUDY_WINDOWS = {"36h": timedelta(hours=36), "6h": timedelta(hours=6), "1h": timedelta(hours=1)}
+STUDY_MIN_PRICE = 0.97  # cuota × probabilidad justa (1 = precio justo); en la simulación del 12/12, el mejor corte
+
+
+def log_study(session: Session, rows: list[dict], now: datetime) -> int:
+    """Apunta (con commit) el pick de cada jugador y partido en cada variante: plazo, y plazo + "precio".
+    rows: `picks.study_nba`. En `prudent_ev` va la ventaja frente a la cuota justa del mercado en ese momento."""
+    from bet321.picks import rank  # perezoso: ciclo
+
+    seen = set(session.scalars(select(ValueLog.key).where(ValueLog.key.like(f"{STUDY}%"))))
+    new = 0
+    for a in sorted(rows, key=lambda r: -rank(r)):  # el mejor de cada jugador, primero
+        left = datetime.fromisoformat(a["game"]["start_time"]) - now
+        edge = a["price"] * a["market_prob"] - 1 if a["market_prob"] else None
+        for window, limit in STUDY_WINDOWS.items():
+            if left > limit:
+                continue
+            for variant in (window, f"{window}-precio"):
+                key = f"{STUDY}{variant}:{a['game']['id']}:{a['player']['id']}"
+                if key in seen or (variant != window and (edge is None or edge < STUDY_MIN_PRICE - 1)):
+                    continue
+                seen.add(key)
+                session.add(ValueLog(
+                    key=key, sent_at=now, game_id=a["game"]["id"], sport="nba", market=a["market"],
+                    player_id=a["player"]["id"], stat=a["stat"], side=a["side"], line=a["line"], bookmaker=a["bookmaker"],
+                    price=a["price"], prob=round(a["prob"], 4), score=rank(a), prudent_ev=edge,
+                ))  # fmt: skip
+                new += 1
+    session.commit()
+    return new
+
+
+def study_record(session: Session) -> dict[str, dict]:
+    """Balance de cada variante del estudio a 1 u fija. CLV solo con la probabilidad justa al cierre, para que todas se
+    midan igual (`clv` usa la cuota a secas cuando no la hay, y esa no descuenta el margen)."""
+    groups = defaultdict(list)
+    for lg in session.scalars(select(ValueLog).where(ValueLog.key.like(f"{STUDY}%"), ValueLog.result.in_(("win", "loss")))):
+        groups[lg.key.split(":")[1]].append(lg)
+    out = {}
+    for variant, logs in sorted(groups.items()):
+        won, units = sum(lg.result == "win" for lg in logs), sum(units_profit(lg) for lg in logs)
+        clvs = [lg.price * lg.close_prob - 1 for lg in logs if lg.close_prob]
+        out[variant] = {"won": won, "lost": len(logs) - won, "units": round(units, 2), "roi": units / len(logs),
+                        "clv": _mean(clvs), "clv_n": len(clvs)}  # fmt: skip
+    return out
+
+
 LINEUP_FROM = timedelta(minutes=90)  # las alineaciones salen ~1 h antes: antes no se pregunta a ESPN
 
 
@@ -602,7 +652,8 @@ def settle_values(session: Session, now: datetime | None = None) -> list[ValueLo
 
 def value_record(session: Session) -> dict:
     """Balance de los avisos de value liquidados, a 1 u fija: avisos, acierto, unidades, ROI y CLV."""
-    logs = list(session.scalars(select(ValueLog).where(ValueLog.result.is_not(None), ValueLog.key.not_like(f"{SHADOW}%"))))
+    logs = list(session.scalars(select(ValueLog).where(ValueLog.result.is_not(None), ValueLog.key.not_like(f"{SHADOW}%"),
+                                                        ValueLog.key.not_like(f"{STUDY}%"))))
     decided = [lg for lg in logs if lg.result in ("win", "loss")]
     won = sum(lg.result == "win" for lg in decided)
     units = sum(units_profit(lg) for lg in logs)

@@ -706,3 +706,29 @@ def test_streak_pick_is_not_born_below_its_min_price():
 
     pick = with_min_price({"price": 1.80, "prob": 0.62, "market_prob": 0.52})
     assert round(1 / tracking.conservative_prob(pick), 2) < pick["price"]
+
+
+def test_timing_study_logs_each_window_once_and_apart(session):
+    _setup(session, score=(110, 100), start=NOW)
+    session.add(PlayerGameStats(player_id=1, game_id=1, team_id=1, stats={"pts": 12}))
+
+    def row(price, l20=0.75, line=8.5):
+        bet = _bet("player_points", "over", line, {"id": 1})
+        return {**bet, "game": {**bet["game"], "start_time": NOW.isoformat()}, "stat": "pts", "price": price, "prob": 0.65,
+                "market_prob": 0.55, "edge": 0.1, "rates": [("L20", l20 * 20, 20)]}
+
+    def variants():
+        return {lg.key.split(":")[1]: (lg.price, lg.line) for lg in session.scalars(select(tracking.ValueLog))}
+
+    log = tracking.log_study
+    assert log(session, [row(1.70, 0.7, 9.5), row(1.65)], NOW - timedelta(hours=20)) == 1  # mal precio: solo "36h"
+    assert variants() == {"36h": (1.65, 8.5)}  # uno por jugador: el de mejor racha
+    assert log(session, [row(1.80)], NOW - timedelta(hours=5)) == 3  # buen precio (0,99)
+    assert log(session, [row(1.80)], NOW - timedelta(hours=4)) == 0
+    assert log(session, [row(1.60)], NOW - timedelta(minutes=30)) == 1
+    assert variants() == {"36h": (1.65, 8.5), "36h-precio": (1.80, 8.5), "6h": (1.80, 8.5), "6h-precio": (1.80, 8.5),
+                          "1h": (1.60, 8.5)}
+    assert len(tracking.settle_values(session, NOW)) == 5
+    assert tracking.value_record(session)["n"] == 0  # no cuenta en el repaso del value
+    r = tracking.study_record(session)["36h"]
+    assert (r["won"], r["lost"], r["units"], r["clv"]) == (1, 0, 0.65, None)
