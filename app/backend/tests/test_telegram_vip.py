@@ -54,6 +54,42 @@ def test_select_vip_skips_low_ev_and_seen():
     assert alerts.select_vip(None, [("k1", 1.0, good)], {f"vip:nba:{day}"}) == []
 
 
+def test_vip_waits_until_6h_before_the_first_game(session):
+    # 13/12/2026: el VIP de la jornada se decide 6 h antes de su primer partido, con todos los candidatos de entonces
+    from datetime import timedelta
+
+    from bet321.models import Game, Team
+
+    first = datetime(2026, 12, 11, 0, 0, tzinfo=UTC)  # 1:00 en Madrid: jornada del 10/12
+    session.add_all([Team(id=1, sport="nba", league="nba", name="A", short_name="A"),
+                     Team(id=2, sport="nba", league="nba", name="B", short_name="B")])
+    session.flush()
+    session.add_all([Game(id=1, sport="nba", league="nba", start_time=first, home_team_id=1, away_team_id=2, status="scheduled"),
+                     Game(id=2, sport="nba", league="nba", start_time=first + timedelta(hours=3), home_team_id=2,
+                          away_team_id=1, status="scheduled")])
+    session.commit()
+    day = alerts.matchday(first)
+    early = alerts.vip_ready(session, first - timedelta(hours=10))
+    late = alerts.vip_ready(session, first - timedelta(hours=6))
+    assert not early("nba", day) and late("nba", day)
+    assert late("football", day)  # sin partidos conocidos: no se espera
+    good = _sample_pick(prob=0.74)
+    assert alerts.select_vip(None, [("k1", 1.0, good)], set(), early) == []
+    assert [k for k, _, _ in alerts.select_vip(None, [("k1", 1.0, good)], set(), late)] == ["k1"]
+
+
+def test_vip_candidates_are_held_back_until_the_decision(monkeypatch):
+    # antes de la hora de decidir, un pick de +8 % no sale en el canal público ni en el VIP; el resto sí
+    good, normal = _sample_pick(prob=0.74, pid=1), _sample_pick(prob=0.53, pid=2)
+    monkeypatch.setattr(alerts, "candidates", lambda s: {"PICKS_NBA": [("k-good", 2.0, good), ("k-normal", 1.0, normal)]})
+    monkeypatch.setattr(alerts.tracking, "pick_units", lambda s, p: 1.0)
+    monkeypatch.setattr(alerts, "vip_ready", lambda s: lambda sport, day: False)
+    assert alerts.send_alerts(dry_run=True) == {"PICKS_NBA": ["k-normal"]}
+    monkeypatch.setattr(alerts, "vip_ready", lambda s: lambda sport, day: True)
+    out = alerts.send_alerts(dry_run=True)
+    assert out["VIP_PRIVATE"] == ["k-good"] and out["PICKS_NBA"] == ["k-normal"]
+
+
 def test_telegram_texts_and_jornada_summary():
     now = datetime(2026, 12, 10, 12, tzinfo=UTC)
     p = _sample_pick(prob=0.74)

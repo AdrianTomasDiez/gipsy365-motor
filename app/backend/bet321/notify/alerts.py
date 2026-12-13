@@ -46,6 +46,11 @@ VIP_MIN_EV = 0.08  # mínimo de EV estadístico real para salir como Pick VIP de
 VIP_MULTI_MIN_EV = 0.15  # si hay casi empate por encima de este EV, pueden entrar hasta 3 VIP
 VIP_TIE_GAP = 0.015  # diferencia máxima de EV respecto al nº1 para entrar en el empate VIP
 VIP_MAX_PER_SPORT = 3
+# 13/12/2026: el VIP se decide 6 h antes del primer partido de la jornada (antes: el primer pick con +8 %, que casi
+# siempre era del primer partido con cuotas). Hasta entonces los candidatos (+8 %) no se publican: como los picks se
+# recalculan en cada pasada con la cuota de ese momento, al decidir se comparan todos con su cuota de ahora.
+# Simulación con 16 jornadas: decidir pronto −2,1 u; 6 h antes +4,1 u (muestra pequeña: medirlo).
+VIP_DECIDE_BEFORE = timedelta(hours=6)
 
 
 def _key(kind: str, item: dict, *extra) -> str:
@@ -164,14 +169,33 @@ def _vip_ev(pick: dict) -> float:
     return pick["prob"] * pick["price"] - 1
 
 
-def select_vip(session, items: list[tuple[str, float, dict]], seen: set[str]) -> list[tuple[str, float, dict]]:
-    """Elige 1 (o hasta 3 si hay casi empate muy bueno) picks VIP por deporte y jornada, ordenados por EV real."""
+def vip_ready(session, now: datetime | None = None):
+    """(deporte, jornada) -> ¿ya se puede decidir su VIP? Sí desde VIP_DECIDE_BEFORE antes de su primer partido."""
+    now = now or datetime.now(UTC)
+    firsts: dict[tuple[str, date], datetime] = {}
+    rows = session.execute(select(Game.sport, Game.start_time).where(
+        Game.start_time > tracking._naive(now - timedelta(days=1)), Game.start_time < tracking._naive(now + timedelta(days=3))))
+    for sport, start in rows:
+        start = start.replace(tzinfo=UTC) if start.tzinfo is None else start
+        k = (sport, matchday(start))
+        firsts[k] = min(firsts.get(k, start), start)
+
+    def ready(sport: str, day: date) -> bool:
+        first = firsts.get((sport, day))
+        return first is None or now >= first - VIP_DECIDE_BEFORE
+
+    return ready
+
+
+def select_vip(session, items: list[tuple[str, float, dict]], seen: set[str], ready=None) -> list[tuple[str, float, dict]]:
+    """Elige 1 (o hasta 3 si hay casi empate muy bueno) picks VIP por deporte y jornada, ordenados por EV real.
+    Con `ready` (ver vip_ready), solo las jornadas cuya hora de decidir ya llegó."""
     by_day = defaultdict(list)
     for key, score, pick in sorted(items, key=lambda i: (-_vip_ev(i[2]), -i[1])):
         by_day[(pick["game"]["sport"], matchday(pick["game"]["start_time"]))].append((key, score, pick))
     chosen = []
     for (sport, day), group in by_day.items():
-        if f"vip:{sport}:{day}" in seen:
+        if f"vip:{sport}:{day}" in seen or (ready and not ready(sport, day)):
             continue
         best_ev = _vip_ev(group[0][2])
         if best_ev < VIP_MIN_EV:
@@ -231,14 +255,14 @@ def no_vip_notice(now: datetime | None = None) -> int:
     return sent
 
 
-def _send_vip(session, found_now: dict, seen: set[str], moved: set[str], used: dict, dry_run: bool) -> set[str]:
+def _send_vip(session, found_now: dict, seen: set[str], moved: set[str], used: dict, dry_run: bool, ready=None) -> set[str]:
     """Reserva y envía los picks VIP a Telegram VIP (tarjeta dorada), Telegram público (teaser) y #vip-privado en Discord."""
     vip_keys: set[str] = set()
     now = datetime.now(UTC)
     vip_url = _webhook("VIP_PRIVATE")
     for channel in PICK_CHANNELS.values():
         items = [i for i in found_now.get(channel, []) if i[0] not in seen and i[0] not in moved]
-        for key, _, pick in select_vip(session, items, seen):
+        for key, _, pick in select_vip(session, items, seen, ready):
             pick["units"] = tracking.pick_units(s := session, pick)
             day = matchday(pick["game"]["start_time"])
             strong = _vip_ev(pick) >= STRONG_EV
@@ -279,11 +303,21 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
         if not dry_run:
             moved |= _stale(s, found_now)
         used = _units_by_matchday(s)
-        vip_keys = _send_vip(s, found_now, seen, moved, used, dry_run)
+        ready = vip_ready(s)
+        vip_keys = _send_vip(s, found_now, seen, moved, used, dry_run, ready)
         if dry_run and vip_keys:
             result["VIP_PRIVATE"] = sorted(vip_keys)
+
+        def held(channel: str, pick: dict) -> bool:
+            """Candidato a VIP de una jornada aún sin decidir: no se publica (sale en la pasada que decida)."""
+            if channel not in PICK_CHANNELS.values() or _vip_ev(pick) < VIP_MIN_EV:
+                return False
+            sport, day = pick["game"]["sport"], matchday(pick["game"]["start_time"])
+            return f"vip:{sport}:{day}" not in seen and not ready(sport, day)
+
         for channel, items in found_now.items():
-            items = sorted((i for i in items if i[0] not in seen and i[0] not in moved and i[0] not in vip_keys), key=lambda i: -i[1])
+            items = sorted((i for i in items if i[0] not in seen and i[0] not in moved and i[0] not in vip_keys
+                            and not held(channel, i[2])), key=lambda i: -i[1])  # fmt: skip
             if channel in PICK_CHANNELS.values():  # los de más ventaja hasta el tope de unidades de la jornada
                 shown = []
                 for item in items:
