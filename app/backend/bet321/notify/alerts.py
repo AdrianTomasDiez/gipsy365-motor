@@ -12,7 +12,7 @@ from bet321.analysis.value import SPANISH_BOOKS
 from bet321 import links
 from bet321.collectors import moviodds
 from bet321.db import Base, SessionLocal, engine
-from bet321.models import AlertSent, Game, Injury, Odds, PickLog, Player, Team
+from bet321.models import AlertSent, Game, Injury, Odds, OwnBet, PickLog, Player, Team
 from bet321.notify import card, discord, images, telegram, worker
 from bet321.odds_api import (
     FOOTBALL_PROP_STATS,
@@ -1055,7 +1055,8 @@ def _clean_old(channel: str, now: datetime, days: int) -> list[str]:
     r = cid and discord._bot("GET", f"/channels/{cid}/messages?limit=100")
     if r is None or not r.is_success:
         return []
-    old = [m for m in r.json() if datetime.fromisoformat(m["timestamp"]) < now - timedelta(days=days)]
+    # el botón "➕ Apuesta propia" (own_bets.post_button) se queda siempre: solo se publica una vez
+    old = [m for m in r.json() if datetime.fromisoformat(m["timestamp"]) < now - timedelta(days=days) and "own:new" not in str(m.get("components"))]
     return [m["id"] for m in old if discord.delete_message(url, m["id"])]
 
 
@@ -1177,7 +1178,17 @@ def panel_embeds(s, user: str, now: datetime | None = None) -> list[dict]:
          "footer": discord.FOOTER},
         {"title": "🎯 Picks abiertos sin marcar", "color": discord.PICK,
          "description": _open_picks(s, mine, now) or "Ningún pick abierto ahora mismo."},
-    ]  # fmt: skip
+    ] + ([_own_embed(s, user, now)] if euros else [])  # fmt: skip
+
+
+def _own_embed(s, user: str, now: datetime) -> dict:
+    """Apuestas propias (fuera de los picks): las pendientes y lo ganado con ellas. Ya cuentan en la banca."""
+    bets = s.scalars(select(OwnBet).where(OwnBet.user_id == user).order_by(OwnBet.created_at)).all()
+    monday = tracking._naive(tracking.week_start(now))
+    week = sum(tracking.own_profit(b) for b in bets if b.settled_at and b.settled_at.replace(tzinfo=None) >= monday)
+    lines = [f"Esta semana {discord._eur(week, True)} · Total {discord._eur(sum(map(tracking.own_profit, bets)), True)}"]
+    lines += [f"· {b.book} · {b.what} @ {_c(b.price)} · {discord._eur(b.stake)}" for b in bets if b.result is None]
+    return {"title": "🧾 Apuestas propias", "color": discord.SUMMARY, "description": "\n".join(lines)[:1500]}  # el mensaje entero no puede pasar de 6000
 
 
 def _panel(s, user: str, url: str, repost: bool = False) -> bool:

@@ -197,6 +197,22 @@ class PickBet(Base):
     placed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class OwnBet(Base):
+    """Apuesta propia de una persona fuera de los picks (botón "➕ Apuesta propia" de Discord): cuenta en su banca real."""
+
+    __tablename__ = "own_bets"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)  # el id de la fila en D1 (Worker)
+    user_id: Mapped[str]  # id de Discord de una persona de tracking.BETTORS con euros
+    book: Mapped[str]
+    what: Mapped[str]
+    price: Mapped[float]
+    stake: Mapped[float]
+    result: Mapped[str | None]  # win / loss / void; None = pendiente
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Combo(Base):
     """Combinada "fun bet" del día (Winamax): borrador en el canal privado y, al publicarla, la cuota final."""
 

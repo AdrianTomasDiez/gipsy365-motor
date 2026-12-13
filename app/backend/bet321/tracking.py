@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from bet321.analysis.insights import hits
 from bet321.analysis.value import SHARP, devig, fair_probs, net_price, poisson_over, sides_for
-from bet321.models import AlertSent, Game, Odds, PickBet, PickLog, Player, PlayerGameStats, ValueLog
+from bet321.models import AlertSent, Game, Odds, OwnBet, PickBet, PickLog, Player, PlayerGameStats, ValueLog
 from bet321.notify.card import stat_value
 from bet321.notify.discord import MARKETS, PROPS, bet_text
 from bet321.odds_api import FOOTBALL_PROP_STATS, PROP_STATS
@@ -62,7 +62,42 @@ def bank(session: Session, user: str = OWNER, before: datetime | None = None) ->
     query = _bets(session, user).where(PickLog.result.is_not(None))
     if before is not None:
         query = query.where(PickLog.settled_at < _naive(before))
-    return start + sum(euros_profit(b, lg) for b, lg in session.execute(query))
+    own = select(OwnBet).where(OwnBet.user_id == user, OwnBet.settled_at.is_not(None))
+    if before is not None:
+        own = own.where(OwnBet.settled_at < _naive(before))
+    return start + sum(euros_profit(b, lg) for b, lg in session.execute(query)) + sum(map(own_profit, session.scalars(own)))
+
+
+def own_profit(b: OwnBet) -> float:
+    return round(b.stake * (b.price - 1), 2) if b.result == "win" else (-b.stake if b.result == "loss" else 0.0)
+
+
+def apply_own_bets(session: Session, rows: list[dict], now: datetime | None = None) -> int:
+    """Apuestas propias del Worker (botón "➕ Apuesta propia"): crea, cambia o borra ("deleted") por id. Solo
+    personas de BETTORS con euros. Devuelve cuántas cambian."""
+    now = now or datetime.now(UTC)
+    changed = 0
+    for r in rows:
+        user = r.get("discord_id")
+        if user not in BETTORS or BETTORS[user].get("bank") is None:
+            continue
+        bet = session.get(OwnBet, r["id"])
+        if r.get("result") == "deleted":
+            if bet:
+                session.delete(bet)
+                changed += 1
+            continue
+        if bet is None:
+            bet = OwnBet(id=r["id"], created_at=datetime.fromisoformat(r["created_at"]).astimezone(UTC))
+            session.add(bet)
+        before = (bet.user_id, bet.book, bet.what, bet.price, bet.stake, bet.result)
+        if bet.result != r.get("result"):
+            bet.settled_at = now if r.get("result") else None
+        bet.user_id, bet.book, bet.what, bet.price, bet.stake, bet.result = (
+            user, r["book"], r["what"], float(r["price"]), float(r["stake"]), r.get("result"))
+        changed += before != (bet.user_id, bet.book, bet.what, bet.price, bet.stake, bet.result)
+    session.commit()
+    return changed
 
 
 def week_start(now: datetime) -> datetime:
@@ -80,7 +115,9 @@ def staked_today(session: Session, now: datetime, user: str = OWNER) -> float:
     midnight = now.astimezone(MADRID).replace(hour=0, minute=0, second=0, microsecond=0)
     query = select(func.coalesce(func.sum(PickBet.stake), 0.0)).where(PickBet.user_id == user,
                                                                      PickBet.placed_at >= _naive(midnight))  # fmt: skip
-    return session.scalar(query)
+    own = select(func.coalesce(func.sum(OwnBet.stake), 0.0)).where(OwnBet.user_id == user,
+                                                                  OwnBet.created_at >= _naive(midnight))  # fmt: skip
+    return session.scalar(query) + session.scalar(own)  # lo apostado por su cuenta también es dinero real del día
 
 
 def euros_for(session: Session, user: str, units: float, now: datetime) -> float | None:

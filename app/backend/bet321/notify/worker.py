@@ -70,3 +70,13 @@ def ack_bet_edits(edits: list[dict]) -> bool:
     """Borra del Worker las ediciones ya aplicadas (las que se corrigieron entre medias se quedan para la siguiente)."""
     keys = [{k: e[k] for k in ("pick_id", "discord_id", "updated_at")} for e in edits]
     return not keys or _call("DELETE", "/bet-edits", keys) is not None
+
+
+def own_bets() -> list[dict] | None:
+    """Apuestas propias apuntadas con el botón "➕ Apuesta propia" (nuevas o cambiadas). None si no responde."""
+    return _call("GET", "/own-bets")
+
+
+def ack_own_bets(rows: list[dict]) -> bool:
+    """Marca en el Worker las apuestas propias ya guardadas (las que cambiaron entre medias se quedan pendientes)."""
+    return not rows or _call("DELETE", "/own-bets", rows) is not None
