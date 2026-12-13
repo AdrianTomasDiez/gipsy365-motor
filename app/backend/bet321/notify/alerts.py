@@ -480,7 +480,8 @@ def _post_star(session, sent: list[tuple[str, dict]]) -> None:
         star = "STAR_NBA" if sport == "nba" else "STAR_FOOTBALL"
         if session.scalar(select(AlertSent.id).where(AlertSent.key == key)) or not (url := _webhook(star)):
             continue
-        channel, pick = max(items, key=lambda i: rank(i[1]))
+        best = max(items, key=lambda i: rank(i[1]))
+        channel, pick = best
         embed = discord.pick_embed(pick) | {"title": f"⭐ PICK ESTRELLA · {discord.bet_text(pick)}"}
         if where := discord.send_one(url, embed, _image(session, channel, pick)):
             # un canal, una estrella: la de la jornada anterior se borra (ya se jugó)
@@ -489,6 +490,16 @@ def _post_star(session, sent: list[tuple[str, dict]]) -> None:
                     session.execute(delete(AlertSent).where(AlertSent.key == old))
             mine = [f"star-of:{pick['log_id']}:{sport}:{day}:{where[1]}"] if pick.get("log_id") else []
             _store(session, star, [key, f"star-msg:{sport}:{where[1]}", *mine])
+            if rest := [i for i in items if i is not best]:
+                # el nº2, para responder en X: un fallo aquí no toca la estrella, que ya está publicada.
+                # Import perezoso: x_replies importa este módulo
+                try:
+                    from bet321.notify import x_replies
+
+                    x_replies.send_second(session, *max(rest, key=lambda i: rank(i[1])), sport, day)
+                except Exception:
+                    session.rollback()
+                    log.exception("Second pick for X failed")
 
 
 def _drop_star(session, lg: PickLog) -> None:

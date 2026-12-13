@@ -293,7 +293,8 @@ def tick(now: datetime | None = None) -> list[str]:
         sch._step(sch.rss.sync_news)
         _mark(news)
     sch._step(bajas.send)  # 🚑 oportunidad por baja: compañeros a los que sin él les va mucho mejor
-    sch._step(x_replies.send)  # 💬 respuestas listas para X con el dato de la baja (en #tweets-nba)
+    sch._step(x_replies.send)  # 💬 respuestas listas para X con el dato de la baja (en #x-replies)
+    sch._step(x_replies.send_streaks)  # 💬 y con las rachas de los que juegan hoy
     sch._step(alerts.withdraw_lost)  # antes de los picks nuevos: los retirados dejan hueco
     sch._step(alerts.restore_back)  # y los retirados que vuelven a valer se destachan
     sch._step(alerts.explain_rises)  # si la cuota de un pick sube: por qué y si sigue valiendo

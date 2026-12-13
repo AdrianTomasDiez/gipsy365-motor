@@ -744,19 +744,30 @@ def blur(png: bytes, radius: int = 30) -> bytes:
 
 def render_absence(name: str, mate: str, without: float, with_: float, n: int, photo=None, stat: str = "PTS") -> bytes:
     """Dato de una baja para responder en X (1200x675): media de `name` sin `mate` frente a con él."""
+    return _render_compare("Dato de la baja", name, f"SIN {mate}", f"{n} partidos sin él esta temporada",
+                           (f"{stat} SIN ÉL", f"{stat} CON ÉL"), without, with_, photo)  # fmt: skip
+
+
+def render_streak(name: str, hot: bool, last: float, season: float, rival: str, photo=None) -> bytes:
+    """Racha de un jugador para responder en X (1200x675): media de sus últimos 5 partidos frente a la de la temporada."""
+    return _render_compare("Racha caliente" if hot else "Racha fría", name, f"HOY CONTRA {rival}",
+                           "Últimos 5 partidos frente a la temporada", ("PTS ÚLT. 5", "PTS TEMPORADA"), last, season, photo)  # fmt: skip
+
+
+def _render_compare(title: str, name: str, sub: str, note: str, labels: tuple[str, str], a: float, b: float, photo) -> bytes:
     W, H, m = 1200, 675, 48
     img = _background(W, H)
     d = ImageDraw.Draw(img)
-    _header(img, W, m, "Dato de la baja")
+    _header(img, W, m, title)
     _circle_photo(img, photo, m + 110, 250, 110)
     nx = m + 260
     s, f = _fit_size(d, _clean(name).upper(), (46, 40, 34), W - nx - m)
     _ntext(img, (nx, 200), s, f, ORANGE, ORANGE_CORE, "lm")
-    s, f = _fit_size(d, _clean(f"SIN {mate}").upper(), (34, 30, 26), W - nx - m, "Bold Condensed")
+    s, f = _fit_size(d, _clean(sub).upper(), (34, 30, 26), W - nx - m, "Bold Condensed")
     _ntext(img, (nx, 275), s, f, N_RED, N_RED_CORE, "lm", wide=8, near=3)
-    _text(img, (nx + 2, 322), f"{n} partidos sin él esta temporada", _nfont(22, "SemiBold"), DIM, "lm")
-    tiles = [(f"{stat} SIN ÉL", without, N_GREEN, N_GREEN_CORE), (f"{stat} CON ÉL", with_, EDGE, EDGE_CORE),
-             ("DIFERENCIA", without - with_, N_GREEN, N_GREEN_CORE)]  # fmt: skip
+    _text(img, (nx + 2, 322), note, _nfont(22, "SemiBold"), DIM, "lm")
+    diff = (N_GREEN, N_GREEN_CORE) if a >= b else (N_RED, N_RED_CORE)
+    tiles = [(labels[0], a, N_GREEN, N_GREEN_CORE), (labels[1], b, EDGE, EDGE_CORE), ("DIFERENCIA", a - b, *diff)]
     tw = (W - 2 * m - 2 * 18) / 3
     for i, (label, value, c, core) in enumerate(tiles):
         x0 = m + i * (tw + 18)
