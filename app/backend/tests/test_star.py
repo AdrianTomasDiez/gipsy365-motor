@@ -27,6 +27,21 @@ def test_star_is_the_best_pick_of_each_matchday_once(session, monkeypatch):
     assert posts[-1] == "⭐ PICK ESTRELLA · edge 0.4" and deleted == ["m1"]
 
 
+def test_star_is_chosen_without_a_star_channel(session, monkeypatch):
+    # 13/12/2026: los canales de estrella se borraron; la ⭐ se sigue eligiendo (pick nº1 y nº2 para X) sin publicarla
+    monkeypatch.delenv("DISCORD_WEBHOOK_STAR_NBA", raising=False)
+    monkeypatch.setattr(alerts.discord, "send_one", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no publica")))
+    seconds = []
+    from bet321.notify import x_replies
+
+    monkeypatch.setattr(x_replies, "send_second", lambda s, channel, pick, sport, day: seconds.append(pick["edge"]))
+    alerts._post_star(session, [("PICKS_NBA", {**_pick(0.10), "log_id": 7}), ("PICKS_NBA", _pick(0.21))])
+    keys = set(session.scalars(alerts.select(alerts.AlertSent.key)))
+    assert "star:nba:2026-12-01" in keys and seconds == [0.10]
+    alerts._post_star(session, [("PICKS_NBA", _pick(0.30))])  # misma jornada: ya hay estrella
+    assert seconds == [0.10]
+
+
 def _tweet_mocks(monkeypatch, sent):
     ids = itertools.count(1)
     monkeypatch.setenv("DISCORD_WEBHOOK_TWEETS_NBA", "https://discord.test/tweets-nba")

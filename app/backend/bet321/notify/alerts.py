@@ -34,6 +34,7 @@ SUREBET_MIN_PROFIT = 0.25  # el usuario: solo las que de verdad compensan (10 �
 MAX_PER_CHANNEL = 10
 MADRID = ZoneInfo("Europe/Madrid")
 CHANNELS = {"nba": "NBA_VALUE", "football": "FOOTBALL_VALUE"}
+VALUE_ALERTS = False  # 13/12/2026: el usuario borró los canales de value (no los apostaba); True para volver a enviarlos
 PICK_CHANNELS = {"nba": "PICKS_NBA", "football": "PICKS_FOOTBALL"}
 # tope de los picks por jornada (ver matchday) sumando NBA y fútbol, en unidades (1 u = 1 % de la banca): hasta el 10 %
 # de la banca; por encima, hasta el 20 %, solo los muy buenos, para no dejar pasar uno así que salga por la tarde (01/12)
@@ -68,7 +69,7 @@ def candidates(session) -> dict[str, list[tuple[str, float, dict]]]:
 
 
 def _candidates(session, out: defaultdict) -> dict:
-    for bet in value_bets(session, min_ev=VALUE_MIN_EV):  # solo partidos no empezados, como el feed
+    for bet in value_bets(session, min_ev=VALUE_MIN_EV) if VALUE_ALERTS else []:  # solo partidos no empezados
         if bet["n_books"] < MIN_BOOKS or 1 / bet["fair_price"] < MIN_PROB:
             continue
         # nombre exacto: "Winamax (FR)" no se puede apostar desde España; un error de cuota ahí tampoco sirve
@@ -467,8 +468,9 @@ def clean_tweets() -> int:
 
 
 def _post_star(session, sent: list[tuple[str, dict]]) -> None:
-    """⭐ El mejor pick de cada jornada y deporte (el de más ventaja entre los enviados), solo, en #estrella-nba o
-    #estrella-futbol; uno por jornada y deporte.
+    """⭐ El mejor pick de cada jornada y deporte (el de más ventaja entre los enviados); uno por jornada y deporte.
+    Cuenta como pick nº1 (tracking) y de aquí sale el nº2 para X. Desde el 13/12/2026 no hay canales de estrella: se
+    elige igual pero no se publica (si vuelve a existir DISCORD_WEBHOOK_STAR_*, se publica allí).
 
     shortcut: elige entre los picks de la primera tanda de la jornada; si luego sale uno mejor, no lo cambia.
     """
@@ -478,15 +480,16 @@ def _post_star(session, sent: list[tuple[str, dict]]) -> None:
     for (sport, day), items in by_day.items():
         key = f"star:{sport}:{day}"
         star = "STAR_NBA" if sport == "nba" else "STAR_FOOTBALL"
-        if session.scalar(select(AlertSent.id).where(AlertSent.key == key)) or not (url := _webhook(star)):
+        if session.scalar(select(AlertSent.id).where(AlertSent.key == key)):
             continue
         best = max(items, key=lambda i: rank(i[1]))
         channel, pick = best
-        embed = discord.pick_embed(pick) | {"title": f"⭐ PICK ESTRELLA · {discord.bet_text(pick)}"}
-        if where := discord.send_one(url, embed, _image(session, channel, pick)):
+        url = os.environ.get(f"DISCORD_WEBHOOK_{star}")  # sin _webhook: que falte es lo normal, no un aviso
+        title = {"title": f"⭐ PICK ESTRELLA · {discord.bet_text(pick)}"} if url else {}
+        if where := (discord.send_one(url, discord.pick_embed(pick) | title, _image(session, channel, pick)) if url else (None, "0")):
             # un canal, una estrella: la de la jornada anterior se borra (ya se jugó)
             for old in list(session.scalars(select(AlertSent.key).where(AlertSent.key.like(f"star-msg:{sport}:%")))):
-                if discord.delete_message(url, old.rsplit(":", 1)[-1]):
+                if not url or discord.delete_message(url, old.rsplit(":", 1)[-1]):
                     session.execute(delete(AlertSent).where(AlertSent.key == old))
             mine = [f"star-of:{pick['log_id']}:{sport}:{day}:{where[1]}"] if pick.get("log_id") else []
             _store(session, star, [key, f"star-msg:{sport}:{where[1]}", *mine])
@@ -506,8 +509,8 @@ def _drop_star(session, lg: PickLog) -> None:
     """Si el pick retirado era la ⭐ de su jornada, la estrella se borra y la jornada puede tener otra."""
     for key in list(session.scalars(select(AlertSent.key).where(AlertSent.key.like(f"star-of:{lg.id}:%")))):
         _, _, sport, day, mid = key.split(":")
-        url = _webhook("STAR_NBA" if sport == "nba" else "STAR_FOOTBALL")
-        if url and discord.delete_message(url, mid):
+        url = os.environ.get("DISCORD_WEBHOOK_STAR_NBA" if sport == "nba" else "DISCORD_WEBHOOK_STAR_FOOTBALL")
+        if not url or discord.delete_message(url, mid):  # sin canal de estrella solo hay que olvidarla
             gone = [key, f"star-msg:{sport}:{mid}", f"star:{sport}:{day}"]
             session.execute(delete(AlertSent).where(AlertSent.key.in_(gone)))
             session.commit()
@@ -893,6 +896,8 @@ def _value_text(book: str, sent: float, fair: float, now: float | None) -> str:
 def update_values(now: datetime | None = None) -> int:
     """Avisos de value aún no empezados: si la cuota de su casa cambia (o la quita), se dice encima del aviso.
     Los avisos salen en cuanto se ven (el usuario, 06/12: mejor tener margen y comprobarla él)."""
+    if not VALUE_ALERTS:
+        return 0
     now = now or datetime.now(UTC)
     edited = 0
     with SessionLocal() as s:
@@ -1044,7 +1049,8 @@ def clean_channels(now: datetime | None = None) -> int:
                 gone += 1
         s.commit()
     # ⭐ estrella: respaldo por si una se queda colgada (lo normal es que la borre la estrella siguiente)
-    retention = [*((channel, ALERT_DAYS) for channel in (*CHANNELS.values(), "SUREBETS", "STAR_NBA", "STAR_FOOTBALL")),
+    retention = [*((channel, ALERT_DAYS) for channel in ("SUREBETS", *(CHANNELS.values() if VALUE_ALERTS else ()),
+                                                         *(c for c in ("STAR_NBA", "STAR_FOOTBALL") if os.environ.get(f"DISCORD_WEBHOOK_{c}")))),
                  *((who["channel"], BALANCE_DAYS) for who in tracking.BETTORS.values())]  # fmt: skip
     removed = [mid for channel, days in retention for mid in _clean_old(channel, now, days)]
     gone += len(removed)
