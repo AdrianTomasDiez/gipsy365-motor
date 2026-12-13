@@ -397,6 +397,11 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
             except Exception:  # solo es para medir: nunca debe parar la pasada
                 s.rollback()
                 log.exception("NBA study and test picks failed")
+            try:
+                tracking.log_line_errors(s, datetime.now(UTC))
+            except Exception:  # solo es para medir: nunca debe parar la pasada
+                s.rollback()
+                log.exception("NBA line errors failed")
     return result
 
 

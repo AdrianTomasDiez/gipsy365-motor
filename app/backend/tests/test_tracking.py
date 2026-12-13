@@ -787,3 +787,37 @@ def test_telegram_keeps_one_summary_per_day(session, monkeypatch):
     assert alerts.post_history(session, [lg]) and dropped == [101]  # el resumen de antes se borra
     keys = set(session.scalars(select(AlertSent.key).where(AlertSent.key.like("tg-history:%"))))
     assert len(keys) == 1 and next(iter(keys)).endswith(":102")
+
+
+def test_line_error_backs_the_side_its_odd_line_favours():
+    even = {"over": 1.9, "under": 1.9}
+    books = {"Pinnacle": {30.5: even}, "Bet365": {30.5: even}, "Betway": {30.5: even},
+             "Winamax": {28.5: {"over": 1.9, "under": 1.9}}}  # dos puntos más baja: el más está regalado
+    [e] = tracking.line_errors(books)
+    assert (e["bookmaker"], e["line"], e["side"], e["consensus"]) == ("Winamax", 28.5, "over", 30.5)
+    assert e["prob"] > 0.6 and e["ev"] > 0.1
+    assert tracking.line_errors({k: v for k, v in books.items() if k != "Betway"}) == []  # pocas casas: sin consenso
+
+
+def test_line_errors_are_logged_once_in_secret(session):
+    from bet321.models import Odds, Team
+
+    now = datetime(2026, 12, 13, 18, tzinfo=UTC)
+    session.add_all([Team(id=1, sport="nba", league="nba", name="A", short_name="A"),
+                     Team(id=2, sport="nba", league="nba", name="B", short_name="B")])
+    session.flush()
+    session.add(Player(id=1, name="P", team_id=1))
+    session.add(Game(id=1, sport="nba", league="nba", start_time=(now + timedelta(hours=3)).replace(tzinfo=None),
+                     home_team_id=1, away_team_id=2, status="scheduled"))
+    session.flush()
+    at = (now - timedelta(minutes=10)).replace(tzinfo=None)
+    for book, line in (("Pinnacle", 30.5), ("Bet365", 30.5), ("Betway", 30.5), ("Winamax", 28.5)):
+        for side in ("over", "under"):
+            session.add(Odds(game_id=1, market="player_points", player_id=1, line=line, side=side, bookmaker=book,
+                             price=1.9, fetched_at=at))
+    session.commit()
+    assert tracking.log_line_errors(session, now) == 1
+    assert tracking.log_line_errors(session, now) == 0  # la cuota de la primera vez
+    lg = session.scalar(select(ValueLog).where(ValueLog.key.like("linea:%")))
+    assert (lg.bookmaker, lg.side, lg.line, lg.stat, lg.score) == ("Winamax", "over", 28.5, "pts", 30.5)
+    assert tracking.log_line_errors(session, now - timedelta(hours=3)) == 0  # aún lejos del partido

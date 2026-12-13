@@ -9,13 +9,14 @@ import json
 from collections import defaultdict
 import os
 from datetime import UTC, datetime, timedelta
+from statistics import NormalDist
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from bet321.analysis.insights import hits
-from bet321.analysis.value import SHARP, devig, fair_probs, net_price, poisson_over, sides_for
+from bet321.analysis.value import BOOK_GROUP, SHARP, SPANISH_BOOKS, devig, fair_probs, net_price, poisson_over, sides_for
 from bet321.models import AlertSent, Game, Odds, OwnBet, PickBet, PickLog, Player, PlayerGameStats, ValueLog
 from bet321.notify.card import stat_value
 from bet321.notify.discord import MARKETS, PROPS, bet_text
@@ -557,6 +558,99 @@ def log_shadow(session: Session, rows: list[dict], now: datetime, prefix: str = 
     session.commit()
     return new
 
+
+
+# 13/12: errores de línea, en secreto. Una casa española con la línea de un prop de la NBA distinta a la de la mayoría:
+# se apunta el lado que esa línea favorece, con la probabilidad justa del consenso trasladada a su línea. En la
+# simulación (72 partidos) solo salió en positivo 3 h antes del partido y con la dispersión realista: se mide aquí
+LINE = "linea:"
+LINE_FROM, LINE_TO = timedelta(hours=2), timedelta(hours=5)  # partidos que empiezan dentro de 2 a 5 h
+LINE_MAX_DIFF = 3  # más lejos ya no es la misma apuesta
+LINE_PHI = 2.0  # varianza = 2 × media: la Poisson (varianza = media) se queda corta y ve valor en todas las alternativas
+
+
+def normal_shift(p_over: float, from_line: float, to_line: float, phi: float = LINE_PHI) -> float:
+    """P(más de to_line) a partir de P(más de from_line), con una normal de varianza phi × media."""
+    def over(mu: float, line: float) -> float:
+        return 1 - NormalDist(mu, (phi * mu) ** 0.5).cdf(line)
+
+    lo, hi = 0.01, 200.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if over(mid, from_line) < p_over else (lo, mid)
+    return over((lo + hi) / 2, to_line)
+
+
+def line_errors(books: dict[str, dict[float, dict[str, float]]]) -> list[dict]:
+    """books: {casa: {línea: {lado: cuota}}} de un prop. Lados que favorece la línea rara de cada casa española,
+    el de más ventaja por casa: {bookmaker, line, side, price, prob, ev, consensus}."""
+    mains = defaultdict(list)  # grupo de casas → (línea principal, prob. justa de más)
+    for b, lines in books.items():
+        both = {ln: s for ln, s in lines.items() if {"over", "under"} <= s.keys()}
+        if both:
+            ln = min(both, key=lambda x: abs(both[x]["over"] - both[x]["under"]))  # la más pareja
+            mains[BOOK_GROUP.get(b, b)].append((ln, devig(both[ln])["over"]))
+    out = []
+    for b, lines in books.items():
+        if b not in SPANISH_BOOKS:
+            continue
+        others = [v[0] for g, v in mains.items() if g != BOOK_GROUP.get(b, b)]
+        if len(others) < 3:
+            continue
+        cons = sorted(x[0] for x in others)[len(others) // 2]
+        at = [p for ln, p in others if ln == cons]
+        if len(at) < 2:
+            continue
+        p_cons, best = sum(at) / len(at), None
+        for ln, sides in lines.items():
+            if ln == cons or abs(ln - cons) > LINE_MAX_DIFF:
+                continue
+            side = "over" if ln < cons else "under"
+            if side not in sides:
+                continue
+            p_over = normal_shift(p_cons, cons, ln)
+            prob = p_over if side == "over" else 1 - p_over
+            e = {"bookmaker": b, "line": ln, "side": side, "price": sides[side], "prob": prob,
+                 "ev": sides[side] * prob - 1, "consensus": cons}
+            if e["ev"] >= 0 and (best is None or e["ev"] > best["ev"]):
+                best = e
+        if best:
+            out.append(best)
+    return out
+
+
+def log_line_errors(session: Session, now: datetime) -> int:
+    """Apunta (con commit) los errores de línea de la NBA de ahora, uno por prop y casa, con la cuota de la primera vez."""
+    games = {g.id for g in session.scalars(select(Game).where(
+        Game.sport == "nba", Game.start_time > _naive(now + LINE_FROM), Game.start_time <= _naive(now + LINE_TO)))}
+    if not games:
+        return 0
+    rows = session.scalars(select(Odds).where(Odds.game_id.in_(games), Odds.player_id.is_not(None),
+                                              Odds.market.in_(PROP_STATS), Odds.fetched_at > _naive(now - LINE_FROM))).all()
+    last = {}
+    for o in rows:
+        k = (o.game_id, o.market, o.player_id, o.bookmaker)
+        last[k] = max(last.get(k, o.fetched_at), o.fetched_at)
+    props = defaultdict(lambda: defaultdict(lambda: defaultdict(dict)))
+    for o in rows:
+        if o.fetched_at == last[(o.game_id, o.market, o.player_id, o.bookmaker)]:
+            props[(o.game_id, o.market, o.player_id)][o.bookmaker][o.line][o.side] = o.price
+    seen = set(session.scalars(select(ValueLog.key).where(ValueLog.key.like(f"{LINE}%"))))
+    new = 0
+    for (game_id, market, player_id), books in props.items():
+        for e in line_errors(books):
+            key = f"{LINE}{game_id}:{market}:{player_id}:{e['bookmaker']}"
+            if key in seen:
+                continue
+            seen.add(key)
+            session.add(ValueLog(
+                key=key, sent_at=now, game_id=game_id, sport="nba", market=market, player_id=player_id,
+                stat=PROP_STATS[market], side=e["side"], line=e["line"], bookmaker=e["bookmaker"], price=e["price"],
+                prob=round(e["prob"], 4), score=e["consensus"], prudent_ev=e["ev"],
+            ))  # fmt: skip
+            new += 1
+    session.commit()
+    return new
 
 # 12/12: ¿es mejor enviar al momento, unas horas antes o justo antes? Los mismos picks de la NBA, en secreto, con la
 # primera cuota que cumple la regla dentro de cada plazo; y lo mismo exigiendo buen precio frente a las demás casas
