@@ -745,3 +745,25 @@ def test_nba_test_picks_are_apart_from_football_shadow_and_value(session):
     assert (lg.sport, lg.prudent_ev) == ("nba", -0.04)
     assert len(tracking.settle_values(session, NOW)) == 2
     assert tracking.value_record(session)["n"] == 0
+
+
+def test_withdrawn_pick_comes_back_when_line_returns_with_value(session, monkeypatch):
+    calls = []
+    monkeypatch.setattr(discord, "_bot", lambda method, path, body=None: calls.append((method, path, body)) or
+                        type("R", (), {"is_success": True})())
+    now = datetime.now(UTC)
+    _setup(session, start=now + timedelta(hours=3))
+    _log(session, channel_id="t1", message_id="t1", min_price=1.85, bet="+8,5 puntos P", sent_at=now,
+         withdrawn_at=now - timedelta(minutes=30))
+    line = dict(game_id=1, market="player_points", player_id=1, line=8.5, side="over", bookmaker="Winamax")
+    session.add(Odds(**line, price=1.80, fetched_at=(now - timedelta(minutes=1)).replace(tzinfo=None)))
+    session.commit()
+    assert alerts.restore_back(now) == 0  # vuelve la línea pero a 1,80: sigue sin valor
+    session.add(Odds(**line, price=1.95, fetched_at=now.replace(tzinfo=None)))
+    session.commit()
+    assert alerts.restore_back(now + timedelta(seconds=1)) == 1
+    (_, _, msg), (_, _, rename) = calls
+    assert "Vuelve a valer" in msg["content"] and "1,95" in msg["content"] and not rename["name"].startswith("❌")
+    session.expire_all()
+    assert session.scalar(select(PickLog)).withdrawn_at is None
+    assert alerts.restore_back(now + timedelta(seconds=2)) == 0  # una sola vez

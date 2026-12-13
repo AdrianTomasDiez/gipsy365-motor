@@ -294,6 +294,7 @@ def tick(now: datetime | None = None) -> list[str]:
         _mark(news)
     sch._step(bajas.send)  # 🚑 oportunidad por baja: compañeros a los que sin él les va mucho mejor
     sch._step(alerts.withdraw_lost)  # antes de los picks nuevos: los retirados dejan hueco
+    sch._step(alerts.restore_back)  # y los retirados que vuelven a valer se destachan
     sch._step(alerts.explain_rises)  # si la cuota de un pick sube: por qué y si sigue valiendo
     sch._step(alerts.update_values)  # avisos de value: si su cuota cambia, se dice encima
     sch._step(alerts.safe_send_alerts)  # picks nuevos en cada pasada (los de Bet365, Betway o bwin, confirmados con OddsPapi)

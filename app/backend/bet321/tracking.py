@@ -212,6 +212,24 @@ def gone_lines(session: Session, now: datetime) -> list[PickLog]:
     return out
 
 
+def back_in_value(session: Session, now: datetime) -> list[tuple[PickLog, float]]:
+    """Picks retirados y aún no empezados que vuelven a valer: su casa ofrece otra vez la línea en la última descarga
+    (reciente) y a min_price o más. [(pick, cuota de ahora)]. Es justo lo contrario de lost_value y gone_lines."""
+    rows = session.scalars(
+        select(PickLog).join(Game, Game.id == PickLog.game_id)
+        .where(PickLog.result.is_(None), PickLog.withdrawn_at.is_not(None), Game.start_time > _naive(now))
+    ).all()  # fmt: skip
+    out = []
+    for lg in rows:
+        o = _last_odds(session, lg, now)
+        latest = o and session.scalar(select(func.max(Odds.fetched_at)).where(
+            Odds.game_id == lg.game_id, Odds.bookmaker == lg.bookmaker, Odds.fetched_at <= _naive(now)))  # fmt: skip
+        if o and latest - o.fetched_at < FRESH and _naive(now) - latest < timedelta(minutes=30) \
+                and (lg.min_price is None or o.price >= lg.min_price):
+            out.append((lg, o.price))
+    return out
+
+
 def fix_price(session: Session, text: str, price: float, user: str = OWNER) -> list[str]:
     """Corrige a mano la cuota real de las apuestas de `user` cuyo pick contiene `text` (las más recientes primero).
     Solo cambia si hay exactamente una; si no, devuelve las candidatas para afinar la búsqueda."""

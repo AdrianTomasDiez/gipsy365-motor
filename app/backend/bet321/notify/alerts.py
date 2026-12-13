@@ -702,6 +702,26 @@ def withdraw_lost(now: datetime | None = None) -> int:
     return done
 
 
+def restore_back(now: datetime | None = None) -> int:
+    """Quita el tachado a los picks retirados que vuelven a valer (la casa los ofrece otra vez o la cuota ha subido).
+    shortcut: la ⭐ que se borró al retirarlo no vuelve; si la cuota baila en el límite, se tacha y destacha cada pasada."""
+    now = now or datetime.now(UTC)
+    done = 0
+    with SessionLocal() as s:
+        for lg, price in tracking.back_in_value(s, now):
+            if not lg.message_id:
+                continue
+            reason = (f"✅ **Vuelve a valer: {lg.bookmaker} paga {_c(price)}**"
+                      + (f" (mínimo {_c(lg.min_price)})" if lg.min_price else "") + ". Se puede apostar otra vez.")
+            if discord.note_pick(lg.channel_id, lg.message_id, _post_name(lg), reason):
+                lg.withdrawn_at = None
+                s.commit()
+                done += 1
+    if done:
+        log.info("Restored picks: %d", done)
+    return done
+
+
 BEST_FIELD = "📈 Mejor cuota"
 RISE = 0.05  # la mejor cuota sube al menos esto sobre la de salida (o sobre el último aviso): se explica en el pick
 RISE_FRESH = timedelta(minutes=40)  # solo cuotas de las últimas descargas (Winamax, Kambi y Kirolbet: cada 5 min)
