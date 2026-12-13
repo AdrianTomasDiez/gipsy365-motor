@@ -57,6 +57,23 @@ def test_settles_as_soon_as_a_pick_game_should_be_over(session, monkeypatch):
     assert calls == ["sync_recent", "settle_and_report"]  # solo resultados de la NBA, no de fútbol
 
 
+
+def test_settles_secret_picks_too(session, monkeypatch):
+    from bet321.models import Game, Team, ValueLog
+
+    calls = []
+    monkeypatch.setattr(cloud.sch, "_step", lambda fn, *a: calls.append(fn.__name__))
+    session.add_all([Team(id=1, sport="nba", league="nba", name="A", short_name="A"),
+                     Team(id=2, sport="nba", league="nba", name="B", short_name="B")])
+    session.flush()
+    session.add(Game(id=1, sport="nba", league="nba", start_time=(NOW - timedelta(hours=3)).replace(tzinfo=None),
+                     home_team_id=1, away_team_id=2, status="scheduled"))
+    session.add(ValueLog(key="prueba:1", sent_at=NOW, game_id=1, sport="nba", market="player_points", side="over",
+                         bookmaker="b", price=1.8, prob=0.6))
+    session.commit()
+    assert cloud.settle_now(NOW) is True  # sin picks publicados, solo uno secreto
+    assert calls == ["sync_recent", "settle_and_report"]
+
 def test_old_odds_are_pruned(session):
     from bet321.models import Game, Odds, Team
 

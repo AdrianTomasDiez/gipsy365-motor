@@ -24,7 +24,7 @@ from bet321 import combos, radar, tracking
 from bet321 import scheduler as sch
 from bet321.collectors import espn, espn_football, espn_nba, kambi, kirolbet, winamax
 from bet321.db import Base, SessionLocal, add_missing_columns, engine
-from bet321.models import AlertSent, Game, Odds, PickBet, PickLog
+from bet321.models import AlertSent, Game, Odds, PickBet, PickLog, ValueLog
 from bet321.notify import alerts, bajas, bet_buttons, images, own_bets, worker, x_replies
 
 log = logging.getLogger(__name__)
@@ -78,11 +78,14 @@ def _slots(now: datetime) -> list[tuple[datetime, set[str]]]:
 
 
 def _finished(now: datetime) -> set[str]:
-    """Deportes con algún pick pendiente cuyo partido ya debería haber acabado (de las últimas 48 h)."""
+    """Deportes con algún pick pendiente (publicado o secreto) cuyo partido ya debería haber acabado (de las últimas 48 h).
+    Los secretos también: si no, los de los partidos que acaban después de la pasada de la mañana esperan un día."""
+    rows = []
     with SessionLocal() as s:
-        rows = s.execute(select(PickLog.sport, Game.start_time).join(Game, Game.id == PickLog.game_id).where(
-            PickLog.result.is_(None), Game.start_time.between(tracking._naive(now - tracking.NO_STATS_VOID), tracking._naive(now))
-        )).all()  # fmt: skip
+        for model in (PickLog, ValueLog):
+            rows += s.execute(select(model.sport, Game.start_time).join(Game, Game.id == model.game_id).where(
+                model.result.is_(None), Game.start_time.between(tracking._naive(now - tracking.NO_STATS_VOID), tracking._naive(now))
+            )).all()  # fmt: skip
     return {sp for sp, start in rows if start.replace(tzinfo=UTC) + tracking.GAME_LENGTH.get(sp, timedelta(hours=2)) <= now}
 
 
