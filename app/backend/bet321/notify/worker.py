@@ -59,3 +59,14 @@ def vip_picks(rows: list[dict]) -> bool:
 def web_picks(rows: list[dict]) -> bool:
     """Picks enviados y sus resultados para las cuentas de la web (el Worker solo escribe los que cambian)."""
     return not rows or _call("PUT", "/web-picks", rows) is not None
+
+
+def bet_edits() -> list[dict] | None:
+    """Euros y cuota apuntados con el botón "✏️ Mi apuesta" de los picks. None si no responde."""
+    return _call("GET", "/bet-edits")
+
+
+def ack_bet_edits(edits: list[dict]) -> bool:
+    """Borra del Worker las ediciones ya aplicadas (las que se corrigieron entre medias se quedan para la siguiente)."""
+    keys = [{k: e[k] for k in ("pick_id", "discord_id", "updated_at")} for e in edits]
+    return not keys or _call("DELETE", "/bet-edits", keys) is not None

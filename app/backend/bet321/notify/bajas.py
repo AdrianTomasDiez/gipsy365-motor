@@ -84,21 +84,25 @@ def _starter(s, player_id: int) -> bool:
     return bool(mins) and sum(mins) / len(mins) >= MIN_MINUTES
 
 
+def upcoming(s, now: datetime) -> list[tuple[Game, int, dict]]:
+    """(partido, equipo, baja) de los partidos NBA de las próximas 24 h de equipos con un titular de baja: la baja que
+    más juega de cada equipo (la del tramo «Sin»). También lo usa x_replies."""
+    absent = {t: ms[0] for t, ms in picks.absent_teammates(s).items() if _starter(s, ms[0]["id"])}
+    if not absent:
+        return []
+    games = s.scalars(select(Game).where(
+        Game.sport == "nba", Game.status == "scheduled", Game.start_time > _naive(now),
+        Game.start_time <= _naive(now + WITHIN),
+        or_(Game.home_team_id.in_(absent), Game.away_team_id.in_(absent))))  # fmt: skip
+    return [(g, t, absent[t]) for g in games for t in (g.home_team_id, g.away_team_id) if t in absent]
+
+
 def send(now: datetime | None = None) -> int:
     """Una vez por partido y baja. Devuelve cuántos avisos se mandaron."""
     now = now or datetime.now(UTC)
     with SessionLocal() as s:
-        # solo si el que más juega de las bajas (el del tramo «Sin») es titular
-        absent = {t: ms for t, ms in picks.absent_teammates(s).items() if _starter(s, ms[0]["id"])}
-        if not absent:
-            return 0
-        games = s.scalars(select(Game).where(
-            Game.sport == "nba", Game.status == "scheduled", Game.start_time > _naive(now),
-            Game.start_time <= _naive(now + WITHIN),
-            or_(Game.home_team_id.in_(absent), Game.away_team_id.in_(absent))))  # fmt: skip
         done_keys = set(s.scalars(select(AlertSent.key).where(AlertSent.key.like("baja:%"))))
-        todo = [(g.id, absent[t][0]["name"]) for g in games for t in (g.home_team_id, g.away_team_id)
-                if t in absent and f"baja:{g.id}:{absent[t][0]['name']}" not in done_keys]  # fmt: skip
+        todo = [(g.id, m["name"]) for g, _, m in upcoming(s, now) if f"baja:{g.id}:{m['name']}" not in done_keys]
         if not todo or not (url := alerts._webhook(CHANNEL)):
             return 0
         rows = [a for a, _ in picks.prop_rows(s, "nba")]  # solo si hay algo que mirar: analizar todo cuesta segundos

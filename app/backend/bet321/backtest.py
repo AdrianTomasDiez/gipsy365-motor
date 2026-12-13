@@ -142,79 +142,95 @@ def run_backtest(
         ).all()
         if not g_odds:
             continue
-        # Primera instantánea completa pre-partido (para no mirar cuotas del futuro)
-        first_at = _naive(g_odds[0].fetched_at)
-        snap = [o for o in g_odds if _naive(o.fetched_at) <= first_at + timedelta(minutes=15)]
 
-        grouped: dict[tuple[str, int, float], dict[str, dict[str, float]]] = defaultdict(lambda: defaultdict(dict))
-        for o in snap:
-            if o.market in PROP_STATS and o.player_id and o.line is not None and o.side in ("over", "under"):
-                grouped[(o.market, o.player_id, o.line)][o.bookmaker][o.side] = net_price(o.bookmaker, o.price)
+        # Agrupar en ventanas de 15 min (simulando las pasadas en vivo, sin mirar cuotas futuras)
+        snapshots: list[tuple[datetime, list[Odds]]] = []
+        for o in g_odds:
+            ft = _naive(o.fetched_at)
+            if not snapshots or ft > snapshots[-1][0] + timedelta(minutes=15):
+                snapshots.append((ft, [o]))
+            else:
+                snapshots[-1][1].append(o)
 
         def_cache: dict[str, dict[int, float]] = {}
-        for (market, pid, line), books in grouped.items():
-            stat = PROP_STATS[market]
-            if stat not in def_cache:
-                def_cache[stat] = _defense_before(all_stats, start, stat, season)
-            history = _player_history_before(all_stats, teams, pid, start)
-            if len(history) < 10:
-                continue
-            team_id = history[0]["team_id"]
-            p_obj = players.get(pid)
-            fair, _ = fair_probs(books, ["over", "under"])
-            sharp_book = books.get(SHARP)
-            sharp_prob = devig(sharp_book) if sharp_book and all(s in sharp_book for s in ("over", "under")) else None
-            for side_name in ("over", "under"):
-                prices = [
-                    {"bookmaker": b, "price": vals[side_name]}
-                    for b, vals in books.items()
-                    if b in allowed_books and side_name in vals
-                ]
-                if not prices:
+        hist_cache: dict[int, list[dict]] = {}
+        taken_players: set[int] = set()
+
+        for snap_at, snap in snapshots:
+            grouped: dict[tuple[str, int, float], dict[str, dict[str, float]]] = defaultdict(lambda: defaultdict(dict))
+            for o in snap:
+                if o.market in PROP_STATS and o.player_id and o.line is not None and o.side in ("over", "under"):
+                    grouped[(o.market, o.player_id, o.line)][o.bookmaker][o.side] = net_price(o.bookmaker, o.price)
+
+            for (market, pid, line), books in grouped.items():
+                if pid in taken_players:
                     continue
-                best = max(prices, key=lambda x: x["price"])
-                side_dict = {
-                    "side": side_name,
-                    "best": best,
-                    "prices": prices,
-                    "fair_prob": fair[side_name] if fair else None,
-                    "sharp_prob": sharp_prob[side_name] if sharp_prob else None,
-                    "label": side_name,
-                }
-                mkt_dict = {
-                    "market": market,
-                    "line": line,
-                    "player": {"id": pid, "name": p_obj.name if p_obj else str(pid)},
-                }
-                a = analyze(game_dict, mkt_dict, side_dict, history, team_id, stat, season, def_cache[stat])
-                if not a or not is_pick(a, len(history)):
+                stat = PROP_STATS[market]
+                if stat not in def_cache:
+                    def_cache[stat] = _defense_before(all_stats, start, stat, season)
+                if pid not in hist_cache:
+                    hist_cache[pid] = _player_history_before(all_stats, teams, pid, start)
+                history = hist_cache[pid]
+                if len(history) < 10:
                     continue
-                if a["prob"] * a["price"] - 1 < min_ev:
-                    continue
-                actual = actual_by_game.get((g.id, pid))
-                if not actual:
-                    continue
-                val = stat_value(actual.stats, stat)
-                if val == line:
-                    res, unit = "push", 0.0
-                elif (val > line) if side_name == "over" else (val < line):
-                    res, unit = "win", a["price"] - 1.0
-                else:
-                    res, unit = "loss", -1.0
-                c_prob = _close_prob_for(g_odds, market, pid, line, first_at, start, side_name)
-                clv = round(a["price"] * c_prob - 1, 4) if c_prob else None
-                picks_out.append({
-                    "game_id": g.id,
-                    "market": market,
-                    "player": mkt_dict["player"]["name"],
-                    "side": side_name,
-                    "line": line,
-                    "price": a["price"],
-                    "prob": a["prob"],
-                    "result": res,
-                    "unit": unit,
-                    "clv": clv,
-                })
+                team_id = history[0]["team_id"]
+                p_obj = players.get(pid)
+                fair, _ = fair_probs(books, ["over", "under"])
+                sharp_book = books.get(SHARP)
+                sharp_prob = devig(sharp_book) if sharp_book and all(s in sharp_book for s in ("over", "under")) else None
+                for side_name in ("over", "under"):
+                    prices = [
+                        {"bookmaker": b, "price": vals[side_name]}
+                        for b, vals in books.items()
+                        if b in allowed_books and side_name in vals
+                    ]
+                    if not prices:
+                        continue
+                    best = max(prices, key=lambda x: x["price"])
+                    side_dict = {
+                        "side": side_name,
+                        "best": best,
+                        "prices": prices,
+                        "fair_prob": fair[side_name] if fair else None,
+                        "sharp_prob": sharp_prob[side_name] if sharp_prob else None,
+                        "label": side_name,
+                    }
+                    mkt_dict = {
+                        "market": market,
+                        "line": line,
+                        "player": {"id": pid, "name": p_obj.name if p_obj else str(pid)},
+                    }
+                    a = analyze(game_dict, mkt_dict, side_dict, history, team_id, stat, season, def_cache[stat])
+                    if not a or not is_pick(a, len(history)):
+                        continue
+                    if a["prob"] * a["price"] - 1 < min_ev:
+                        continue
+                    actual = actual_by_game.get((g.id, pid))
+                    if not actual:
+                        continue
+                    val = stat_value(actual.stats, stat)
+                    if val == line:
+                        res, unit = "push", 0.0
+                    elif (val > line) if side_name == "over" else (val < line):
+                        res, unit = "win", a["price"] - 1.0
+                    else:
+                        res, unit = "loss", -1.0
+                    c_prob = _close_prob_for(g_odds, market, pid, line, snap_at, start, side_name)
+                    clv = round(a["price"] * c_prob - 1, 4) if c_prob else None
+                    taken_players.add(pid)
+                    picks_out.append({
+                        "game_id": g.id,
+                        "market": market,
+                        "player": mkt_dict["player"]["name"],
+                        "side": side_name,
+                        "line": line,
+                        "price": a["price"],
+                        "prob": a["prob"],
+                        "result": res,
+                        "unit": unit,
+                        "clv": clv,
+                    })
+                    break
 
     settled = [p for p in picks_out if p["result"] != "push"]
     wins = sum(1 for p in settled if p["result"] == "win")

@@ -25,7 +25,7 @@ from bet321 import scheduler as sch
 from bet321.collectors import espn, espn_football, espn_nba, kambi, kirolbet, winamax
 from bet321.db import Base, SessionLocal, add_missing_columns, engine
 from bet321.models import AlertSent, Game, Odds, PickBet, PickLog
-from bet321.notify import alerts, bajas, images, worker
+from bet321.notify import alerts, bajas, bet_buttons, images, worker, x_replies
 
 log = logging.getLogger(__name__)
 
@@ -293,15 +293,18 @@ def tick(now: datetime | None = None) -> list[str]:
         sch._step(sch.rss.sync_news)
         _mark(news)
     sch._step(bajas.send)  # 🚑 oportunidad por baja: compañeros a los que sin él les va mucho mejor
+    sch._step(x_replies.send)  # 💬 respuestas listas para X con el dato de la baja (en #tweets-nba)
     sch._step(alerts.withdraw_lost)  # antes de los picks nuevos: los retirados dejan hueco
     sch._step(alerts.restore_back)  # y los retirados que vuelven a valer se destachan
     sch._step(alerts.explain_rises)  # si la cuota de un pick sube: por qué y si sigue valiendo
     sch._step(alerts.update_values)  # avisos de value: si su cuota cambia, se dice encima
     sch._step(alerts.safe_send_alerts)  # picks nuevos en cada pasada (los de Bet365, Betway o bwin, confirmados con OddsPapi)
+    sch._step(bet_buttons.post_buttons, now)  # botón ✏️ Mi apuesta en los picks nuevos
     sch._step(alerts.no_vip_notice)  # canal VIP de Telegram: avisa los días sin pick VIP
     sch._step(radar.send)  # lo que casi es pick: el Worker lo mira cada minuto
     sch._step(alerts.check_placed)  # ✅ en vivo y las que guardó el Worker con el PC apagado
     sch._step(alerts.update_panels)  # el panel de balance de cada uno, con lo que tiene en juego
+    sch._step(bet_buttons.apply_edits, now)  # euros y cuota del botón, antes de subirlos a la web
     sch._step(sync_web_picks, now)  # picks y resultados para las cuentas de la web
     sch._step(images.fill_football_photos)  # fotos de futbolistas para la web, 12 por pasada
     sch._step(combos.drafts, now)  # borrador de la combinada del día en cuanto la hay (o una mejor)

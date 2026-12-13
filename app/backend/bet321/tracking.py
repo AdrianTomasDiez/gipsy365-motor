@@ -266,7 +266,8 @@ def update_placed(session: Session, reactors, now: datetime | None = None) -> in
             elif user not in who and user in have and not have[user].locked:
                 session.delete(have[user])
                 changed += 1
-        lg.placed = OWNER in who  # compatibilidad: la columna antigua sigue reflejando al dueño
+        # compatibilidad: la columna antigua sigue reflejando al dueño (también si su apuesta está fijada sin ✅)
+        lg.placed = OWNER in who or bool(have.get(OWNER) and have[OWNER].locked)
     session.commit()
     return changed
 
@@ -295,6 +296,17 @@ def apply_web_bets(session: Session, rows: list[dict], now: datetime | None = No
         else:
             continue
         changed += 1
+    session.commit()
+    return changed
+
+
+def apply_bet_edits(session: Session, edits: list[dict], now: datetime | None = None) -> int:
+    """Euros y cuota apuntados con el botón "✏️ Mi apuesta" de Discord: igual que lo de la web, la apuesta queda
+    fijada (locked) aunque no haya ✅. Quien no está en BETTORS se ignora. Devuelve cuántas apuestas cambian."""
+    changed = apply_web_bets(session, edits, now)
+    for e in edits:
+        if e.get("discord_id") == OWNER and (lg := session.get(PickLog, e.get("pick_id"))) and lg.result is None:
+            lg.placed = True  # compatibilidad: la columna antigua refleja al dueño
     session.commit()
     return changed
 

@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.orm import aliased
 
 from bet321.analysis.value import SPANISH_BOOKS
 from bet321 import links
@@ -316,12 +317,13 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
                         break  # el resto se reintenta en la próxima ejecución
                     discord.send_one(url, discord.pick_details_embed(pick), thread_id=where[0])
                     discord.react(*where)
-                    telegram.send_public_pick(pick, img, silent=discord.quiet())
                     tracking.log(s, key, pick, now, where)
                     pick["log_id"] = s.scalar(select(PickLog.id).where(PickLog.key == key))  # para #tweets
                     result[channel].append(key)
                     sent_picks.append((channel, pick))
                 _store(s, channel, result[channel])  # su commit guarda también los picks
+                for sport, day in {(p["game"]["sport"], matchday(p["game"]["start_time"])) for c, p in sent_picks if c == channel}:
+                    refresh_telegram_day(s, sport, day)
                 _register(s)  # que el Worker lea las ✅ aunque el PC se duerma
                 continue
             # value y surebets: un mensaje por aviso, con su tarjeta, como en los canales de picks
@@ -539,6 +541,40 @@ def post_history(session, done: list, now: datetime | None = None) -> bool:
     return True
 
 
+def refresh_telegram_day(session, sport: str, day: date) -> bool:
+    """Canal público de Telegram: un mensaje por deporte y jornada con todos sus picks (no VIP), que se rehace desde
+    PickLog y se edita cada vez que sale, se retira, vuelve o se liquida uno (antes, una foto por pick)."""
+    home, away = aliased(Team), aliased(Team)
+    lo = datetime.combine(day, time(8), MADRID)  # la jornada va de las 8:00 de Madrid a las 8:00 del día siguiente
+    hi = datetime.combine(day + timedelta(days=1), time(8), MADRID)
+    rows = session.execute(
+        select(PickLog, Game.start_time, home.short_name, away.short_name)
+        .join(Game, Game.id == PickLog.game_id).join(home, home.id == Game.home_team_id)
+        .join(away, away.id == Game.away_team_id)
+        .where(PickLog.sport == sport, PickLog.vip.is_not(True), Game.start_time >= tracking._naive(lo),
+               Game.start_time < tracking._naive(hi))
+        .order_by(Game.start_time, PickLog.id)
+    ).all()  # fmt: skip
+    if not rows:
+        return False
+    text = telegram.public_day_text(sport, day, [(lg, start, f"{h}-{a}") for lg, start, h, a in rows])
+    prefix = f"tg-day:{sport}:{day}:"
+    old = session.scalar(select(AlertSent.key).where(AlertSent.key.like(f"{prefix}%")).order_by(AlertSent.id.desc()).limit(1))
+    mid = old and int(old.rsplit(":", 1)[-1])
+    new = telegram.send_public_day(text, mid, silent=discord.quiet())
+    if new and new != mid:  # mensaje nuevo (el primero, o el de antes ya no existía)
+        if old:
+            session.execute(delete(AlertSent).where(AlertSent.key == old))
+        _store(session, "TELEGRAM", [f"{prefix}{new}"])
+    return bool(new)
+
+
+def _refresh_days(session, logs: list[PickLog]) -> None:
+    starts = dict(session.execute(select(Game.id, Game.start_time).where(Game.id.in_({lg.game_id for lg in logs}))).all())
+    for sport, day in {(lg.sport, matchday(starts[lg.game_id])) for lg in logs if not lg.vip}:
+        refresh_telegram_day(session, sport, day)
+
+
 WEEKS = 3  # cierres semanales por mes (días 1-7, 8-14 y 15-21); del 22 al final va todo al cierre del mes
 MONTHS_ES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre",
              "Noviembre", "Diciembre"]
@@ -680,7 +716,7 @@ def withdraw_lost(now: datetime | None = None) -> int:
     """Retira los picks cuya cuota ha bajado de la mínima con valor, o cuya casa ya no ofrece la apuesta: se tachan y
     dejan hueco para otro pick."""
     now = now or datetime.now(UTC)
-    done = 0
+    done = []
     with SessionLocal() as s:
         for lg, price in tracking.lost_value(s, now):
             if not lg.message_id:
@@ -691,7 +727,7 @@ def withdraw_lost(now: datetime | None = None) -> int:
                 lg.withdrawn_at = now
                 s.commit()
                 _drop_star(s, lg)
-                done += 1
+                done.append(lg)
         for lg in tracking.gone_lines(s, now):
             if not lg.message_id:
                 continue
@@ -701,17 +737,19 @@ def withdraw_lost(now: datetime | None = None) -> int:
                 lg.withdrawn_at = now
                 s.commit()
                 _drop_star(s, lg)
-                done += 1
+                done.append(lg)
+        if done:
+            _refresh_days(s, done)
     if done:
-        log.info("Withdrawn picks: %d", done)
-    return done
+        log.info("Withdrawn picks: %d", len(done))
+    return len(done)
 
 
 def restore_back(now: datetime | None = None) -> int:
     """Quita el tachado a los picks retirados que vuelven a valer (la casa los ofrece otra vez o la cuota ha subido).
     shortcut: la ⭐ que se borró al retirarlo no vuelve; si la cuota baila en el límite, se tacha y destacha cada pasada."""
     now = now or datetime.now(UTC)
-    done = 0
+    done = []
     with SessionLocal() as s:
         for lg, price in tracking.back_in_value(s, now):
             if not lg.message_id:
@@ -721,10 +759,12 @@ def restore_back(now: datetime | None = None) -> int:
             if discord.note_pick(lg.channel_id, lg.message_id, _post_name(lg), reason):
                 lg.withdrawn_at = None
                 s.commit()
-                done += 1
+                done.append(lg)
+        if done:
+            _refresh_days(s, done)
     if done:
-        log.info("Restored picks: %d", done)
-    return done
+        log.info("Restored picks: %d", len(done))
+    return len(done)
 
 
 BEST_FIELD = "📈 Mejor cuota"
@@ -900,6 +940,7 @@ def settle_and_report() -> int:
                 telegram.send_vip_result(lg, record, silent=discord.quiet())
         report_results(s)
         if done:
+            _refresh_days(s, done)  # ✅/❌ en el mensaje de la jornada de Telegram
             health_report(s)
         if tracking.settle_values(s):
             value_report(s)

@@ -740,3 +740,29 @@ def blur(png: bytes, radius: int = 30) -> bytes:
     out = io.BytesIO()
     img.save(out, "PNG")
     return out.getvalue()
+
+
+def render_absence(name: str, mate: str, without: float, with_: float, n: int, photo=None, stat: str = "PTS") -> bytes:
+    """Dato de una baja para responder en X (1200x675): media de `name` sin `mate` frente a con él."""
+    W, H, m = 1200, 675, 48
+    img = _background(W, H)
+    d = ImageDraw.Draw(img)
+    _header(img, W, m, "Dato de la baja")
+    _circle_photo(img, photo, m + 110, 250, 110)
+    nx = m + 260
+    s, f = _fit_size(d, _clean(name).upper(), (46, 40, 34), W - nx - m)
+    _ntext(img, (nx, 200), s, f, ORANGE, ORANGE_CORE, "lm")
+    s, f = _fit_size(d, _clean(f"SIN {mate}").upper(), (34, 30, 26), W - nx - m, "Bold Condensed")
+    _ntext(img, (nx, 275), s, f, N_RED, N_RED_CORE, "lm", wide=8, near=3)
+    _text(img, (nx + 2, 322), f"{n} partidos sin él esta temporada", _nfont(22, "SemiBold"), DIM, "lm")
+    tiles = [(f"{stat} SIN ÉL", without, N_GREEN, N_GREEN_CORE), (f"{stat} CON ÉL", with_, EDGE, EDGE_CORE),
+             ("DIFERENCIA", without - with_, N_GREEN, N_GREEN_CORE)]  # fmt: skip
+    tw = (W - 2 * m - 2 * 18) / 3
+    for i, (label, value, c, core) in enumerate(tiles):
+        x0 = m + i * (tw + 18)
+        _panel(img, (x0, 400, x0 + tw, 540), c, core, 14, wide=6, near=2)
+        _text(img, (x0 + tw / 2, 430), label, _nfont(18, "SemiBold"), DIM, "mm")
+        txt = (f"{value:+.1f}" if i == 2 else f"{value:.1f}").replace(".", ",")
+        _ntext(img, (x0 + tw / 2, 490), txt, _nfont(60), c, core, "mm", wide=8, near=3)
+    _text(img, (W / 2, H - 26), "+18 · La ludopatía es un riesgo del juego · juegoseguro.es", _nfont(16, "Regular"), DIM, "mm")
+    return _png(img)

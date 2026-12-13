@@ -4,7 +4,7 @@ import html
 import json
 import logging
 import os
-from datetime import datetime
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -297,15 +297,58 @@ def send_vip_pick(pick: dict, vip_png: bytes | None, teaser_png: bytes | None = 
     return priv_ok, pub_ok
 
 
-def send_public_pick(pick: dict, png: bytes | None, silent: bool = False) -> bool:
-    """Un pick normal al canal público de Telegram."""
+def edit_message(chat_id: str, message_id: int, text: str, reply_markup: dict | None = None,
+                 token: str | None = None) -> bool | None:
+    """True si quedó editado (o ya decía eso); False si el mensaje ya no existe; None si falló por otra cosa."""
+    token = token or _cfg()[0]
+    if not token or not chat_id:
+        return None
+    payload: dict = {"chat_id": chat_id, "message_id": message_id, "text": text[:4096], "parse_mode": "HTML",
+                     "disable_web_page_preview": True}
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
+    try:
+        r = httpx.post(API.format(token=token, method="editMessageText"), json=payload, timeout=15)
+    except httpx.HTTPError as exc:
+        log.warning("Error HTTP al editar en Telegram (%s)", type(exc).__name__)
+        return None
+    if r.status_code == 200 or "not modified" in r.text:
+        return True
+    log.warning("Telegram editMessageText %s -> %s", r.status_code, r.text[:200])
+    return False if "not found" in r.text else None
+
+
+def public_day_text(sport: str, day, rows: list) -> str:
+    """El mensaje del canal público con los picks de una jornada. rows: [(PickLog, inicio, "LAL-BOS")] por hora."""
+    lines = []
+    for lg, start, match in rows:
+        at = start.replace(tzinfo=start.tzinfo or UTC).astimezone(MADRID)
+        line = f"{at:%H:%M} · {_esc(match)} · <b>{_esc(lg.bet or lg.title)}</b> · {_num(lg.price)} {_esc(lg.bookmaker)} · " \
+               f"{_esc(units_text(lg.units))}"
+        if lg.withdrawn_at:
+            line = f"<s>{line}</s> ❌ ya no vale"
+        if lg.result:
+            line = f"{RESULT_ICON[lg.result]} {line}"
+        lines.append(line)
+    head = f"<b>📋 Picks de hoy · {_sport_label(sport)} · {day:%d/%m}</b>\n\n"
+    foot = f"\n\n<i>{LEGAL_PUBLIC}</i>"
+    for shown in range(len(lines), 0, -1):  # si no cabe en los 4096 de Telegram, los últimos van a la web
+        more = [f"…y {len(lines) - shown} más en la web"] if shown < len(lines) else []
+        if len(text := head + "\n".join(lines[:shown] + more) + foot) <= 4096:
+            return text
+    return head + f"{len(lines)} picks en la web" + foot
+
+
+def send_public_day(text: str, message_id: int | None, silent: bool = False) -> int | bool:
+    """Edita el mensaje de la jornada; si ya no existe (o aún no hay), manda uno nuevo. Devuelve su id."""
     token, pub, _, _ = _cfg()
     if not pub:
         return False
-    cap = public_pick_caption(pick)
-    return send_photo(pub, png, cap, reply_markup=history_markup(), silent=silent, token=token) if png else send_message(
-        pub, cap, reply_markup=history_markup(), silent=silent, token=token
-    )
+    if message_id:
+        ok = edit_message(pub, message_id, text, reply_markup=history_markup(), token=token)
+        if ok is not False:  # editado, o fallo pasajero: no duplicar el mensaje
+            return message_id if ok else False
+    return send_message(pub, text, reply_markup=history_markup(), silent=silent, token=token)
 
 
 def delete_message(chat_id: str, message_id: int, token: str | None = None) -> bool:
