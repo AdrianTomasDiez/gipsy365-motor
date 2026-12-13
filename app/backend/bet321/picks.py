@@ -326,9 +326,22 @@ def shadow_football(session: Session) -> list[dict]:
             if n_games >= MIN_GAMES and SHADOW_MIN_PRICE <= a["price"] <= SHADOW_MAX_PRICE and _pct(a)["L20"] >= SHADOW_L20]
 
 
-def study_nba(session: Session) -> list[dict]:
-    """Todas las props de la NBA que ahora cumplen la regla (sin quedarse con una por jugador): para tracking.log_study."""
-    return [a for a, n_games in prop_rows(session, "nba") if is_pick(a, n_games)]
+# 12/12, el usuario: además de lo que se publica, apuntar en secreto todo lo que se parezca a un pick (cuotas, rachas y
+# mercados más amplios) para probar reglas nuevas más adelante (p. ej. otra cuota mínima). Nunca se envían
+TEST_MIN_PRICE, TEST_MAX_PRICE, TEST_L20 = 1.40, 3.00, 0.5
+
+
+def secret_nba(session: Session) -> tuple[list[dict], list[dict]]:
+    """Props de la NBA de ahora: (las que cumplen la regla, para tracking.log_study; las del listón amplio, para
+    tracking.log_shadow con el prefijo de prueba). Una sola lectura de las cuotas para las dos."""
+    study, test = [], []
+    for a, n_games in prop_rows(session, "nba"):
+        if is_pick(a, n_games):
+            study.append(a)
+        if n_games >= MIN_GAMES and TEST_MIN_PRICE <= a["price"] <= TEST_MAX_PRICE and _pct(a)["L20"] >= TEST_L20:
+            edge = a["price"] * a["market_prob"] - 1 if a["market_prob"] else None  # frente a la cuota justa de las casas
+            test.append(a | {"score": rank(a), "prudent_ev": edge})
+    return study, test
 
 
 TEAM_MARKETS = ("h2h","totals", "spreads", "team_totals_home", "team_totals_away")

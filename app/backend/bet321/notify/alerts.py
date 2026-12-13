@@ -20,7 +20,7 @@ from bet321.odds_api import (
     value_bets,
 )
 from bet321 import tracking
-from bet321.picks import find_picks, rank, shadow_football, study_nba
+from bet321.picks import find_picks, rank, secret_nba, shadow_football
 from bet321.players_api import player_games
 
 log = logging.getLogger(__name__)
@@ -349,10 +349,12 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
                 s.rollback()
                 log.exception("Shadow football props failed")
             try:
-                tracking.log_study(s, study_nba(s), datetime.now(UTC))
+                study, test = secret_nba(s)
+                tracking.log_study(s, study, datetime.now(UTC))
+                tracking.log_shadow(s, test, datetime.now(UTC), tracking.TEST)
             except Exception:  # solo es para medir: nunca debe parar la pasada
                 s.rollback()
-                log.exception("NBA timing study failed")
+                log.exception("NBA study and test picks failed")
     return result
 
 

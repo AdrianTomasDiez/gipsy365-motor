@@ -732,3 +732,16 @@ def test_timing_study_logs_each_window_once_and_apart(session):
     assert tracking.value_record(session)["n"] == 0  # no cuenta en el repaso del value
     r = tracking.study_record(session)["36h"]
     assert (r["won"], r["lost"], r["units"], r["clv"]) == (1, 0, 0.65, None)
+
+
+def test_nba_test_picks_are_apart_from_football_shadow_and_value(session):
+    _setup(session, score=(110, 100))
+    session.add(PlayerGameStats(player_id=1, game_id=1, team_id=1, stats={"pts": 12}))
+    row = {**_bet("player_points", "over", 8.5, {"id": 1}), "stat": "pts", "prob": 0.6, "score": 0.8, "prudent_ev": -0.04}
+    assert tracking.log_shadow(session, [row], NOW, tracking.TEST) == 1
+    assert tracking.log_shadow(session, [row], NOW, tracking.TEST) == 0  # una vez por prop
+    assert tracking.log_shadow(session, [row], NOW) == 1  # la sombra de fútbol lleva su propia lista
+    (lg,) = session.scalars(select(tracking.ValueLog).where(tracking.ValueLog.key.like("prueba:%"))).all()
+    assert (lg.sport, lg.prudent_ev) == ("nba", -0.04)
+    assert len(tracking.settle_values(session, NOW)) == 2
+    assert tracking.value_record(session)["n"] == 0

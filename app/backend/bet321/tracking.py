@@ -468,17 +468,21 @@ def log_value(session: Session, key: str, bet: dict, now: datetime) -> None:
 SHADOW = "shadow:"  # props de fútbol apuntadas sin enviar: se liquidan con el value pero no cuentan en su repaso
 
 
-def log_shadow(session: Session, rows: list[dict], now: datetime) -> int:
-    """Apunta (con commit) las props de `picks.shadow_football` que aún no estaban, con la cuota de la primera vez."""
-    seen = set(session.scalars(select(ValueLog.key).where(ValueLog.key.like(f"{SHADOW}%"))))
+TEST = "prueba:"  # props de la NBA de listón amplio (picks.secret_nba), solo para probar reglas más adelante
+
+
+def log_shadow(session: Session, rows: list[dict], now: datetime, prefix: str = SHADOW) -> int:
+    """Apunta (con commit) las props de `picks.shadow_football` (o de prueba, con `prefix`) que aún no estaban, con la
+    cuota de la primera vez."""
+    seen = set(session.scalars(select(ValueLog.key).where(ValueLog.key.like(f"{prefix}%"))))
     new = 0
     for a in rows:
-        key = f"{SHADOW}{a['game']['id']}:{a['market']}:{a['player']['id']}:{a['line']}:{a['side']}"
+        key = f"{prefix}{a['game']['id']}:{a['market']}:{a['player']['id']}:{a['line']}:{a['side']}"
         if key in seen:
             continue
         seen.add(key)
         session.add(ValueLog(
-            key=key, sent_at=now, game_id=a["game"]["id"], sport="football", market=a["market"],
+            key=key, sent_at=now, game_id=a["game"]["id"], sport=a["game"]["sport"], market=a["market"],
             player_id=a["player"]["id"], stat=a["stat"], side=a["side"], line=a["line"], bookmaker=a["bookmaker"],
             price=a["price"], prob=round(a["prob"], 4), score=a.get("score"), prudent_ev=a.get("prudent_ev"),
         ))  # fmt: skip
@@ -652,8 +656,7 @@ def settle_values(session: Session, now: datetime | None = None) -> list[ValueLo
 
 def value_record(session: Session) -> dict:
     """Balance de los avisos de value liquidados, a 1 u fija: avisos, acierto, unidades, ROI y CLV."""
-    logs = list(session.scalars(select(ValueLog).where(ValueLog.result.is_not(None), ValueLog.key.not_like(f"{SHADOW}%"),
-                                                        ValueLog.key.not_like(f"{STUDY}%"))))
+    logs = list(session.scalars(select(ValueLog).where(ValueLog.result.is_not(None), ValueLog.key.like("value:%"))))
     decided = [lg for lg in logs if lg.result in ("win", "loss")]
     won = sum(lg.result == "win" for lg in decided)
     units = sum(units_profit(lg) for lg in logs)
