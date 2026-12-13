@@ -194,13 +194,13 @@ def vip_caption(pick: dict, now: datetime | None = None) -> str:
     return "\n".join(lines)
 
 
-def public_vip_teaser(pick: dict, record: dict | None = None, now: datetime | None = None) -> str:
+def public_vip_teaser(pick: dict, record: dict | None = None) -> str:
+    """Sin hora ni partido: con la hora ya se adivina qué partido es."""
     game = pick["game"]
     lines = [
         f"<b>🔒 PICK VIP DE HOY · {_sport_label(game['sport'])}</b>",
         "Ya está en el canal VIP.",
         "",
-        f"🕑 Empieza {(when := _when(game['start_time'], now))[0].lower()}{when[1:]}",
         f"💶 Cuota <b>{_num(pick['price'])}</b> · Probabilidad <b>{_pct(pick['prob'])}</b>",
     ]
     if line := record_line(record):

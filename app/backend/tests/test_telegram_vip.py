@@ -62,13 +62,13 @@ def test_telegram_texts_and_jornada_summary():
     assert "Cuota <b>2,00</b>" in cap and "No apostar por debajo de" in cap
     assert "Hoy a las 23:00" in cap and "juegoseguro.es" in cap
 
-    teaser = telegram.public_vip_teaser(p, None, now)
+    teaser = telegram.public_vip_teaser(p, None)
     assert "Player 1" not in teaser and "Winamax" not in teaser
-    assert "2,00" in teaser and "hoy a las 23:00" in teaser
+    assert "2,00" in teaser and "23:00" not in teaser and "Empieza" not in teaser
 
     last = SimpleNamespace(result="win", bet="A", title="A", price=2.0, units=1.0, value=25, vip=True)
     few = {"won": 1, "decided": 1, "units": 1.0, "last": last, "last_units": 1.0}
-    assert "Último VIP: ✅ ganado (+1,00 u)" in telegram.public_vip_teaser(p, few, now)
+    assert "Último VIP: ✅ ganado (+1,00 u)" in telegram.public_vip_teaser(p, few)
     many = {"won": 7, "decided": 10, "units": 4.3, "last": last, "last_units": 1.0}
     assert "7 de 10" in telegram.record_line(many)
 

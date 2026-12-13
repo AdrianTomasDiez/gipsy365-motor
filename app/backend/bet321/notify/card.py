@@ -731,9 +731,12 @@ def render_combo(title: str, date_label: str, legs: list[dict], book: str = "Win
     return _png(img)
 
 
-def blur(png: bytes, radius: int = 18) -> bytes:
-    """La tarjeta VIP borrosa para el aviso del canal gratis: se ve que hay pick, pero no cuál."""
-    img = Image.open(io.BytesIO(png)).convert("RGB").filter(ImageFilter.GaussianBlur(radius))
+def blur(png: bytes, radius: int = 30) -> bytes:
+    """La tarjeta VIP borrosa para el aviso del canal gratis: se ve que hay pick, pero no cuál.
+    Primero se reduce a 1/40 (se pierden logos y caras) y luego se difumina."""
+    img = Image.open(io.BytesIO(png)).convert("RGB")
+    small = img.resize((max(1, img.width // 40), max(1, img.height // 40)), Image.BILINEAR)
+    img = small.resize(img.size, Image.BILINEAR).filter(ImageFilter.GaussianBlur(radius))
     out = io.BytesIO()
     img.save(out, "PNG")
     return out.getvalue()
