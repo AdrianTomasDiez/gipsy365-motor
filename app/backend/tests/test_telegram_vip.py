@@ -78,6 +78,16 @@ def test_vip_waits_until_6h_before_the_first_game(session):
     assert [k for k, _, _ in alerts.select_vip(None, [("k1", 1.0, good)], set(), late)] == ["k1"]
 
 
+def test_picks_below_5_percent_model_ev_are_not_candidates(monkeypatch):
+    # 13/12/2026: con menos de +5 % de EV del modelo los picks perdían dinero (3-9): no salen
+    low, ok = _sample_pick(prob=0.52, pid=1), _sample_pick(prob=0.53, pid=2)  # cuota 2,00: EV +4 % y +6 %
+    monkeypatch.setattr(alerts, "find_picks", lambda s: [low, ok])
+    monkeypatch.setattr(alerts, "list_arbitrage", lambda s: [])
+    monkeypatch.setattr(alerts, "value_bets", lambda s, min_ev: [])
+    out = alerts._candidates(None, alerts.defaultdict(list))
+    assert [p["player"]["id"] for _, _, p in out["PICKS_NBA"]] == [2]
+
+
 def test_vip_candidates_are_held_back_until_the_decision(monkeypatch):
     # antes de la hora de decidir, un pick de +8 % no sale en el canal público ni en el VIP; el resto sí
     good, normal = _sample_pick(prob=0.74, pid=1), _sample_pick(prob=0.53, pid=2)

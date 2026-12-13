@@ -42,6 +42,9 @@ PICK_CHANNELS = {"nba": "PICKS_NBA", "football": "PICKS_FOOTBALL"}
 # ampliación a 20 u: el "valor prudente" que la decidía no predecía nada
 UNITS_PER_DAY, STRONG_UNITS_PER_DAY = 10.0, 10.0
 STRONG_EV = 0.06  # valor prudente (tracking.conservative_prob) de un pick muy bueno
+# 13/12/2026: con 82 picks decididos, los de menos de +5 % de EV del modelo iban 3-9 (−7 u) y se comían el resto
+# (sobre todo la regla de rachas a cuota 1,50-1,67). Ningún pick sale por debajo
+PICK_MIN_EV = 0.05
 VIP_MIN_EV = 0.08  # mínimo de EV estadístico real para salir como Pick VIP de la jornada
 VIP_MULTI_MIN_EV = 0.15  # si hay casi empate por encima de este EV, pueden entrar hasta 3 VIP
 VIP_TIE_GAP = 0.015  # diferencia máxima de EV respecto al nº1 para entrar en el empate VIP
@@ -84,6 +87,8 @@ def _candidates(session, out: defaultdict) -> dict:
             continue
         out[CHANNELS[bet["game"]["sport"]]].append((_key("value", bet, bet["side"], bet["bookmaker"]), bet["ev"], bet))
     for pick in find_picks(session):  # uno por jugador y partido: otra línea del mismo jugador no se repite
+        if _vip_ev(pick) < PICK_MIN_EV:
+            continue
         key = f"pick:{pick['game']['id']}:{pick['player']['id'] if pick['player'] else 'team'}"
         out[PICK_CHANNELS[pick["game"]["sport"]]].append((key, rank(pick), pick))
     for arb in list_arbitrage(session):
