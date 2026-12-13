@@ -530,7 +530,12 @@ def post_history(session, done: list, now: datetime | None = None) -> bool:
         if discord.delete_message(url, old.rsplit(":", 1)[-1]):
             session.execute(delete(AlertSent).where(AlertSent.key == old))
     _store(session, "HISTORY", [f"history:{label}:{mid}"])
-    telegram.send_jornada_summary(done, label, silent=discord.quiet())
+    # en Telegram igual: un solo resumen por día, el de antes se borra (antes se acumulaban uno por pick liquidado)
+    if tg := telegram.send_jornada_summary(done, label, silent=discord.quiet()):
+        for old in list(session.scalars(select(AlertSent.key).where(AlertSent.key.like(f"tg-history:{label}:%")))):
+            if telegram.drop_public(int(old.rsplit(":", 1)[-1])):
+                session.execute(delete(AlertSent).where(AlertSent.key == old))
+        _store(session, "HISTORY", [f"tg-history:{label}:{tg}"])
     return True
 
 

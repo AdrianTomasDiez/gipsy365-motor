@@ -767,3 +767,23 @@ def test_withdrawn_pick_comes_back_when_line_returns_with_value(session, monkeyp
     session.expire_all()
     assert session.scalar(select(PickLog)).withdrawn_at is None
     assert alerts.restore_back(now + timedelta(seconds=2)) == 0  # una sola vez
+
+
+def test_telegram_keeps_one_summary_per_day(session, monkeypatch):
+    from bet321.notify import telegram
+
+    _setup(session, score=(10, 0))
+    _log(session, result="win")
+    lg = session.scalar(select(PickLog))
+    monkeypatch.setattr(alerts, "_webhook", lambda name: "https://hook")
+    ids = iter(["d1", "d2"])
+    monkeypatch.setattr(discord, "send_files", lambda url, content, images: next(ids))
+    monkeypatch.setattr(discord, "delete_message", lambda *a, **k: True)
+    tg = iter([101, 102])
+    monkeypatch.setattr(telegram, "send_jornada_summary", lambda done, label, silent=False: next(tg))
+    dropped = []
+    monkeypatch.setattr(telegram, "drop_public", lambda mid: dropped.append(mid) or True)
+    assert alerts.post_history(session, [lg]) and dropped == []
+    assert alerts.post_history(session, [lg]) and dropped == [101]  # el resumen de antes se borra
+    keys = set(session.scalars(select(AlertSent.key).where(AlertSent.key.like("tg-history:%"))))
+    assert len(keys) == 1 and next(iter(keys)).endswith(":102")

@@ -119,7 +119,8 @@ def history_markup() -> dict:
 
 
 def send_message(chat_id: str, text: str, reply_markup: dict | None = None, silent: bool = False,
-                 token: str | None = None) -> bool:
+                 token: str | None = None) -> int | bool:
+    """El id del mensaje enviado (para poder borrarlo luego), o False si no salió."""
     token = token or _cfg()[0]
     if not token or not chat_id:
         return False
@@ -137,7 +138,8 @@ def send_message(chat_id: str, text: str, reply_markup: dict | None = None, sile
         ok = r.status_code == 200 and r.json().get("ok", False)
         if not ok:
             log.warning("Telegram sendMessage %s -> %s", r.status_code, r.text[:200])
-        return ok
+            return False
+        return r.json()["result"]["message_id"]
     except httpx.HTTPError as exc:
         log.warning("Error HTTP al enviar a Telegram (%s)", type(exc).__name__)
         return False
@@ -306,8 +308,24 @@ def send_public_pick(pick: dict, png: bytes | None, silent: bool = False) -> boo
     )
 
 
-def send_jornada_summary(done: list, label: str, silent: bool = False) -> bool:
-    """Al canal público, el resumen de la jornada (aciertos y fallos)."""
+def delete_message(chat_id: str, message_id: int, token: str | None = None) -> bool:
+    """Borra un mensaje del bot (Telegram solo deja en las 48 h siguientes)."""
+    token = token or _cfg()[0]
+    try:
+        r = httpx.post(API.format(token=token, method="deleteMessage"), json={"chat_id": chat_id, "message_id": message_id},
+                       timeout=15)
+        return r.status_code in (200, 400)  # 400: ya no estaba o es demasiado viejo; no hay nada más que hacer
+    except httpx.HTTPError:
+        return False
+
+
+def drop_public(message_id: int) -> bool:
+    _, pub, _, _ = _cfg()
+    return bool(pub) and delete_message(pub, message_id)
+
+
+def send_jornada_summary(done: list, label: str, silent: bool = False) -> int | bool:
+    """Al canal público, el resumen de la jornada (aciertos y fallos). Devuelve el id del mensaje."""
     token, pub, _, _ = _cfg()
     if not pub or not (text := jornada_summary_text(done, label)):
         return False
