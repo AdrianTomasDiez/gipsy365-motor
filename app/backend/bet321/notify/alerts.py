@@ -294,6 +294,33 @@ def _send_vip(session, found_now: dict, seen: set[str], moved: set[str], used: d
     return vip_keys
 
 
+
+def promote_vip(sport: str = "nba") -> str:
+    """A mano (cloud.py vip): el mejor pick ya publicado de la jornada sin VIP, de un partido sin empezar, sale como VIP.
+    14/12/2026: el mejor se quedó en 7,98 % con el mínimo en 8 % y el usuario pidió mandarlo igual."""
+    with SessionLocal() as s:
+        seen = set(s.scalars(select(AlertSent.key).where(AlertSent.key.like("vip:%"))))
+        sent = {lg.key: lg for lg in s.scalars(select(PickLog).where(
+            PickLog.sport == sport, PickLog.result.is_(None), PickLog.withdrawn_at.is_(None), PickLog.vip.is_not(True)))}
+        items = [(key, pick) for key, _, pick in candidates(s).get(PICK_CHANNELS[sport], []) if key in sent
+                 and f"vip:{sport}:{matchday(pick['game']['start_time'])}" not in seen]  # fmt: skip
+        if not items:
+            return "ningún pick publicado sin VIP"
+        key, pick = max(items, key=lambda i: _vip_ev(i[1]))
+        lg, day = sent[key], matchday(pick["game"]["start_time"])
+        pick["units"] = lg.units
+        vip_png = _image(s, PICK_CHANNELS[sport], pick, vip=True)
+        if vip_url := _webhook("VIP_PRIVATE"):
+            item_url = {**pick, "url": links.pick_url(s, pick)}
+            if where := discord.send_one(vip_url, discord.pick_embed(item_url) | {"title": f"★ VIP · {discord.bet_text(pick)}"}, vip_png):
+                discord.react(*where)
+        priv_ok, pub_ok = telegram.send_vip_pick(pick, vip_png, card.blur(vip_png) if vip_png else None, vip_record(s))
+        if not priv_ok:
+            return f"{key}: Telegram VIP falló"
+        lg.vip = True
+        _store(s, "VIP_PRIVATE", [f"vip:{sport}:{day}"])
+        return f"{key} ({discord.bet_text(pick)}, ventaja {_vip_ev(pick):+.1%}) enviado como VIP; público: {pub_ok}"
+
 def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, list[str]]:
     """Canal -> claves enviadas (o que se enviarían con dry_run). Como mucho MAX_PER_CHANNEL por canal.
     Con dry_run y `found`, apunta en él clave -> lo que se enviaría."""

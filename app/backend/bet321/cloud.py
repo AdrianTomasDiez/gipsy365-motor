@@ -323,7 +323,7 @@ def tick(now: datetime | None = None) -> list[str]:
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["tick", "settle", "combo", "repair"])  # settle: solo liquidar (madrugada); combo: publicar la combinada (env COMBO); repair: una vez, arreglar las mínimas del 12/12
+    parser.add_argument("command", choices=["tick", "settle", "combo", "repair", "vip"])  # settle: solo liquidar (madrugada); combo: publicar la combinada (env COMBO); repair: una vez, arreglar las mínimas del 12/12
     command = parser.parse_args().command
     Base.metadata.create_all(engine)
     add_missing_columns()
@@ -331,6 +331,8 @@ if __name__ == "__main__":
         print("Combinada:", combos.publish(os.environ.get("COMBO", "")))
     elif command == "settle":
         print("Liquidar:", "hecho" if settle_now(datetime.now(UTC)) else "ningún partido acabado")
+    elif command == "vip":  # a mano: el mejor pick ya publicado de la jornada sale como VIP (alerts.promote_vip)
+        print("VIP:", alerts.promote_vip())
     elif command == "repair":
         with SessionLocal() as s:
             print("Reparar mínimas:", repair_min_prices(s))
