@@ -45,7 +45,7 @@ STRONG_EV = 0.06  # valor prudente (tracking.conservative_prob) de un pick muy b
 # 13/12/2026: con 82 picks decididos, los de menos de +5 % de EV del modelo iban 3-9 (−7 u) y se comían el resto
 # (sobre todo la regla de rachas a cuota 1,50-1,67). Ningún pick sale por debajo
 PICK_MIN_EV = 0.05
-VIP_MIN_EV = 0.08  # mínimo de EV estadístico real para salir como Pick VIP de la jornada
+VIP_MIN_EV = 0.075  # mínimo de EV estadístico real para salir como Pick VIP de la jornada (14/12: de 8 % a 7,5 %, a petición del usuario)
 VIP_MULTI_MIN_EV = 0.15  # si hay casi empate por encima de este EV, pueden entrar hasta 3 VIP
 VIP_TIE_GAP = 0.015  # diferencia máxima de EV respecto al nº1 para entrar en el empate VIP
 VIP_MAX_PER_SPORT = 3

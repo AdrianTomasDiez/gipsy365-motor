@@ -274,7 +274,7 @@ def no_vip_text(sport: str, games: int) -> str:
     n = f"Solo hay {games} partido" if games == 1 else f"Hay {games} partidos"
     return "\n".join([
         f"<b>★ Hoy no hay pick VIP de {_sport_label(sport)}</b>",
-        f"{n} con picks y ninguno llega al nivel VIP (ventaja de +8 % o más).",
+        f"{n} con picks y ninguno llega al nivel VIP (ventaja de +7,5 % o más).",
         "Preferimos no publicar a publicar por publicar. Mañana más.",
     ])
 
