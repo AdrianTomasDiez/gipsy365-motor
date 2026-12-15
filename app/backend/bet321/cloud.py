@@ -18,7 +18,7 @@ import logging
 import os
 from datetime import UTC, datetime, time, timedelta
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 
 from bet321 import combos, radar, tracking
 from bet321 import scheduler as sch
@@ -320,10 +320,13 @@ def tick(now: datetime | None = None) -> list[str]:
     return did + ["Winamax", "LeoVegas y Paf", "bajas", "picks", "✅", "limpieza"]
 
 
+UNVIP = ("pick:1602:423",)  # 14/12: Cedric Coward, mandado como VIP a mano (promote_vip); perdido
+
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["tick", "settle", "combo", "repair", "vip"])  # settle: solo liquidar (madrugada); combo: publicar la combinada (env COMBO); repair: una vez, arreglar las mínimas del 12/12
+    parser.add_argument("command", choices=["tick", "settle", "combo", "repair", "vip", "unvip"])  # settle: solo liquidar (madrugada); combo: publicar la combinada (env COMBO); repair: una vez, arreglar las mínimas del 12/12
     command = parser.parse_args().command
     Base.metadata.create_all(engine)
     add_missing_columns()
@@ -333,6 +336,11 @@ if __name__ == "__main__":
         print("Liquidar:", "hecho" if settle_now(datetime.now(UTC)) else "ningún partido acabado")
     elif command == "vip":  # a mano: el mejor pick ya publicado de la jornada sale como VIP (alerts.promote_vip)
         print("VIP:", alerts.promote_vip())
+    elif command == "unvip":  # 15/12: el VIP forzado a mano el 14/12 vuelve a ser un pick normal (no cuenta en el VIP)
+        with SessionLocal() as s:
+            done = s.execute(update(PickLog).where(PickLog.key.in_(UNVIP), PickLog.vip.is_(True)).values(vip=False)).rowcount
+            s.commit()
+            print("Quitar VIP:", done)
     elif command == "repair":
         with SessionLocal() as s:
             print("Reparar mínimas:", repair_min_prices(s))
