@@ -275,6 +275,8 @@ def _picks(n, start=1):
 
 
 def test_picks_go_to_their_channel_with_card_stake_and_daily_limit(feed, posts, session, monkeypatch):
+    monkeypatch.setattr(alerts, "UNITS_PER_DAY", 10.0)  # la mecánica del tope, con el de antes
+    monkeypatch.setattr(alerts, "STRONG_UNITS_PER_DAY", 10.0)
     monkeypatch.setattr(tracking, "CAP_UNITS", tracking.MAX_UNITS)  # aquí se prueba el tope diario, no el de 1,5 u
     monkeypatch.setattr(tracking, "FLAT_UNITS", None)  # ni el stake fijo
     monkeypatch.setattr(alerts, "STRONG_EV", 9.0)  # sin picks "muy buenos": tope de 10 u = 5 picks de 2 u
@@ -311,6 +313,8 @@ def test_matchday_counts_the_nba_small_hours_as_the_night_before():
 
 
 def test_picks_cap_is_per_matchday_not_per_calendar_day(feed, posts, session, monkeypatch):
+    monkeypatch.setattr(alerts, "UNITS_PER_DAY", 10.0)  # la mecánica del tope, con el de antes
+    monkeypatch.setattr(alerts, "STRONG_UNITS_PER_DAY", 10.0)
     monkeypatch.setattr(tracking, "CAP_UNITS", tracking.MAX_UNITS)  # aquí se prueba el tope diario, no el de 1,5 u
     monkeypatch.setattr(tracking, "FLAT_UNITS", None)  # ni el stake fijo
     monkeypatch.setattr(alerts, "STRONG_EV", 9.0)

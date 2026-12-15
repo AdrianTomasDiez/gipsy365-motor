@@ -40,7 +40,7 @@ PICK_CHANNELS = {"nba": "PICKS_NBA", "football": "PICKS_FOOTBALL"}
 # de la banca; por encima, hasta el 20 %, solo los muy buenos, para no dejar pasar uno así que salga por la tarde (01/12)
 # 07/12: con 1 u fija, 10 u = 10 picks por jornada (los 10 mejores de la simulación ganaron +10,5 %). Sin la
 # ampliación a 20 u: el "valor prudente" que la decidía no predecía nada
-UNITS_PER_DAY, STRONG_UNITS_PER_DAY = 10.0, 10.0
+UNITS_PER_DAY, STRONG_UNITS_PER_DAY = 15.0, 15.0  # 15/12: de 10 a 15 (simulación: el tope de 10 dejaba fuera picks buenos)
 STRONG_EV = 0.06  # valor prudente (tracking.conservative_prob) de un pick muy bueno
 # 13/12/2026: con 82 picks decididos, los de menos de +5 % de EV del modelo iban 3-9 (−7 u) y se comían el resto
 # (sobre todo la regla de rachas a cuota 1,50-1,67). Ningún pick sale por debajo

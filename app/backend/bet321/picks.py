@@ -34,6 +34,9 @@ BOOK_MIN_EV = {"LeoVegas": 0.03, "Winamax": 0.05, "Betway": 0.05, "Bet365": 0.05
 # puntos, rebotes, asistencias y PRA. 5 de 5 pierde: las casas ya han subido esa racha de precio
 PROP_MARKETS = ("player_points", "player_rebounds", "player_assists", "player_points_rebounds_assists")
 PROP_MAX_PRICE = 2.30
+# 15/12: props publicados desde 1,70 (simulación de 67 partidos: con 1,50 y tope de 10 por noche, −3,6 u; con 1,70 y
+# tope de 15, +9,3 u y positivo en las dos mitades). El estudio secreto sigue desde 1,50 para seguir comparando
+PROP_MIN_PRICE, STUDY_PROP_MIN_PRICE = 1.70, MIN_PRICE
 PROP_L5, PROP_L20 = 0.8, 0.7  # L5 de 0,8 a 1 (sin llegar): 4 de 5
 RULE_ROI = 0.10  # lo que ganó la regla en la simulación (+13 %), algo rebajado: fija la cuota mínima del pick
 # casas que se descargan cada 5 min: su cuota es la de ahora; si pagan casi lo mismo que la mejor, mandan ellas
@@ -216,10 +219,10 @@ def _pct(a: dict) -> dict[str, float]:
 PROP_MIN_BOOKS = 2
 
 
-def is_pick(a: dict, n_games: int) -> bool:
+def is_pick(a: dict, n_games: int, min_price: float | None = None) -> bool:
     """Props: solo NBA (las de fútbol perdían en la simulación) con la regla de racha sólida del 07/12 y EV > 0."""
     pct = _pct(a)
-    return (a["game"]["sport"] == "nba" and a["market"] in PROP_MARKETS and MIN_PRICE <= a["price"] <= PROP_MAX_PRICE
+    return (a["game"]["sport"] == "nba" and a["market"] in PROP_MARKETS and (min_price or PROP_MIN_PRICE) <= a["price"] <= PROP_MAX_PRICE
             and n_games >= MIN_GAMES and PROP_L5 <= pct["L5"] < 1 and pct["L20"] >= PROP_L20
             and a["prob"] * a["price"] > 1
             and len(a.get("books", [])) >= PROP_MIN_BOOKS and beats_sharp(a["price"], a.get("sharp_prob")))  # fmt: skip
@@ -336,7 +339,7 @@ def secret_nba(session: Session) -> tuple[list[dict], list[dict]]:
     tracking.log_shadow con el prefijo de prueba). Una sola lectura de las cuotas para las dos."""
     study, test = [], []
     for a, n_games in prop_rows(session, "nba"):
-        if is_pick(a, n_games):
+        if is_pick(a, n_games, STUDY_PROP_MIN_PRICE):
             study.append(a)
         if n_games >= MIN_GAMES and TEST_MIN_PRICE <= a["price"] <= TEST_MAX_PRICE and _pct(a)["L20"] >= TEST_L20:
             edge = a["price"] * a["market_prob"] - 1 if a["market_prob"] else None  # frente a la cuota justa de las casas
