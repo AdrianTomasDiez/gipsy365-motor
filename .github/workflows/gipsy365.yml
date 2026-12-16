@@ -1,7 +1,7 @@
 name: Gipsy365
-# Una pasada cada 15 min de 9:00 a 0:45 (hora de Madrid en invierno), y de madrugada solo para liquidar: ver bet321/cloud.py.
+# Una pasada cada 2 min (la lanza el Worker de Cloudflare), las 24 horas: ver bet321/cloud.py.
 on:
-  workflow_dispatch:  # lo lanza el Worker de Cloudflare cada 15 min (el horario propio de GitHub no funcionaba)
+  workflow_dispatch:  # lo lanza el Worker de Cloudflare cada 2 min (el horario propio de GitHub no funcionaba)
     inputs:
       mode:
         description: "tick = pasada normal; settle = solo liquidar (de madrugada); combo = publicar la combinada (input combo)"
@@ -86,7 +86,8 @@ jobs:
       - name: Web
         # la web en internet (app/web): los datos de esta pasada como JSON y la página, al Worker gipsy365-web.
         # Sin el secreto CLOUDFLARE_API_TOKEN no se hace; si falla, la pasada ya está hecha y la base subida.
-        if: success() && env.CLOUDFLARE_API_TOKEN != '' && inputs.mode != 'combo'
+        # Solo cada 15 min (el motor deja web_due): tarda ~1,4 min y en cada pasada no dejaba ir cada 2 min.
+        if: success() && env.CLOUDFLARE_API_TOKEN != '' && inputs.mode != 'combo' && hashFiles('app/backend/web_due') != ''
         working-directory: app/backend
         run: |
           uv run python -m bet321.web_export ../web/public/data

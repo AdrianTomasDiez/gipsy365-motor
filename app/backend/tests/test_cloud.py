@@ -211,3 +211,12 @@ def test_web_bets_reach_the_discord_balance(session, monkeypatch):
     bets = {b.user_id: (b.stake, b.price, b.locked) for b in session.query(PickBet).all()}
     assert bets == {"111": (2.0, 1.95, True), "222": (None, 1.9, True)}
     assert cloud.tracking.apply_web_bets(session, rows, NOW) == 0  # sin cambios, no escribe nada
+
+
+def test_web_is_due_every_15_minutes(tmp_path):
+    flag = tmp_path / "web_due"
+    assert cloud.web_due(NOW, str(flag)) and flag.exists()  # la primera vez, sí
+    flag.unlink()
+    for minutes in (2, 6, 12):  # pasadas cada 2 min: no
+        assert not cloud.web_due(NOW + timedelta(minutes=minutes), str(flag)) and not flag.exists()
+    assert cloud.web_due(NOW + timedelta(minutes=14), str(flag)) and flag.exists()  # 15 min con 1 de holgura

@@ -1,4 +1,4 @@
-"""Gipsy365 en la nube: una pasada que el Worker de Cloudflare lanza cada 5 min, las 24 horas.
+"""Gipsy365 en la nube: una pasada que el Worker de Cloudflare lanza cada 2 min (antes 5; 16/12), las 24 horas.
 
 Uso: python -m bet321.cloud tick
 En cada pasada:
@@ -31,7 +31,7 @@ log = logging.getLogger(__name__)
 
 NBA_CLEAN = time(19, 0)  # el usuario: los hilos de la NBA de anoche se ven hasta las 19:00, antes de la jornada nueva
 MORNING = time(5, 0)  # hora de Madrid: el fútbol de ayer ya acabó; antes del primer resumen diario de la semana
-AHEAD = timedelta(minutes=5)  # una pasada cada 5 min: se actualiza en la pasada justo antes de la franja
+AHEAD = timedelta(minutes=5)  # se actualiza en una pasada de los 5 min antes de la franja (una sola: cloud:slot)
 LATE = timedelta(minutes=15)  # o en la primera después, si GitHub se retrasó
 ODDSPAPI_TURNS = ["betway.es", "bwin.es"]  # se turnan la segunda casa de OddsPapi (Bet365 va siempre)
 # casas de prueba (solo referencia): 1 petición al día rotando para ver en cuál salen más picks antes de abrir cuenta
@@ -334,6 +334,23 @@ def fix_clv_1612() -> None:
         s.commit()
 
 
+WEB_EVERY = timedelta(minutes=15)  # 16/12: subir la web tarda ~1,4 min; en cada pasada no deja bajar de 5 min
+
+
+def web_due(now: datetime, path: str = "web_due") -> bool:
+    """Si toca subir la web (cada WEB_EVERY), deja el archivo `path` para el paso "Web" del workflow y lo apunta."""
+    with SessionLocal() as s:
+        last = s.scalar(select(func.max(AlertSent.sent_at)).where(AlertSent.key == "cloud:web"))
+        if last is not None and tracking._naive(now) - last < WEB_EVERY - timedelta(minutes=1):  # 1 min de holgura
+            return False
+        s.execute(delete(AlertSent).where(AlertSent.key == "cloud:web"))
+        s.add(AlertSent(key="cloud:web", channel="cloud", sent_at=tracking._naive(now)))
+        s.commit()
+    with open(path, "w") as f:
+        f.write(now.isoformat())
+    return True
+
+
 UNVIP = ("pick:1602:423",)  # 14/12: Cedric Coward, mandado como VIP a mano (promote_vip); perdido
 
 
@@ -361,3 +378,5 @@ if __name__ == "__main__":
             print("Reparar mínimas:", repair_min_prices(s))
     else:
         print("Hecho:", ", ".join(tick()))
+    if command != "combo":
+        print("Web:", "toca subirla" if web_due(datetime.now(UTC)) else "aún no")
