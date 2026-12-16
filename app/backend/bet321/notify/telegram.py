@@ -146,7 +146,8 @@ def send_message(chat_id: str, text: str, reply_markup: dict | None = None, sile
 
 
 def send_photo(chat_id: str, png: bytes, caption: str, reply_markup: dict | None = None, silent: bool = False,
-               token: str | None = None) -> bool:
+               token: str | None = None) -> int | bool:
+    """El id del mensaje enviado, o False si no salió."""
     token = token or _cfg()[0]
     if not token or not chat_id:
         return False
@@ -168,7 +169,8 @@ def send_photo(chat_id: str, png: bytes, caption: str, reply_markup: dict | None
         ok = r.status_code == 200 and r.json().get("ok", False)
         if not ok:
             log.warning("Telegram sendPhoto %s -> %s", r.status_code, r.text[:200])
-        return ok
+            return False
+        return r.json()["result"]["message_id"]
     except httpx.HTTPError as exc:
         log.warning("Error HTTP al enviar a Telegram (%s)", type(exc).__name__)
         return False
@@ -280,8 +282,9 @@ def no_vip_text(sport: str, games: int) -> str:
 
 
 def send_vip_pick(pick: dict, vip_png: bytes | None, teaser_png: bytes | None = None, record: dict | None = None,
-                  silent: bool = False) -> tuple[bool, bool]:
-    """El pick VIP al canal privado (tarjeta dorada) y su aviso, con la tarjeta borrosa y el botón de Whop, al público."""
+                  silent: bool = False) -> tuple[int | bool, int | bool, list[tuple[str, int]]]:
+    """El pick VIP al canal privado (tarjeta dorada) y su aviso, con la tarjeta borrosa y el botón de Whop, al público.
+    Devuelve (id privado, id público, [(chat, id)] de lo enviado) para poder borrarlos luego."""
     token, pub, priv, whop = _cfg()
     priv_ok = False
     if priv:
@@ -294,7 +297,7 @@ def send_vip_pick(pick: dict, vip_png: bytes | None, teaser_png: bytes | None = 
         cap = public_vip_teaser(pick, record)
         pub_ok = send_photo(pub, teaser_png, cap, reply_markup=whop_markup(whop), silent=silent, token=token) if teaser_png \
             else send_message(pub, cap, reply_markup=whop_markup(whop), silent=silent, token=token)
-    return priv_ok, pub_ok
+    return priv_ok, pub_ok, [(c, m) for c, m in ((priv, priv_ok), (pub, pub_ok)) if m]
 
 
 def edit_message(chat_id: str, message_id: int, text: str, reply_markup: dict | None = None,
@@ -375,14 +378,14 @@ def send_jornada_summary(done: list, label: str, silent: bool = False) -> int | 
     return send_message(pub, text, reply_markup=history_markup(), silent=silent, token=token)
 
 
-def send_vip_result(lg, record: dict | None = None, silent: bool = False) -> bool:
-    """El resultado del VIP a los dos canales; en el público, con el botón de Whop."""
+def send_vip_result(lg, record: dict | None = None, silent: bool = False) -> list[tuple[str, int]]:
+    """El resultado del VIP a los dos canales; en el público, con el botón de Whop. Devuelve [(chat, id)] de lo enviado."""
     token, pub, priv, whop = _cfg()
     text = vip_result_text(lg, record)
-    ok = bool(priv) and send_message(priv, text, silent=silent, token=token)
+    sent = [(priv, send_message(priv, text, silent=silent, token=token))] if priv else []
     if pub:
-        ok = send_message(pub, text, reply_markup=whop_markup(whop), silent=silent, token=token) or ok
-    return ok
+        sent.append((pub, send_message(pub, text, reply_markup=whop_markup(whop), silent=silent, token=token)))
+    return [(c, m) for c, m in sent if m]
 
 
 def send_no_vip(sport: str, games: int, silent: bool = False) -> bool:

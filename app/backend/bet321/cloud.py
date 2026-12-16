@@ -340,7 +340,7 @@ if __name__ == "__main__":
         with SessionLocal() as s:
             done = s.execute(update(PickLog).where(PickLog.key.in_(UNVIP), PickLog.vip.is_(True)).values(vip=False)).rowcount
             s.commit()
-            print("Quitar VIP:", done)
+            print("Quitar VIP:", done, "· mensajes de Telegram borrados:", sum(alerts.drop_telegram(s, k) for k in UNVIP))
     elif command == "repair":
         with SessionLocal() as s:
             print("Reparar mínimas:", repair_min_prices(s))
