@@ -177,7 +177,10 @@ def test_web_export_censors_vip():
         "implied": 0.48,
         "prob": 0.65,
         "edge": 0.17,
-        "rates": {},
+        "market": "player_points",
+        "stat": "pts",
+        "side": "over",
+        "rates": {"L5": [5, 5], "L10": [8, 10], "L20": [12, 20], "H2H": [2, 2]},
         "insights": ["racha"],
         "alternatives": [{"bookmaker": "Winamax", "price": 2.0}],
         "books": [{"bookmaker": "Bet365", "price": 2.05}],
@@ -198,6 +201,9 @@ def test_web_export_censors_vip():
     assert res[0]["game"]["home"]["short_name"] == "VIP"
     assert res[0]["price"] == 2.05
     assert res[0]["vip"] is True
+    # ni el mercado ni la racha exacta: con ellos y la cuota se encontraría en Props
+    assert res[0]["market"] == "vip" and res[0]["rates"] == {}
+    assert res[0]["heat"] == {"L5": 3, "L10": 2, "L20": 1}
 
     bank = _public("/api/bankroll", {
         "summary": {"bank": 100},
