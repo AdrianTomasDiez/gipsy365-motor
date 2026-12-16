@@ -22,6 +22,38 @@ STATUS_ES = {
 }
 
 
+# shortComment de ESPN viene en inglés: la nota se monta en español con la zona, el tipo, el lado y la vuelta prevista
+PART_ES = {
+    "Knee": "Rodilla", "Ankle": "Tobillo", "Hamstring": "Isquiotibial", "Foot": "Pie", "Calf": "Gemelo", "Back": "Espalda",
+    "Illness": "Enfermedad", "Shoulder": "Hombro", "Groin": "Ingle", "Achilles": "Tendón de Aquiles", "Toe": "Dedo del pie",
+    "Leg": "Pierna", "Rest": "Descanso", "Hand": "Mano", "Finger": "Dedo", "Heel": "Talón", "Thumb": "Pulgar", "Elbow": "Codo",
+    "Wrist": "Muñeca", "Personal": "Motivos personales", "Hip": "Cadera", "Lower Leg": "Pierna", "Lower Body": "Tren inferior", "Neck": "Cuello",
+    "Concussion": "Conmoción", "Head": "Cabeza", "Face": "Cara", "Eye": "Ojo", "Nose": "Nariz", "Chest": "Pecho", "Ribs": "Costillas",
+    "Abdomen": "Abdomen", "Oblique": "Oblicuo", "Quadriceps": "Cuádriceps", "Thigh": "Muslo", "Shin": "Espinilla", "Arm": "Brazo",
+    "Forearm": "Antebrazo", "Upper Body": "Tren superior", "Not Injury Related": "Sin lesión", "Suspension": "Sanción",
+}  # fmt: skip
+DETAIL_ES = {
+    "Surgery": "operación", "Sprain": "esguince", "Strain": "distensión", "Soreness": "molestias", "Inflammation": "inflamación",
+    "Fracture": "fractura", "Bruise": "golpe", "Spasms": "espasmos", "Plantar Fasciitis": "fascitis plantar",
+    "Pinched Nerve": "nervio pinzado", "Tear": "rotura", "Tendinitis": "tendinitis", "Dislocation": "luxación",
+    "Contusion": "contusión", "Torn": "rotura", "Rupture": "rotura", "Stress Fracture": "fractura por estrés",
+    "Tightness": "sobrecarga", "Laceration": "corte", "Infection": "infección",
+}  # fmt: skip
+SIDE_ES = {"Left": "izquierda", "Right": "derecha"}
+
+
+def comment_es(details: dict) -> str | None:
+    """«Rodilla (esguince, derecha) · vuelta prevista 07/01». Lo que no está en los diccionarios se omite."""
+    part = PART_ES.get(details.get("type") or "")
+    if not part:
+        return None
+    extra = [x for x in (DETAIL_ES.get(details.get("detail") or ""), SIDE_ES.get(details.get("side") or "")) if x]
+    text = part + (f" ({', '.join(extra)})" if extra else "")
+    if ret := details.get("returnDate"):  # "2027-01-07"
+        text += f" · vuelta prevista {ret[8:10]}/{ret[5:7]}"
+    return text
+
+
 def status_es(status: str) -> str:
     return STATUS_ES.get(status, status)
 
@@ -43,7 +75,7 @@ def injury_rows(data: dict, player_ids: dict[str, int], team_ids: dict[str, int]
                 unmatched.append(name)
                 continue
             rows.append({"sport": "nba", "player_id": player_id, "team_id": team_ids.get(team["displayName"]),
-                         "status": _status(inj), "comment": inj.get("shortComment"),
+                         "status": _status(inj), "comment": comment_es(inj.get("details") or {}),
                          "reported_at": _utc(inj["date"]), "source": "espn"})
     return rows, unmatched
 

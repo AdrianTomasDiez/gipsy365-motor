@@ -31,9 +31,18 @@ def test_injury_rows():
     rows, unmatched = espn.injury_rows(SAMPLE, {"jock landale": 1, "cj mccollum": 2}, {"Atlanta Hawks": 10})
     assert sorted(unmatched) == ["Asa Newell", "Dennis Schroder", "Michael Ajayi", "Moussa Diabate"]
     assert rows[0] == {"sport": "nba", "player_id": 1, "team_id": 10, "status": "Out",
-                       "comment": "Landale (toe) has been ruled out for Sunday's game against the Knicks.",
+                       "comment": None,  # el ejemplo no trae "details"
                        "reported_at": datetime(2026, 11, 29, 2, 13, tzinfo=UTC), "source": "espn"}
     assert rows[1]["player_id"] == 2
+
+
+def test_comment_es():
+    d = {"type": "Knee", "detail": "Sprain", "side": "Right", "returnDate": "2027-01-07"}
+    assert espn.comment_es(d) == "Rodilla (esguince, derecha) · vuelta prevista 07/01"
+    assert espn.comment_es({"type": "Illness"}) == "Enfermedad"
+    assert espn.comment_es({"type": "Ankle", "detail": "Weird", "side": "Left"}) == "Tobillo (izquierda)"
+    assert espn.comment_es({"type": "Unknown"}) is None
+    assert espn.comment_es({}) is None
 
 
 def test_gtd_out_is_questionable():
