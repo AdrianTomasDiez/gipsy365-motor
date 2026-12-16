@@ -821,3 +821,18 @@ def test_line_errors_are_logged_once_in_secret(session):
     lg = session.scalar(select(ValueLog).where(ValueLog.key.like("linea:%")))
     assert (lg.bookmaker, lg.side, lg.line, lg.stat, lg.score) == ("Winamax", "over", 28.5, "pts", 30.5)
     assert tracking.log_line_errors(session, now - timedelta(hours=3)) == 0  # aún lejos del partido
+
+
+def test_no_clv_without_fair_closing_prob(session):
+    """Con solo la cuota de nuestra casa al cierre (sin el otro lado) no hay CLV: la cuota a secas lleva el margen."""
+    from bet321.models import Odds
+
+    start = NOW - timedelta(hours=12)
+    _setup(session, score=(110, 100), start=start)
+    session.add(PlayerGameStats(player_id=1, game_id=1, team_id=1, stats={"pts": 12}))
+    session.add(Odds(game_id=1, market="player_points", player_id=1, line=8.5, side="over", bookmaker="Winamax",
+                     price=1.75, fetched_at=start - timedelta(hours=1)))
+    session.commit()
+    _log(session)
+    (done,) = tracking.settle(session, NOW)
+    assert done.close_price == 1.75 and done.close_prob is None and done.clv is None

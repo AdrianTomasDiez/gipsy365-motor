@@ -330,6 +330,9 @@ if __name__ == "__main__":
     command = parser.parse_args().command
     Base.metadata.create_all(engine)
     add_missing_columns()
+    with engine.begin() as conn:  # 16/12: quitar el CLV medido con la cuota a secas (shortcut: borrar tras una pasada)
+        for table in (PickLog, ValueLog):
+            conn.execute(update(table).where(table.close_prob.is_(None), table.clv.is_not(None)).values(clv=None))
     if command == "combo":
         print("Combinada:", combos.publish(os.environ.get("COMBO", "")))
     elif command == "settle":

@@ -457,10 +457,8 @@ def closing(session: Session, log_: PickLog, start: datetime) -> tuple[float | N
 
 def _set_clv(session: Session, log_, game: Game) -> None:
     log_.close_price, log_.close_prob = closing(session, log_, game.start_time.replace(tzinfo=UTC))
-    if log_.close_prob:
+    if log_.close_prob:  # 16/12: sin probabilidad justa no hay CLV (la cuota a secas lleva el margen y lo inflaba)
         log_.clv = round(log_.price * log_.close_prob - 1, 4)
-    elif log_.close_price:  # sin consenso: comparar con la cuota de cierre de la misma casa
-        log_.clv = round(log_.price / log_.close_price - 1, 4)
 
 
 CLV_RETRY = timedelta(days=3)  # picks liquidados sin CLV: se reintenta unos días (por si mejora el cálculo del cierre)
