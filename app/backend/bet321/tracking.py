@@ -6,6 +6,7 @@ como mucho un 10 % de la banca apostado al día.
 """
 
 import json
+import math
 from collections import defaultdict
 import os
 from datetime import UTC, datetime, timedelta
@@ -389,41 +390,61 @@ def outcome(market: str, side: str, line: float | None, home: int, away: int) ->
     return ("push" if margin + hcap == 0 else "win" if margin + hcap > 0 else "loss"), margin
 
 
-SHIFT_MAX = 2  # como mucho 2 de diferencia entre la línea de Pinnacle y la del pick
+SHIFT_MAX = 2  # como mucho 2 de diferencia entre la línea de referencia y la del pick
+# varianza / media de cada estadística (jugadores con 20+ min, base del 16/12). Poisson supone 1: con los puntos se
+# quedaba muy corta y, al bajar de línea, inflaba la probabilidad del «más de»
+DISPERSION = {"player_points": 2.7, "player_points_rebounds_assists": 2.5, "player_points_rebounds": 2.6,
+              "player_points_assists": 2.5, "player_rebounds_assists": 1.3}
 
 
-def shifted_over(p_over: float, from_line: float, to_line: float) -> float:
-    """P(más de to_line) a partir de P(más de from_line), suponiendo que la estadística sigue una Poisson.
-    shortcut: Poisson se queda corta en la varianza de los puntos; vale para líneas cercanas (SHIFT_MAX)."""
-    lo, hi = 0.01, 200.0  # la media que da p_over en from_line (poisson_over crece con la media)
+def count_over(mean: float, line: float, ratio: float = 1.0) -> float:
+    """P(X > line) de un conteo con esa media y varianza = ratio · media (binomial negativa; Poisson si ratio ≤ 1)."""
+    if ratio <= 1:
+        return poisson_over(mean, line)
+    n, q = mean / (ratio - 1), 1 - 1 / ratio  # binomial negativa: n éxitos, q = prob. de fallo
+    pmf = cdf = (1 - q) ** n
+    for k in range(math.floor(line)):
+        pmf *= (k + n) / (k + 1) * q
+        cdf += pmf
+    return 1 - cdf
+
+
+def shifted_over(p_over: float, from_line: float, to_line: float, ratio: float = 1.0) -> float:
+    """P(más de to_line) a partir de P(más de from_line), con la dispersión de la estadística (DISPERSION)."""
+    lo, hi = 0.01, 200.0  # la media que da p_over en from_line (crece con la media)
     for _ in range(60):
         mid = (lo + hi) / 2
-        lo, hi = (mid, hi) if poisson_over(mid, from_line) < p_over else (lo, mid)
-    return poisson_over((lo + hi) / 2, to_line)
+        lo, hi = (mid, hi) if count_over(mid, from_line, ratio) < p_over else (lo, mid)
+    return count_over((lo + hi) / 2, to_line, ratio)
 
 
-def _sharp_other_line(session: Session, log_: PickLog, start: datetime) -> dict[str, float] | None:
-    """Probabilidad justa de Pinnacle en la línea del pick cuando Pinnacle da otra cercana (solo props de jugador):
-    su última descarga entre el pick y el inicio, la línea más cercana con los dos lados."""
+def _other_line(session: Session, log_: PickLog, start: datetime, sharp: bool) -> dict[str, float] | None:
+    """Probabilidad justa en la línea del pick a partir de una línea cercana con los dos lados (solo props de jugador):
+    la de Pinnacle (sharp) o el consenso del resto de casas. 16/12: los picks en líneas alternativas (solo «más de»)
+    se quedaban sin CLV. Última descarga de cada casa entre el pick y el inicio."""
     if not log_.market.startswith("player_") or log_.line is None or log_.player_id is None:
         return None
     rows = session.scalars(select(Odds).where(
         Odds.game_id == log_.game_id, Odds.market == log_.market, Odds.player_id == log_.player_id,
-        Odds.bookmaker == SHARP, Odds.line.between(log_.line - SHIFT_MAX, log_.line + SHIFT_MAX),
+        Odds.bookmaker == SHARP if sharp else Odds.bookmaker != SHARP,
+        Odds.line.between(log_.line - SHIFT_MAX, log_.line + SHIFT_MAX),
         Odds.fetched_at < _naive(start), Odds.fetched_at > _naive(log_.sent_at),
     )).all()  # fmt: skip
-    if not rows:
-        return None
-    latest = max(o.fetched_at for o in rows)
-    lines = defaultdict(dict)
+    latest = {}
     for o in rows:
-        if o.fetched_at == latest:
-            lines[o.line][o.side] = o.price
-    both = [ln for ln, sides in lines.items() if {"over", "under"} <= sides.keys()]
+        latest[o.bookmaker] = max(latest.get(o.bookmaker, o.fetched_at), o.fetched_at)
+    lines = defaultdict(lambda: defaultdict(dict))  # línea -> casa -> lado -> cuota
+    for o in rows:
+        if o.fetched_at == latest[o.bookmaker]:
+            lines[o.line][o.bookmaker][o.side] = net_price(o.bookmaker, o.price)
+    both = {ln: {b: x for b, x in books.items() if {"over", "under"} <= x.keys()} for ln, books in lines.items()}
+    both = {ln: books for ln, books in both.items() if books}
     if not both:
         return None
     line = min(both, key=lambda ln: abs(ln - log_.line))
-    over = shifted_over(devig(lines[line])["over"], line, log_.line)
+    fair, _ = fair_probs(both[line], ["over", "under"])
+    fair = fair or devig(next(iter(both[line].values())))
+    over = shifted_over(fair["over"], line, log_.line, DISPERSION.get(log_.market, 1.0))
     return {"over": over, "under": 1 - over}
 
 
@@ -448,10 +469,12 @@ def closing(session: Session, log_: PickLog, start: datetime) -> tuple[float | N
     sides = sides_for(log_.market, books)
     if SHARP in books and all(s in books[SHARP] for s in sides):
         fair = devig({s: books[SHARP][s] for s in sides})
-    elif not (fair := _sharp_other_line(session, log_, start)):  # Pinnacle en otra línea cercana, antes que el resto
+    elif not (fair := _other_line(session, log_, start, sharp=True)):  # Pinnacle en otra línea cercana, antes que el resto
         fair, _ = fair_probs(books, sides)
     if fair is None:  # una sola casa con los dos lados al cierre posterior al envío: mejor eso que sin CLV
         fair = next((devig({s: b[s] for s in sides}) for b in books.values() if all(s in b for s in sides)), None)
+    if fair is None:  # línea alternativa: el resto de casas en la línea principal cercana
+        fair = _other_line(session, log_, start, sharp=False)
     return books.get(log_.bookmaker, {}).get(log_.side), fair and fair.get(log_.side)
 
 

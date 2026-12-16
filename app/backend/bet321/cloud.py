@@ -320,6 +320,20 @@ def tick(now: datetime | None = None) -> list[str]:
     return did + ["Winamax", "LeoVegas y Paf", "bajas", "picks", "✅", "limpieza"]
 
 
+def fix_clv_1612() -> None:
+    """Una vez (marca en alerts_sent): fuera el CLV medido con la cuota a secas y, para los picks sin probabilidad
+    justa, recalcularlo con las líneas cercanas (tracking._other_line). shortcut: borrar tras la primera pasada."""
+    with SessionLocal() as s:
+        if s.scalar(select(AlertSent.id).where(AlertSent.key == "cloud:fix-clv-1612")):
+            return
+        for table in (PickLog, ValueLog):
+            s.execute(update(table).where(table.close_prob.is_(None), table.clv.is_not(None)).values(clv=None))
+        for lg in s.scalars(select(PickLog).where(PickLog.result.is_not(None), PickLog.close_prob.is_(None))):
+            tracking._set_clv(s, lg, s.get(Game, lg.game_id))
+        s.add(AlertSent(key="cloud:fix-clv-1612", channel="cloud", sent_at=datetime.now(UTC)))
+        s.commit()
+
+
 UNVIP = ("pick:1602:423",)  # 14/12: Cedric Coward, mandado como VIP a mano (promote_vip); perdido
 
 
@@ -330,9 +344,7 @@ if __name__ == "__main__":
     command = parser.parse_args().command
     Base.metadata.create_all(engine)
     add_missing_columns()
-    with engine.begin() as conn:  # 16/12: quitar el CLV medido con la cuota a secas (shortcut: borrar tras una pasada)
-        for table in (PickLog, ValueLog):
-            conn.execute(update(table).where(table.close_prob.is_(None), table.clv.is_not(None)).values(clv=None))
+    fix_clv_1612()
     if command == "combo":
         print("Combinada:", combos.publish(os.environ.get("COMBO", "")))
     elif command == "settle":

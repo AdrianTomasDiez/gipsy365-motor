@@ -573,8 +573,36 @@ def test_closing_uses_pinnacle_on_a_nearby_line(session):
     session.commit()
     _, prob = tracking.closing(session, lg, start)
     over_35 = tracking.devig({"over": 1.70, "under": 2.08})["over"]
-    assert prob == pytest.approx(tracking.shifted_over(over_35, 3.5, 4.5)) and prob < over_35
+    assert prob == pytest.approx(tracking.shifted_over(over_35, 3.5, 4.5, tracking.DISPERSION["player_points"]))
+    assert prob < over_35
     assert tracking.shifted_over(0.5, 6.5, 6.5) == pytest.approx(0.5, abs=1e-6)  # misma línea: igual
+
+
+def test_count_over_matches_poisson_and_spreads_wider():
+    assert tracking.count_over(5.0, 4.5, 1.0) == pytest.approx(tracking.poisson_over(5.0, 4.5))
+    assert tracking.count_over(5.0, 4.5, 1.0001) == pytest.approx(tracking.poisson_over(5.0, 4.5), abs=1e-3)
+    # con más dispersión, bajar 2 puntos de línea sube menos el «más de» que con Poisson
+    poisson, wide = tracking.shifted_over(0.5, 21.5, 19.5), tracking.shifted_over(0.5, 21.5, 19.5, 2.7)
+    assert 0.5 < wide < poisson
+    assert 0.60 < wide < 0.66  # media ~21,5 y desviación ~7,6: P(X > 19,5) ≈ 0,62
+
+
+def test_closing_alt_line_uses_other_books_main_line(session):
+    """Línea alternativa (solo «más de»): el consenso del resto de casas en la línea principal cercana, trasladado."""
+    start = datetime.now(UTC) + timedelta(minutes=5)
+    _setup(session, start=start)
+    lg = _log(session, line=19.5, sent_at=(start - timedelta(hours=3)).replace(tzinfo=None))
+    at = (start - timedelta(minutes=12)).replace(tzinfo=None)
+    rows = [("Winamax", 19.5, "over", 1.60), ("Winamax", 21.5, "over", 1.90), ("Winamax", 21.5, "under", 1.90),
+            ("Bet365", 21.5, "over", 1.85), ("Bet365", 21.5, "under", 1.95)]
+    for book, line, side, price in rows:
+        session.add(Odds(game_id=1, market="player_points", player_id=1, line=line, side=side, bookmaker=book,
+                         price=price, fetched_at=at))
+    session.commit()
+    _, prob = tracking.closing(session, lg, start)
+    fair, _ = tracking.fair_probs({"Winamax": {"over": 1.90, "under": 1.90}, "Bet365": {"over": 1.85, "under": 1.95}},
+                                  ["over", "under"])
+    assert prob == pytest.approx(tracking.shifted_over(fair["over"], 21.5, 19.5, 2.7)) and prob > fair["over"]
 
 
 def test_closing_with_a_single_complete_book(session):
