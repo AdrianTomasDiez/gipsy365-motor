@@ -143,10 +143,12 @@ def test_when_labels():
     assert telegram._when("2026-12-14T19:00:00+00:00", now) == "14/12 a las 20:00"
 
 
-def test_blur_keeps_png():
-    png = card.render_vip_pick(_sample_pick(prob=0.74))
-    out = card.blur(png)
-    assert out.startswith(b"\x89PNG") and out != png
+def test_vip_teaser_png():
+    p = _sample_pick(prob=0.74)
+    assert card.vip_heat({"L5": [5, 5], "L10": [8, 10], "L20": [13, 20]}) == {"L5": 3, "L10": 2, "L20": 1}
+    assert card.render_vip_teaser(p).startswith(b"\x89PNG")  # sin racha
+    p["rates"] = [["L5", 5, 5], ["L10", 8, 10], ["Sin Tatum", 3, 4]]
+    assert card.render_vip_teaser(p).startswith(b"\x89PNG")
 
 
 def test_render_vip_pick_png():

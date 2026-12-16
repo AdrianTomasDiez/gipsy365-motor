@@ -18,6 +18,7 @@ from sqlalchemy import select
 
 from bet321.db import SessionLocal
 from bet321.main import app
+from bet321.notify.card import vip_heat
 from bet321.models import PlayerGameStats
 from bet321.notify import worker
 
@@ -32,12 +33,6 @@ def data_name(url: str) -> str:
     return hashlib.sha1((unquote(u.path) + (f"?{u.query}" if u.query else "")).encode()).hexdigest()[:20] + ".json"
 
 
-def _heat(rates: dict) -> dict:
-    """Racha en 3 niveles (1 normal, 2 alta, 3 muy alta): con la cifra exacta y la cuota se podría buscar el pick en Props."""
-    level = lambda h, n: 3 if h / n >= 0.9 else 2 if h / n >= 0.75 else 1
-    return {k: level(*rates[k]) for k in ("L5", "L10", "L20") if k in rates and rates[k][1]}
-
-
 def _censor_vip_pick(p: dict, idx: int) -> dict:
     """Censura los datos identificativos del pick VIP mientras no haya terminado el partido (mercado y racha exacta incluidos)."""
     g = p["game"]
@@ -47,7 +42,7 @@ def _censor_vip_pick(p: dict, idx: int) -> dict:
         "stat": "vip",
         "side": "",
         "rates": {},
-        "heat": _heat(p.get("rates") or {}),
+        "heat": vip_heat(p.get("rates") or {}),
         "prudent_prob": None,
         "key": None,
         "player": None,

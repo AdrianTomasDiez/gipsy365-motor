@@ -283,7 +283,7 @@ def no_vip_text(sport: str, games: int) -> str:
 
 def send_vip_pick(pick: dict, vip_png: bytes | None, teaser_png: bytes | None = None, record: dict | None = None,
                   silent: bool = False) -> tuple[int | bool, int | bool, list[tuple[str, int]]]:
-    """El pick VIP al canal privado (tarjeta dorada) y su aviso, con la tarjeta borrosa y el botón de Whop, al público.
+    """El pick VIP al canal privado (tarjeta dorada) y su aviso, con la tarjeta bloqueada (silueta y cuota) y el botón de Whop, al público.
     Devuelve (id privado, id público, [(chat, id)] de lo enviado) para poder borrarlos luego."""
     token, pub, priv, whop = _cfg()
     priv_ok = False

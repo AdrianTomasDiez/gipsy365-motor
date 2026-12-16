@@ -731,15 +731,67 @@ def render_combo(title: str, date_label: str, legs: list[dict], book: str = "Win
     return _png(img)
 
 
-def blur(png: bytes, radius: int = 30) -> bytes:
-    """La tarjeta VIP borrosa para el aviso del canal gratis: se ve que hay pick, pero no cuál.
-    Primero se reduce a 1/40 (se pierden logos y caras) y luego se difumina."""
-    img = Image.open(io.BytesIO(png)).convert("RGB")
-    small = img.resize((max(1, img.width // 40), max(1, img.height // 40)), Image.BILINEAR)
-    img = small.resize(img.size, Image.BILINEAR).filter(ImageFilter.GaussianBlur(radius))
-    out = io.BytesIO()
-    img.save(out, "PNG")
-    return out.getvalue()
+def vip_heat(rates: dict) -> dict:
+    """Racha en 3 niveles (1 normal, 2 alta, 3 muy alta): con la cifra exacta y la cuota se podría buscar el pick en Props.
+    La usan la web (web_export) y el aviso del canal gratis."""
+    level = lambda h, n: 3 if h / n >= 0.9 else 2 if h / n >= 0.75 else 1
+    return {k: level(*rates[k]) for k in ("L5", "L10", "L20") if k in rates and rates[k][1]}
+
+
+VIP_STREAK = {1: "RACHA BUENA", 2: "RACHA ALTA", 3: "RACHA MUY ALTA"}
+
+
+def render_vip_teaser(pick: dict) -> bytes:
+    """Aviso del pick VIP para el canal gratis (1200x675), como la tarjeta bloqueada de la web: silueta con «?»,
+    deporte, nombre borroso, racha por niveles y la cuota en grande. Sin jugador, mercado, casa ni hora (se adivinaría)."""
+    W, H, m = 1200, 675, 48
+    img = _background(W, H)
+    _neon(img, lambda dr, c, cw: dr.rounded_rectangle((8, 8, W - 8, H - 8), 28, outline=c, width=cw or 4), GOLD, GOLD_CORE, 12, 4, 2)
+    _logo(img, m + 22, 58, 22)
+    _ntext(img, (m + 56, 58), APP, _nfont(34), GOLD, GOLD_CORE, "lm", wide=6, near=2)
+
+    # silueta con «?»
+    cx, cy, r = m + 170, 360, 150
+    sil = Image.new("RGBA", (2 * r, 2 * r), (21, 26, 40, 255))
+    sd = ImageDraw.Draw(sil)
+    sd.ellipse((r - 48, 46, r + 48, 142), fill=(59, 63, 82, 255))  # cabeza
+    sd.ellipse((r - 120, 160, r + 120, 2 * r + 120), fill=(59, 63, 82, 255))  # hombros
+    mask = Image.new("L", (2 * r, 2 * r), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, 2 * r - 1, 2 * r - 1), fill=255)
+    img.paste(sil, (cx - r, cy - r), mask)
+    _neon(img, lambda d, c, cw: d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=c, width=cw or 5), GOLD, GOLD_CORE, 14, 4, 2)
+    _ntext(img, (cx, cy), "?", _nfont(120), GOLD, GOLD_CORE, "mm", wide=14, near=4)
+
+    # deporte, nombre borroso y racha por niveles
+    x = cx + r + 50
+    sport = "NBA" if pick["game"]["sport"] == "nba" else "FÚTBOL"
+    _panel(img, (x, 200, x + 300, 248), GOLD, GOLD_CORE, 24, wide=6, near=2)
+    _ntext(img, (x + 150, 224), f"PICK VIP · {sport}", _nfont(24, "Bold"), GOLD, GOLD_CORE, "mm", wide=4, near=2)
+    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ImageDraw.Draw(layer).text((x, 300), "JUGADOR SECRETO", font=_nfont(46), fill=(255, 255, 255, 255), anchor="lm")
+    blurred = layer.filter(ImageFilter.GaussianBlur(6))
+    img.alpha_composite(blurred)
+    img.alpha_composite(blurred)  # dos veces: borroso pero se ve que hay un nombre
+    heat = vip_heat({k: [h, n] for k, h, n, *_ in pick.get("rates") or []})
+    if heat:
+        base, tall = 480, 120
+        for i, k in enumerate(("L5", "L10", "L20")):
+            bx = x + i * 70
+            top = base - tall * {1: 0.45, 2: 0.75, 3: 1.0}[heat.get(k, 1)]
+            _neon(img, lambda d, c, cw, bx=bx, top=top: d.rounded_rectangle((bx, top, bx + 50, base), 8, fill=c),
+                  N_GREEN, None, 10, 3)  # fmt: skip
+            _text(img, (bx + 25, base + 22), k, _nfont(20, "Bold"), DIM, "mm")
+        _ntext(img, (x, base + 62), VIP_STREAK[max(heat.values())], _nfont(26, "Bold"), N_GREEN, N_GREEN_CORE, "lm", 6, 2)
+
+    # la cuota en grande y el botón
+    px0, px1 = W - m - 320, W - m
+    pmid = (px0 + px1) / 2
+    _text(img, (pmid, 240), "CUOTA", _nfont(22, "SemiBold"), DIM, "mm")
+    _ntext(img, (pmid, 330), f"{pick['price']:.2f}".replace(".", ","), _nfont(110), GOLD, GOLD_CORE, "mm", wide=16, near=5)
+    ImageDraw.Draw(img).rounded_rectangle((px0 + 10, 430, px1 - 10, 494), 32, fill=(251, 191, 36))
+    _text(img, (pmid, 462), "DESBLOQUEAR EN VIP", _nfont(26, "Bold"), (10, 10, 14), "mm")
+    _text(img, (W / 2, H - 26), "+18 · La ludopatía es un riesgo del juego · juegoseguro.es", _nfont(16, "Regular"), DIM, "mm")
+    return _png(img)
 
 
 def render_absence(name: str, mate: str, without: float, with_: float, n: int, photo=None, stat: str = "PTS") -> bytes:

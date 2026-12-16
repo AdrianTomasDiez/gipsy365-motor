@@ -177,7 +177,7 @@ def _store_tg(session, key: str, sent: list[tuple[str, int]]) -> None:
 
 
 def drop_telegram(session, key: str) -> int:
-    """Borra de Telegram los mensajes apuntados de un pick (tarjeta VIP, aviso borroso, resultado). Cuántos borró.
+    """Borra de Telegram los mensajes apuntados de un pick (tarjeta VIP, aviso del canal gratis, resultado). Cuántos borró.
     Telegram solo deja borrar en las 48 h siguientes; los más viejos hay que quitarlos a mano."""
     dropped = 0
     for k in list(session.scalars(select(AlertSent.key).where(AlertSent.key.like(f"tg:{key}:%")))):
@@ -305,7 +305,7 @@ def _send_vip(session, found_now: dict, seen: set[str], moved: set[str], used: d
                     discord.react(*where)
             else:
                 vip_png = _image(s, channel, pick, vip=True)
-            teaser_png = card.blur(vip_png) if vip_png else None
+            teaser_png = card.render_vip_teaser(pick)
             priv_ok, _, tg = telegram.send_vip_pick(pick, vip_png, teaser_png, vip_record(s), silent=discord.quiet())
             if where or priv_ok:
                 tracking.log(s, key, pick, now, where, vip=True)
@@ -334,7 +334,7 @@ def promote_vip(sport: str = "nba") -> str:
             item_url = {**pick, "url": links.pick_url(s, pick)}
             if where := discord.send_one(vip_url, discord.pick_embed(item_url) | {"title": f"★ VIP · {discord.bet_text(pick)}"}, vip_png):
                 discord.react(*where)
-        priv_ok, pub_ok, tg = telegram.send_vip_pick(pick, vip_png, card.blur(vip_png) if vip_png else None, vip_record(s))
+        priv_ok, pub_ok, tg = telegram.send_vip_pick(pick, vip_png, card.render_vip_teaser(pick), vip_record(s))
         _store_tg(s, key, tg)
         if not priv_ok:
             return f"{key}: Telegram VIP falló"
