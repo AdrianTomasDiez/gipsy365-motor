@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dataName, searchPlayers } from "../src/site.js";
+import { dataName, escapeHtml, page, pageMeta, rootHtml, searchPlayers } from "../src/site.js";
 
 test("same file name as web_export.data_name", async () => {
   // nombres calculados con bet321.web_export.data_name
@@ -18,4 +18,38 @@ test("player search ignores accents and case", () => {
   const players = [{ name: "Luka Dončić" }, { name: "Jayson Tatum" }, { name: "Jae'Sean Tate" }];
   assert.deepEqual(searchPlayers(players, "doncic", 10).map((p) => p.name), ["Luka Dončić"]);
   assert.deepEqual(searchPlayers(players, "TAT", 1).map((p) => p.name), ["Jae'Sean Tate"]);
+});
+
+test("escapes HTML in pick text", () => {
+  assert.equal(escapeHtml(`<script>"a" & 'b'</script>`), "&lt;script&gt;&quot;a&quot; &amp; &#39;b&#39;&lt;/script&gt;");
+  const html = rootHtml("picks", [
+    { player: { name: "<img src=x onerror=alert(1)>" }, label: "Más de 5.5", market: "player_points", price: 1.8, bookmaker: "Paf",
+      game: { start_time: "2026-12-09T00:00:00+00:00", home: { name: "Atlanta Hawks" }, away: { name: "Boston Celtics" } } },
+    { vip: true, title: "secreto VIP", game: {} },
+  ]);
+  assert.ok(!html.includes("<img"));
+  assert.ok(html.includes("&lt;img src=x"));
+  assert.ok(html.includes("Puntos · Boston Celtics @ Atlanta Hawks"));
+  assert.ok(html.includes("9 dic") && html.includes("01:00"), html); // hora de Madrid, no UTC
+  assert.ok(html.includes("Cuota 1.80 en Paf"));
+  assert.ok(!html.includes("secreto VIP"));
+});
+
+test("title and canonical per view", () => {
+  const m = (q) => pageMeta(new URL(`https://x.dev/${q}`));
+  assert.equal(m("").title, "Picks NBA y fútbol de hoy | Gipsy365");
+  assert.equal(m("?view=picks").canonical, "https://gipsy365.pages.dev/");
+  assert.equal(m("?view=bank").title, "Banca e historial | Gipsy365");
+  assert.equal(m("?view=bank").canonical, "https://gipsy365.pages.dev/?view=bank");
+  assert.equal(m("?view=<x>").view, "picks");
+  assert.equal(m("?view=game&game=12<3").canonical, "https://gipsy365.pages.dev/?view=game&game=123");
+});
+
+test("serves index.html unchanged when there is no data or something fails", async () => {
+  const index = "<html><head><title>Gipsy365</title></head><body><div id=\"root\"></div></body></html>";
+  const env = { ASSETS: { fetch: async (u) => (new URL(u).pathname === "/" ? new Response(index) : new Response("no", { status: 404 })) } };
+  // en Node no hay HTMLRewriter: el Worker tiene que caer en el index tal cual
+  const res = await page(new URL("https://x.dev/?view=picks"), env);
+  assert.equal(res.status, 200);
+  assert.equal(await res.text(), index);
 });

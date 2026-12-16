@@ -35,10 +35,122 @@ export function searchPlayers(players, search, limit) {
     .slice(0, Math.min(Math.max(limit || 20, 1), 100));
 }
 
+// --- Página para buscadores y lectores sin JavaScript ---------------------------------------------------------
+// La web es una SPA: sin esto un bot solo ve <div id="root"></div>. El Worker pone título, descripción y el
+// contenido real dentro de #root; React (createRoot en main.tsx) lo sustituye al arrancar.
+const SITE_URL = "https://gipsy365.pages.dev";
+const LEGAL = "Solo mayores de 18 años. Juega con responsabilidad.";
+
+// vista → [título, descripción]; textos sin prometer ganancias (la publicidad del juego está regulada en España)
+export const VIEWS = {
+  picks: ["Picks NBA y fútbol de hoy", "Las apuestas del día que pasan nuestros filtros de racha, cuota y mercado, con la mejor cuota de las casas españolas."],
+  insights: ["Rachas e insights", "Rachas y datos de jugadores y equipos para los próximos partidos de NBA y fútbol."],
+  props: ["Props de jugadores", "Todas las apuestas de jugadores con su cuota y cuántas veces se cumplen."],
+  games: ["Partidos y cuotas", "Los partidos de los próximos 3 días y las cuotas de cada casa de apuestas española."],
+  value: ["Cuotas de valor y surebets", "Cuotas que pagan más de lo que deberían y surebets entre casas de apuestas."],
+  players: ["Jugadores", "Busca un jugador: sus partidos, sus líneas y cuántas veces las supera."],
+  news: ["Noticias y lesionados", "Últimas noticias y lesionados de NBA y fútbol."],
+  bank: ["Banca e historial", "Cómo le va al sistema: aciertos, unidades y el historial de cada pick, ganados y perdidos."],
+  health: ["Salud del modelo", "Si nuestras cuotas baten a las de cierre (CLV), por casa y por mercado."],
+  help: ["Ayuda", "Cómo funciona Gipsy365 y cómo leer cada sección."],
+  game: ["Partido", "Cuotas, picks y datos del partido."],
+};
+
+// Copia corta de MARKETS de app/frontend/src/odds.ts (el Worker no importa TypeScript)
+const MARKETS = {
+  h2h: "Ganador", spreads: "Hándicap", totals: "Más/menos", player_points: "Puntos", player_rebounds: "Rebotes",
+  player_assists: "Asistencias", player_threes: "Triples", player_points_rebounds_assists: "PRA",
+  player_points_rebounds: "Puntos+rebotes", player_points_assists: "Puntos+asistencias",
+  player_rebounds_assists: "Rebotes+asistencias", player_steals: "Robos", player_blocks: "Tapones",
+  player_goals: "Goles", player_shots_on_target: "Tiros a puerta", player_cards: "Tarjetas", corners_totals: "Córners",
+};
+
+export const escapeHtml = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+const madrid = new Intl.DateTimeFormat("es-ES", {
+  timeZone: "Europe/Madrid", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+});
+
+// La vista pedida (las desconocidas cuentan como la portada) y su URL canónica.
+export function pageMeta(url) {
+  const asked = url.searchParams.get("view");
+  const view = VIEWS[asked] ? asked : "picks";
+  const game = (url.searchParams.get("game") || "").replace(/\D/g, "");
+  // la portada y ?view=picks son la misma página: una sola URL canónica
+  const query = view === "game" ? (game ? `?view=game&game=${game}` : "") : view === "picks" ? "" : `?view=${view}`;
+  const [title, description] = VIEWS[view];
+  return { view, title: `${title} | Gipsy365`, description, canonical: `${SITE_URL}/${query}` };
+}
+
+// Contenido de #root: la lista de picks públicos (sin VIP) o un título y una frase.
+export function rootHtml(view, picks) {
+  const [title, description] = VIEWS[view];
+  const head = `<main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(description)}</p>`;
+  if (view !== "picks") return `${head}<p>${LEGAL}</p></main>`;
+  const items = (Array.isArray(picks) ? picks : []).filter((p) => p && !p.vip).map((p) => {
+    const g = p.game || {};
+    const when = g.start_time ? madrid.format(new Date(g.start_time)) : "";
+    const price = typeof p.price === "number" ? p.price.toFixed(2) : "";
+    return `<li><article><h2>${escapeHtml(p.player?.name || p.title)}: ${escapeHtml(p.label)}</h2><p>${escapeHtml(MARKETS[p.market] || p.market)} · ${escapeHtml(g.away?.name)} @ ${escapeHtml(g.home?.name)}${when ? ` · <time datetime="${escapeHtml(g.start_time)}">${escapeHtml(when)}</time>` : ""}</p><p>Cuota ${escapeHtml(price)} en ${escapeHtml(p.bookmaker)}</p></article></li>`;
+  });
+  const list = items.length ? `<ul>${items.join("")}</ul>` : "<p>Ahora mismo no hay picks publicados.</p>";
+  return `${head}${list}<p>${LEGAL}</p></main>`;
+}
+
+export function headHtml(meta) {
+  const e = escapeHtml;
+  const ld = JSON.stringify({ "@context": "https://schema.org", "@type": "WebSite", name: "Gipsy365", url: `${SITE_URL}/`, inLanguage: "es-ES" });
+  return [
+    `<link rel="canonical" href="${e(meta.canonical)}">`,
+    `<meta property="og:title" content="${e(meta.title)}">`,
+    `<meta property="og:description" content="${e(meta.description)}">`,
+    `<meta property="og:type" content="website">`,
+    `<meta property="og:url" content="${e(meta.canonical)}">`,
+    `<meta property="og:image" content="${SITE_URL}/icon-512.png">`,
+    `<meta property="og:locale" content="es_ES">`,
+    `<meta property="og:site_name" content="Gipsy365">`,
+    `<meta name="twitter:card" content="summary">`,
+    `<meta name="twitter:title" content="${e(meta.title)}">`,
+    `<meta name="twitter:description" content="${e(meta.description)}">`,
+    `<meta name="twitter:image" content="${SITE_URL}/icon-512.png">`,
+    `<script type="application/ld+json">${ld.replace(/</g, "\\u003c")}</script>`,
+  ].join("");
+}
+
+// index.html con título, metas y contenido; si algo falla, el index tal cual (nunca un error).
+export async function page(url, env) {
+  const index = await env.ASSETS.fetch(new URL("/", url));
+  try {
+    const meta = pageMeta(url);
+    let picks = [];
+    if (meta.view === "picks") {
+      const res = await env.ASSETS.fetch(new URL(`/data/${await dataName(new URL("/api/picks", url))}`, url));
+      if (res.ok && (res.headers.get("Content-Type") || "").includes("json")) picks = await res.json();
+    }
+    const root = rootHtml(meta.view, picks);
+    const head = headHtml(meta);
+    const headers = new Headers(index.headers);
+    headers.delete("ETag"); // el HTML ya no es el del archivo
+    return new HTMLRewriter()
+      .on("title", { element: (el) => el.setInnerContent(meta.title) })
+      .on('meta[name="description"]', { element: (el) => el.setAttribute("content", meta.description) })
+      .on("head", { element: (el) => el.append(head, { html: true }) })
+      .on("#root", { element: (el) => el.setInnerContent(root, { html: true }) })
+      .transform(new Response(index.body, { status: index.status, headers }));
+  } catch {
+    return index;
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (ACCOUNT.test(url.pathname)) return env.API.fetch(request);
+    // navegación a la página (no /api ni archivos con extensión)
+    if (["GET", "HEAD"].includes(request.method) && !url.pathname.startsWith("/api/") && !/\.[a-z0-9]+$/i.test(url.pathname)) {
+      return page(url, env);
+    }
     if (request.method !== "GET") return json({ detail: "Solo en la versión local" }, 405);
     // un archivo que no existe devuelve la página (modo SPA): solo vale si es JSON
     const asset = async (name) => {
