@@ -116,8 +116,8 @@ const ROW = {
 const EMPTY = { picks: "Ahora mismo no hay picks publicados.", props: "Ahora mismo no hay props.", insights: "Ahora mismo no hay rachas.", games: "No hay partidos en los próximos días." };
 
 // Contenido de #root: título, frase y, en las vistas con datos, la lista (sin picks VIP).
-export function rootHtml(view, rows) {
-  const [title, description] = VIEWS[view];
+export function rootHtml(view, rows, text = VIEWS[view]) {
+  const [title, description] = text;
   const head = `<main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(description)}</p>`;
   if (!ROW[view]) return `${head}<p>${LEGAL}</p></main>`;
   const items = (Array.isArray(rows) ? rows : []).filter((r) => r && !r.vip).slice(0, SEO_MAX).map((r) => `<li><article>${ROW[view](r)}</article></li>`);
@@ -148,6 +148,14 @@ export function headHtml(meta) {
   ].join("");
 }
 
+// Página de un partido: título y descripción con los equipos, para que cada una sea distinta en Google (17/12).
+export function gameText(g) {
+  const sport = g.sport === "nba" ? "NBA" : "fútbol";
+  const day = g.start_time ? ` del ${madrid.format(new Date(g.start_time))}` : "";
+  return [`${g.home.name} - ${g.away.name}: cuotas, picks y rachas`,
+    `${g.home.name} contra ${g.away.name} (${sport}${day}): cuotas de las casas españolas, picks y rachas de los dos equipos.`];
+}
+
 // index.html con título, metas y contenido; si algo falla, el index tal cual (nunca un error).
 export async function page(url, env) {
   const index = await env.ASSETS.fetch(new URL("/", url));
@@ -161,7 +169,18 @@ export async function page(url, env) {
         if (Array.isArray(data)) rows.push(...data);
       }
     }
-    const root = rootHtml(meta.view, rows);
+    let text = VIEWS[meta.view];
+    const id = (url.searchParams.get("game") || "").replace(/\D/g, "");
+    if (meta.view === "game" && id) {
+      const res = await env.ASSETS.fetch(new URL(`/data/${await dataName(new URL(`/api/games/${id}/odds`, url))}`, url));
+      const g = res.ok && (res.headers.get("Content-Type") || "").includes("json") ? (await res.json()).game : null;
+      if (g?.home?.name && g?.away?.name) {
+        text = gameText(g);
+        meta.title = `${text[0]} | Gipsy365`;
+        meta.description = text[1];
+      }
+    }
+    const root = rootHtml(meta.view, rows, text);
     const head = headHtml(meta);
     const headers = new Headers(index.headers);
     headers.delete("ETag"); // el HTML ya no es el del archivo

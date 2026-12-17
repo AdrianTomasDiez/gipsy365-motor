@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dataName, escapeHtml, page, pageMeta, rootHtml, searchPlayers, sitemap } from "../src/site.js";
+import { dataName, escapeHtml, page, pageMeta, rootHtml, searchPlayers, sitemap, gameText } from "../src/site.js";
 
 test("same file name as web_export.data_name", async () => {
   // nombres calculados con bet321.web_export.data_name
@@ -89,4 +89,23 @@ test("sitemap adds one url per upcoming game", async () => {
   assert.match(xml, /\?view=game&amp;game=1624<\/loc>/);
   assert.equal((xml.match(/<url>/g) || []).length, 2);
   assert.ok(xml.trim().endsWith("</urlset>"));
+});
+
+test("each game page has its teams in the title", async () => {
+  const g = { sport: "nba", start_time: "2026-12-18T01:00:00+00:00", home: { name: "Denver Nuggets" }, away: { name: "Atlanta Hawks" } };
+  const file = await dataName("https://x.dev/api/games/1624/odds");
+  const env = {
+    ASSETS: {
+      fetch: async (u) => {
+        const path = new URL(u).pathname;
+        if (path === "/") return new Response("<html><head><title>x</title><meta name=\"description\" content=\"\"></head><body><div id=\"root\"></div></body></html>", { headers: { "Content-Type": "text/html" } });
+        if (path === `/data/${file}`) return Response.json({ game: g, markets: [] });
+        return new Response("no", { status: 404, headers: { "Content-Type": "text/html" } });
+      },
+    },
+  };
+  assert.equal(gameText(g)[0], "Denver Nuggets - Atlanta Hawks: cuotas, picks y rachas");
+  if (typeof HTMLRewriter === "undefined") return; // en Node no hay HTMLRewriter: solo el texto
+  const html = await (await page(new URL("https://x.dev/?view=game&game=1624"), env)).text();
+  assert.match(html, /<title>Denver Nuggets - Atlanta Hawks: cuotas, picks y rachas \| Gipsy365<\/title>/);
 });
