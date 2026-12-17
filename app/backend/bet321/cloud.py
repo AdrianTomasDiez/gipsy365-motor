@@ -337,6 +337,20 @@ def fix_clv_1612() -> None:
         s.commit()
 
 
+def fix_vip_1712() -> None:
+    """Una vez: Kelly Oubre (pick:1622:250) salió como 2.º VIP del 17/12, su registro se deshizo y salió también gratis.
+    Queda como VIP con su mensaje de #vip-privado (el gratis ya se borró a mano) y sale del día del Telegram gratis.
+    shortcut: borrar tras la primera pasada."""
+    with SessionLocal() as s:
+        if s.scalar(select(AlertSent.id).where(AlertSent.key == "cloud:fix-vip-1712")):
+            return
+        s.execute(update(PickLog).where(PickLog.key == "pick:1622:250").values(
+            vip=True, channel_id="1580681906687709305", message_id="1583182212277469367"))
+        s.add(AlertSent(key="cloud:fix-vip-1712", channel="cloud", sent_at=datetime.now(UTC)))
+        s.commit()
+        alerts.refresh_telegram_day(s, "nba", datetime(2026, 12, 17).date())
+
+
 WEB_EVERY = timedelta(minutes=5)  # 17/12 (antes 15): subir la web tarda ~1,4 min; en cada pasada no deja ir cada 2 min
 
 
@@ -365,6 +379,7 @@ if __name__ == "__main__":
     Base.metadata.create_all(engine)
     add_missing_columns()
     fix_clv_1612()
+    fix_vip_1712()
     if command == "combo":
         print("Combinada:", combos.publish(os.environ.get("COMBO", "")))
     elif command == "settle":
