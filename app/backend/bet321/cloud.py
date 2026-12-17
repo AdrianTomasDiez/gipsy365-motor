@@ -335,7 +335,7 @@ def fix_clv_1612() -> None:
         s.commit()
 
 
-WEB_EVERY = timedelta(minutes=15)  # 16/12: subir la web tarda ~1,4 min; en cada pasada no deja bajar de 5 min
+WEB_EVERY = timedelta(minutes=5)  # 17/12 (antes 15): subir la web tarda ~1,4 min; en cada pasada no deja ir cada 2 min
 
 
 def web_due(now: datetime, path: str = "web_due") -> bool:

@@ -86,7 +86,7 @@ jobs:
       - name: Web
         # la web en internet (app/web): los datos de esta pasada como JSON y la página, al Worker gipsy365-web.
         # Sin el secreto CLOUDFLARE_API_TOKEN no se hace; si falla, la pasada ya está hecha y la base subida.
-        # Solo cada 15 min (el motor deja web_due): tarda ~1,4 min y en cada pasada no dejaba ir cada 2 min.
+        # Solo cada 5 min (el motor deja web_due): tarda ~1,4 min y en cada pasada no dejaba ir cada 2 min.
         if: success() && env.CLOUDFLARE_API_TOKEN != '' && inputs.mode != 'combo' && hashFiles('app/backend/web_due') != ''
         working-directory: app/backend
         run: |
