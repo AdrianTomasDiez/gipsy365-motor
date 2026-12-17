@@ -83,18 +83,33 @@ export function pageMeta(url) {
   return { view, title: `${title} | Gipsy365`, description, canonical: `${SITE_URL}/${query}` };
 }
 
-// Contenido de #root: la lista de picks públicos (sin VIP) o un título y una frase.
-export function rootHtml(view, picks) {
+// Datos de cada vista para los buscadores (los mismos JSON que usa la web); la portada, los picks públicos.
+export const SEO_DATA = {
+  picks: ["/api/picks"],
+  props: ["/api/props?sport=nba", "/api/props?sport=football"],
+  insights: ["/api/insights?sport=nba", "/api/insights?sport=football"],
+  games: ["/api/games?sport=nba&days=3", "/api/games?sport=football&days=3"],
+};
+const SEO_MAX = 40; // filas por página: bastan para que Google vea de qué va sin mandar páginas enormes
+
+const when = (g) => (g?.start_time ? ` · <time datetime="${escapeHtml(g.start_time)}">${escapeHtml(madrid.format(new Date(g.start_time)))}</time>` : "");
+const match = (g) => `${escapeHtml(g?.away?.name)} @ ${escapeHtml(g?.home?.name)}`;
+const price = (p) => (typeof p.price === "number" ? `<p>Cuota ${p.price.toFixed(2)} en ${escapeHtml(p.bookmaker)}</p>` : "");
+const ROW = {
+  picks: (p) => `<h2>${escapeHtml(p.player?.name || p.title)}: ${escapeHtml(p.label)}</h2><p>${escapeHtml(MARKETS[p.market] || p.market)} · ${match(p.game)}${when(p.game)}</p>${price(p)}`,
+  props: (p) => `<h2>${escapeHtml(p.player?.name)}: ${escapeHtml(p.label)} ${escapeHtml(MARKETS[p.market] || p.market)}</h2><p>${match(p.game)}${when(p.game)}</p>${price(p)}`,
+  insights: (i) => `<h2>${escapeHtml(i.player?.name || match(i.game))}</h2><p>${escapeHtml(i.text)}</p><p>${escapeHtml(i.label)} ${escapeHtml(MARKETS[i.market] || i.market)}${when(i.game)}</p>`,
+  games: (g) => `<h2><a href="/?view=game&amp;game=${Number(g.id)}">${match(g)}</a></h2><p>${g.sport === "nba" ? "NBA" : "Fútbol"}${when(g)}</p>`,
+};
+const EMPTY = { picks: "Ahora mismo no hay picks publicados.", props: "Ahora mismo no hay props.", insights: "Ahora mismo no hay rachas.", games: "No hay partidos en los próximos días." };
+
+// Contenido de #root: título, frase y, en las vistas con datos, la lista (sin picks VIP).
+export function rootHtml(view, rows) {
   const [title, description] = VIEWS[view];
   const head = `<main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(description)}</p>`;
-  if (view !== "picks") return `${head}<p>${LEGAL}</p></main>`;
-  const items = (Array.isArray(picks) ? picks : []).filter((p) => p && !p.vip).map((p) => {
-    const g = p.game || {};
-    const when = g.start_time ? madrid.format(new Date(g.start_time)) : "";
-    const price = typeof p.price === "number" ? p.price.toFixed(2) : "";
-    return `<li><article><h2>${escapeHtml(p.player?.name || p.title)}: ${escapeHtml(p.label)}</h2><p>${escapeHtml(MARKETS[p.market] || p.market)} · ${escapeHtml(g.away?.name)} @ ${escapeHtml(g.home?.name)}${when ? ` · <time datetime="${escapeHtml(g.start_time)}">${escapeHtml(when)}</time>` : ""}</p><p>Cuota ${escapeHtml(price)} en ${escapeHtml(p.bookmaker)}</p></article></li>`;
-  });
-  const list = items.length ? `<ul>${items.join("")}</ul>` : "<p>Ahora mismo no hay picks publicados.</p>";
+  if (!ROW[view]) return `${head}<p>${LEGAL}</p></main>`;
+  const items = (Array.isArray(rows) ? rows : []).filter((r) => r && !r.vip).slice(0, SEO_MAX).map((r) => `<li><article>${ROW[view](r)}</article></li>`);
+  const list = items.length ? `<ul>${items.join("")}</ul>` : `<p>${EMPTY[view]}</p>`;
   return `${head}${list}<p>${LEGAL}</p></main>`;
 }
 
@@ -123,12 +138,15 @@ export async function page(url, env) {
   const index = await env.ASSETS.fetch(new URL("/", url));
   try {
     const meta = pageMeta(url);
-    let picks = [];
-    if (meta.view === "picks") {
-      const res = await env.ASSETS.fetch(new URL(`/data/${await dataName(new URL("/api/picks", url))}`, url));
-      if (res.ok && (res.headers.get("Content-Type") || "").includes("json")) picks = await res.json();
+    const rows = [];
+    for (const path of SEO_DATA[meta.view] || []) {
+      const res = await env.ASSETS.fetch(new URL(`/data/${await dataName(new URL(path, url))}`, url));
+      if (res.ok && (res.headers.get("Content-Type") || "").includes("json")) {
+        const data = await res.json();
+        if (Array.isArray(data)) rows.push(...data);
+      }
     }
-    const root = rootHtml(meta.view, picks);
+    const root = rootHtml(meta.view, rows);
     const head = headHtml(meta);
     const headers = new Headers(index.headers);
     headers.delete("ETag"); // el HTML ya no es el del archivo

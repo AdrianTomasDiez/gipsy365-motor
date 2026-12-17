@@ -53,3 +53,15 @@ test("serves index.html unchanged when there is no data or something fails", asy
   assert.equal(res.status, 200);
   assert.equal(await res.text(), index);
 });
+
+test("props, insights and games pages carry their rows for search engines", () => {
+  const game = { id: 7, sport: "nba", start_time: "2026-12-18T00:00:00+00:00", home: { name: "Indiana Pacers" }, away: { name: "Portland Trail Blazers" } };
+  const props = rootHtml("props", [{ player: { name: "Ivica Zubac" }, label: "Más de 2.5", market: "player_assists", price: 2.25, bookmaker: "Kirolbet", game }]);
+  assert.ok(props.includes("Ivica Zubac: Más de 2.5 Asistencias") && props.includes("Cuota 2.25 en Kirolbet"));
+  const ins = rootHtml("insights", [{ player: { name: "Andrew Nembhard" }, text: "10 partidos seguidos sin tapones.", label: "Menos de 0.5", market: "player_blocks", game }]);
+  assert.ok(ins.includes("10 partidos seguidos sin tapones."));
+  const games = rootHtml("games", [game]);
+  assert.ok(games.includes('href="/?view=game&amp;game=7"') && games.includes("Portland Trail Blazers @ Indiana Pacers"));
+  assert.equal(rootHtml("props", Array(60).fill({ player: { name: "X" }, label: "L", market: "m", game: {} })).match(/<li>/g).length, 40);
+  assert.ok(rootHtml("news", []).includes("<h1>Noticias y lesionados</h1>"));
+});
