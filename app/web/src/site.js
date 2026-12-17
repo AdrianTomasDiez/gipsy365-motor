@@ -77,7 +77,7 @@ const madrid = new Intl.DateTimeFormat("es-ES", {
 export const LEGAL_PAGES = {
   aviso: ["Aviso legal", "Titular, contacto y naturaleza del servicio de Gipsy365."],
   privacidad: ["Política de privacidad", "Qué datos trata Gipsy365, para qué, con quién y cómo ejercer tus derechos."],
-  cookies: ["Política de cookies", "Gipsy365 solo usa cookies técnicas y almacenamiento local; sin publicidad ni analíticas."],
+  cookies: ["Política de cookies", "Gipsy365 solo usa cookies técnicas y almacenamiento local, y cuenta visitas sin cookies; sin publicidad ni seguimiento."],
   terminos: ["Términos de uso (+18)", "Condiciones de uso de Gipsy365: solo mayores de 18, sin garantía de ganancias."],
   premium: ["Condiciones del Premium", "Qué incluye el VIP de Gipsy365, precio, renovación, baja y desistimiento."],
   juego: ["Juego seguro", "Consejos de juego responsable, señales de alerta y dónde pedir ayuda."],
