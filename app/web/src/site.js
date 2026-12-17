@@ -73,12 +73,24 @@ const madrid = new Intl.DateTimeFormat("es-ES", {
 });
 
 // La vista pedida (las desconocidas cuentan como la portada) y su URL canónica.
+// textos legales: ?legal=<pestaña> abre la ventana legal en esa pestaña (LegalModal.tsx)
+export const LEGAL_PAGES = {
+  aviso: ["Aviso legal", "Titular, contacto y naturaleza del servicio de Gipsy365."],
+  privacidad: ["Política de privacidad", "Qué datos trata Gipsy365, para qué, con quién y cómo ejercer tus derechos."],
+  cookies: ["Política de cookies", "Gipsy365 solo usa cookies técnicas y almacenamiento local; sin publicidad ni analíticas."],
+  terminos: ["Términos de uso (+18)", "Condiciones de uso de Gipsy365: solo mayores de 18, sin garantía de ganancias."],
+  premium: ["Condiciones del Premium", "Qué incluye el VIP de Gipsy365, precio, renovación, baja y desistimiento."],
+  juego: ["Juego seguro", "Consejos de juego responsable, señales de alerta y dónde pedir ayuda."],
+};
+
 export function pageMeta(url) {
   const asked = url.searchParams.get("view");
   const view = VIEWS[asked] ? asked : "picks";
   const game = (url.searchParams.get("game") || "").replace(/\D/g, "");
   // la portada y ?view=picks son la misma página: una sola URL canónica
   const query = view === "game" ? (game ? `?view=game&game=${game}` : "") : view === "picks" ? "" : `?view=${view}`;
+  const legal = LEGAL_PAGES[url.searchParams.get("legal")];
+  if (legal) return { view, title: `${legal[0]} | Gipsy365`, description: legal[1], canonical: `${SITE_URL}/?legal=${url.searchParams.get("legal")}` };
   const [title, description] = VIEWS[view];
   return { view, title: `${title} | Gipsy365`, description, canonical: `${SITE_URL}/${query}` };
 }
@@ -122,13 +134,16 @@ export function headHtml(meta) {
     `<meta property="og:description" content="${e(meta.description)}">`,
     `<meta property="og:type" content="website">`,
     `<meta property="og:url" content="${e(meta.canonical)}">`,
-    `<meta property="og:image" content="${SITE_URL}/icon-512.png">`,
+    `<meta property="og:image" content="${SITE_URL}/og.png">`,
+    `<meta property="og:image:width" content="1200">`,
+    `<meta property="og:image:height" content="630">`,
+    `<meta property="og:image:alt" content="Gipsy365: picks de NBA y fútbol con estadísticas">`,
     `<meta property="og:locale" content="es_ES">`,
     `<meta property="og:site_name" content="Gipsy365">`,
-    `<meta name="twitter:card" content="summary">`,
+    `<meta name="twitter:card" content="summary_large_image">`, // 17/12: imagen grande al compartir en X
     `<meta name="twitter:title" content="${e(meta.title)}">`,
     `<meta name="twitter:description" content="${e(meta.description)}">`,
-    `<meta name="twitter:image" content="${SITE_URL}/icon-512.png">`,
+    `<meta name="twitter:image" content="${SITE_URL}/og.png">`,
     `<script type="application/ld+json">${ld.replace(/</g, "\\u003c")}</script>`,
   ].join("");
 }

@@ -65,3 +65,10 @@ test("props, insights and games pages carry their rows for search engines", () =
   assert.equal(rootHtml("props", Array(60).fill({ player: { name: "X" }, label: "L", market: "m", game: {} })).match(/<li>/g).length, 40);
   assert.ok(rootHtml("news", []).includes("<h1>Noticias y lesionados</h1>"));
 });
+
+test("cada texto legal tiene su título y su dirección canónica; uno que no existe es la portada", () => {
+  const m = pageMeta(new URL("https://x.dev/?legal=privacidad"));
+  assert.equal(m.title, "Política de privacidad | Gipsy365");
+  assert.match(m.canonical, /\/\?legal=privacidad$/);
+  assert.equal(pageMeta(new URL("https://x.dev/?legal=nada")).title, "Picks NBA y fútbol de hoy | Gipsy365");
+});
