@@ -151,7 +151,7 @@ def _sent_row(session, lg: PickLog, rows: list[dict]) -> dict:
     return {"player": player and {"id": player.id, "name": player.name}, "market": lg.market, "title": None if player else lg.title,
             "label": lg.bet or lg.title, "stat": lg.stat or "v", "side": lg.side, "line": lg.line, "bet_side": lg.side,
             "bet_line": lg.line, "implied": 1 / lg.price, "prob": lg.prob, "prudent_prob": lg.prudent_prob,
-            "edge": lg.prob - 1 / lg.price, "rates": [], "insights": [], "alternatives": [], "strip": None,
+            "edge": lg.prob - 1 / lg.price, "rates": {}, "insights": [], "alternatives": [], "strip": None,
             "pros": [], "cons": []}  # fmt: skip
 
 
