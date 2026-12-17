@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dataName, escapeHtml, page, pageMeta, rootHtml, searchPlayers } from "../src/site.js";
+import { dataName, escapeHtml, page, pageMeta, rootHtml, searchPlayers, sitemap } from "../src/site.js";
 
 test("same file name as web_export.data_name", async () => {
   // nombres calculados con bet321.web_export.data_name
@@ -71,4 +71,22 @@ test("cada texto legal tiene su título y su dirección canónica; uno que no ex
   assert.equal(m.title, "Política de privacidad | Gipsy365");
   assert.match(m.canonical, /\/\?legal=privacidad$/);
   assert.equal(pageMeta(new URL("https://x.dev/?legal=nada")).title, "Picks NBA y fútbol de hoy | Gipsy365");
+});
+
+test("sitemap adds one url per upcoming game", async () => {
+  const nba = await dataName("https://x.dev/api/games?sport=nba&days=3");
+  const env = {
+    ASSETS: {
+      fetch: async (u) => {
+        const path = new URL(u).pathname;
+        if (path === "/sitemap.xml") return new Response('<urlset>\n  <url><loc>https://gipsy365.pages.dev/</loc></url>\n</urlset>');
+        if (path === `/data/${nba}`) return Response.json([{ id: 1624 }, { id: "x" }]);
+        return new Response("no", { status: 404, headers: { "Content-Type": "text/html" } });
+      },
+    },
+  };
+  const xml = await (await sitemap(new URL("https://x.dev/sitemap.xml"), env)).text();
+  assert.match(xml, /\?view=game&amp;game=1624<\/loc>/);
+  assert.equal((xml.match(/<url>/g) || []).length, 2);
+  assert.ok(xml.trim().endsWith("</urlset>"));
 });

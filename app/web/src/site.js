@@ -176,10 +176,35 @@ export async function page(url, env) {
   }
 }
 
+// sitemap.xml fijo (secciones y textos legales) más la página de cada partido de los próximos 3 días (17/12)
+export async function sitemap(url, env) {
+  const base = await env.ASSETS.fetch(new URL("/sitemap.xml", url));
+  const xml = await base.text();
+  const urls = [];
+  for (const path of SEO_DATA.games) {
+    const res = await env.ASSETS.fetch(new URL(`/data/${await dataName(new URL(path, url))}`, url));
+    if (res.ok && (res.headers.get("Content-Type") || "").includes("json")) {
+      for (const g of await res.json()) {
+        if (Number(g.id)) urls.push(`  <url><loc>${SITE_URL}/?view=game&amp;game=${Number(g.id)}</loc></url>\n`);
+      }
+    }
+  }
+  return new Response(xml.replace("</urlset>", `${urls.join("")}</urlset>`), {
+    headers: { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=3600" },
+  });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (ACCOUNT.test(url.pathname)) return env.API.fetch(request);
+    if (url.pathname === "/sitemap.xml") {
+      try {
+        return await sitemap(url, env);
+      } catch {
+        return env.ASSETS.fetch(request); // si falla, el fijo
+      }
+    }
     // navegación a la página (no /api ni archivos con extensión)
     if (["GET", "HEAD"].includes(request.method) && !url.pathname.startsWith("/api/") && !/\.[a-z0-9]+$/i.test(url.pathname)) {
       return page(url, env);

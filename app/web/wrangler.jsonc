@@ -12,7 +12,7 @@
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     // "/": la página pasa por el Worker para llevar título y contenido para buscadores (las vistas van por ?view=)
-    "run_worker_first": ["/api/*", "/"]
+    "run_worker_first": ["/api/*", "/", "/sitemap.xml"]
   },
   // las cuentas las lleva el Worker gipsy365 (D1): se le pasan esas rutas por dentro de Cloudflare
   "services": [{ "binding": "API", "service": "gipsy365" }]
