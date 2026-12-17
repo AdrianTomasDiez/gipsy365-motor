@@ -482,8 +482,11 @@ def team_pick(game: dict, market: dict, side: dict, games: dict[int, list[dict]]
     if (prob < MIN_PROB or prob - implied < MIN_EDGE or not beats_sharp(best["price"], side.get("sharp_prob"))
             or prudent_ev(prob, best["price"], market_prob) < min_ev(best["bookmaker"])):
         return None
-    if side.get("fair_prob") and prob - side["fair_prob"] > TEAM_MAX_GAP:
-        return None  # los mercados de equipo son muy eficientes: tanta diferencia es información que no vemos
+    # los mercados de equipo son muy eficientes: tanta diferencia es información que no vemos. Sin cuota justa (menos de 2
+    # casas independientes) ni Pinnacle no hay con qué compararlo: no sale (17/12, al agrupar Kambi)
+    fair = side.get("fair_prob")
+    if (fair is None and side.get("sharp_prob") is None) or (fair is not None and prob - fair > TEAM_MAX_GAP):
+        return None
     pros, cons = _team_reasons(sport, backed, all_rates, venue, names, absent or {}, last, start,
                                way if kind not in ("h2h", "spreads") else None)  # fmt: skip
     team, splits, chart_way, chart_line, rates_out, value = chart

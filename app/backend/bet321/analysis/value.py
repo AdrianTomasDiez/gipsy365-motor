@@ -43,7 +43,9 @@ def devig(prices: dict[str, float]) -> dict[str, float]:
     return {side: q / total for side, q in probs.items()}
 
 
-BOOK_GROUP = {"LeoVegas": "Kambi", "Paf": "Kambi"}  # misma plataforma: 1 voto conjunto en el consenso
+# misma plataforma: 1 voto conjunto en el consenso. 17/12: Enracha y YoSports también son Kambi (repetían la cuota de
+# LeoVegas/Paf el 71-72 % de las veces) y contaban como votos aparte
+BOOK_GROUP = {"LeoVegas": "Kambi", "Paf": "Kambi", "Enracha": "Kambi", "YoSports": "Kambi"}
 
 
 def fair_probs(

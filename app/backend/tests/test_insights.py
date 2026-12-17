@@ -101,6 +101,8 @@ def test_team_pick_win_when_home_wins_and_away_loses():
     assert any(s.startswith("Visitante ha perdido") for s in pick["insights"])
     # el empate y los hándicaps positivos no se eligen
     assert picks.team_pick(FGAME, market, {**side, "side": "draw"}, games, NAMES, NAMES, "2025-26") is None
+    # sin Pinnacle ni cuota justa de 2 casas independientes (p. ej. solo Kambi) no hay referencia: no sale (17/12)
+    assert picks.team_pick(FGAME, market, {**side, "sharp_prob": None}, games, NAMES, NAMES, "2025-26") is None
 
 
 def test_team_pick_totals_needs_both_teams():
