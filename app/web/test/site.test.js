@@ -109,3 +109,9 @@ test("each game page has its teams in the title", async () => {
   const html = await (await page(new URL("https://x.dev/?view=game&game=1624"), env)).text();
   assert.match(html, /<title>Denver Nuggets - Atlanta Hawks: cuotas, picks y rachas \| Gipsy365<\/title>/);
 });
+
+test("the legal notice with the owner's data is kept out of search engines", async () => {
+  const { headHtml } = await import("../src/site.js");
+  assert.match(headHtml(pageMeta(new URL("https://x.dev/?legal=aviso"))), /<meta name="robots" content="noindex">/);
+  assert.doesNotMatch(headHtml(pageMeta(new URL("https://x.dev/?legal=privacidad"))), /noindex/);
+});

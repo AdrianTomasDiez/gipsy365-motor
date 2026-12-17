@@ -90,7 +90,8 @@ export function pageMeta(url) {
   // la portada y ?view=picks son la misma página: una sola URL canónica
   const query = view === "game" ? (game ? `?view=game&game=${game}` : "") : view === "picks" ? "" : `?view=${view}`;
   const legal = LEGAL_PAGES[url.searchParams.get("legal")];
-  if (legal) return { view, title: `${legal[0]} | Gipsy365`, description: legal[1], canonical: `${SITE_URL}/?legal=${url.searchParams.get("legal")}` };
+  // el aviso legal lleva los datos del titular: accesible, pero fuera de Google (17/12)
+  if (legal) return { view, title: `${legal[0]} | Gipsy365`, description: legal[1], canonical: `${SITE_URL}/?legal=${url.searchParams.get("legal")}`, noindex: url.searchParams.get("legal") === "aviso" };
   const [title, description] = VIEWS[view];
   return { view, title: `${title} | Gipsy365`, description, canonical: `${SITE_URL}/${query}` };
 }
@@ -129,6 +130,7 @@ export function headHtml(meta) {
   const e = escapeHtml;
   const ld = JSON.stringify({ "@context": "https://schema.org", "@type": "WebSite", name: "Gipsy365", url: `${SITE_URL}/`, inLanguage: "es-ES" });
   return [
+    meta.noindex ? `<meta name="robots" content="noindex">` : "",
     `<link rel="canonical" href="${e(meta.canonical)}">`,
     `<meta property="og:title" content="${e(meta.title)}">`,
     `<meta property="og:description" content="${e(meta.description)}">`,
