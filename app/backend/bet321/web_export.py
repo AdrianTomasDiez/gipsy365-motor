@@ -42,6 +42,7 @@ def _censor_vip_pick(p: dict, idx: int) -> dict:
         "stat": "vip",
         "side": "",
         "rates": {},
+        "team_rates": None,
         "heat": vip_heat(p.get("rates") or {}),
         "prudent_prob": None,
         "key": None,

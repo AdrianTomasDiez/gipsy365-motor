@@ -103,6 +103,10 @@ def test_team_pick_win_when_home_wins_and_away_loses():
     assert picks.team_pick(FGAME, market, {**side, "side": "draw"}, games, NAMES, NAMES, "2025-26") is None
     # sin Pinnacle ni cuota justa de 2 casas independientes (p. ej. solo Kambi) no hay referencia: no sale (17/12)
     assert picks.team_pick(FGAME, market, {**side, "sharp_prob": None}, games, NAMES, NAMES, "2025-26") is None
+    # sin filtros (la ficha de un pick ya enviado): el análisis sale igual, con las rachas de los dos equipos
+    a = picks.team_pick(FGAME, market, {**side, "sharp_prob": None}, games, NAMES, NAMES, "2025-26", strict=False)
+    assert [t["label"] for t in a["team_rates"]] == ["Gana", "Pierde"] and a["team_rates"][0]["rates"]["L10"] == [10, 10]
+    assert a["pros"] or a["insights"]
 
 
 def test_team_pick_totals_needs_both_teams():

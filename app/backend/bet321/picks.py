@@ -437,11 +437,25 @@ def _shown_line(phrase: str, line: float) -> float:
     return {"cover": -line, "nocover": -line, "win": 0.5, "loss": 0.5}.get(phrase, line)
 
 
+def _leg_label(phrase: str, line: float, unit: str) -> str:
+    """Lo que tiene que cumplir un equipo, en corto: "Menos de 231,5 puntos", "Marca más de 1,5", "Gana"."""
+    n = insights._num(line)
+    way = {"over": "más", "under": "menos"}
+    if phrase in way:
+        return f"{way[phrase].capitalize()} de {n} {unit}"
+    if phrase.startswith(("scored_", "conceded_")):
+        verb, w = phrase.split("_")
+        return f"{'Marca' if verb == 'scored' else 'Encaja'} {way[w]} de {n}"
+    return {"win": "Gana", "loss": "Pierde", "cover": f"Cubre {insights._num(-line)}", "nocover": f"No cubre {insights._num(line)}"}[phrase]
+
+
 def team_pick(game: dict, market: dict, side: dict, games: dict[int, list[dict]], names: dict[int, str],
-              shorts: dict[int, str], season: str, absent: dict[int, list[dict]] | None = None) -> dict | None:
+              shorts: dict[int, str], season: str, absent: dict[int, list[dict]] | None = None,
+              strict: bool = True) -> dict | None:
     """Pick de equipo (NBA o fútbol): más/menos, ganador o hándicap, con los partidos de los dos equipos.
 
     Cada equipo da su probabilidad (sus partidos, en su condición de local o visitante) y se hace la media.
+    strict=False: el análisis aunque ya no pase los filtros de pick (la ficha de un pick ya enviado, 17/12).
     """
     best, way, kind, sport = side["best"], side["side"], market["market"], game["sport"]
     if not best or not MIN_PRICE <= best["price"] <= MAX_PRICE or way == "draw":
@@ -456,18 +470,21 @@ def team_pick(game: dict, market: dict, side: dict, games: dict[int, list[dict]]
     teams, backed = legs
     implied = 1 / best["price"]
     start = datetime.fromisoformat(game["start_time"])
-    probs, sentences, chart, all_rates, venue, last = [], [], None, {}, {}, {}
+    probs, sentences, chart, all_rates, venue, last, legs_out = [], [], None, {}, {}, {}, []
     for team, team_way, team_line, phrase, value in teams:
         at_home = team == home
         opp = away if at_home else home
         splits = _team_splits(games[team], value, at_home, opp, season)
         rates = {k: insights.rate(insights.hits(splits[k], team_way, team_line)) for k in ("L5", "L10", "L20", "H2H", "Temporada")}
         pct = lambda k: rates[k][0] / rates[k][1] if rates[k][1] else 0  # noqa: E731
-        if pct("L5") < MIN_L5 or pct("L20") < MIN_L20:
+        if strict and (pct("L5") < MIN_L5 or pct("L20") < MIN_L20):
             return None
         probs.append(insights.probability(rates, implied, len(games[team])))
         all_rates[team] = rates | {"home": at_home}
         venue[team] = insights.rate(insights.hits(splits["venue"], team_way, team_line))
+        legs_out.append({"team": names[team], "short": shorts.get(team, names[team]), "home": at_home,
+                         "label": _leg_label(phrase, team_line, unit), "venue": list(venue[team]),
+                         "rates": {k: list(v) for k, v in rates.items()}})  # fmt: skip
         last[team] = datetime.fromisoformat(games[team][0]["date"])
         ctx = " en casa" if at_home else " fuera de casa"
         shown_line = _shown_line(phrase, team_line)
@@ -479,13 +496,13 @@ def team_pick(game: dict, market: dict, side: dict, games: dict[int, list[dict]]
             chart = (team, splits, team_way, team_line, rates, value)
     prob = sum(probs) / len(probs)
     market_prob = side.get("sharp_prob") or side.get("fair_prob")
-    if (prob < MIN_PROB or prob - implied < MIN_EDGE or not beats_sharp(best["price"], side.get("sharp_prob"))
-            or prudent_ev(prob, best["price"], market_prob) < min_ev(best["bookmaker"])):
+    if strict and (prob < MIN_PROB or prob - implied < MIN_EDGE or not beats_sharp(best["price"], side.get("sharp_prob"))
+                   or prudent_ev(prob, best["price"], market_prob) < min_ev(best["bookmaker"])):
         return None
     # los mercados de equipo son muy eficientes: tanta diferencia es información que no vemos. Sin cuota justa (menos de 2
     # casas independientes) ni Pinnacle no hay con qué compararlo: no sale (17/12, al agrupar Kambi)
     fair = side.get("fair_prob")
-    if (fair is None and side.get("sharp_prob") is None) or (fair is not None and prob - fair > TEAM_MAX_GAP):
+    if strict and ((fair is None and side.get("sharp_prob") is None) or (fair is not None and prob - fair > TEAM_MAX_GAP)):
         return None
     pros, cons = _team_reasons(sport, backed, all_rates, venue, names, absent or {}, last, start,
                                way if kind not in ("h2h", "spreads") else None)  # fmt: skip
@@ -501,11 +518,13 @@ def team_pick(game: dict, market: dict, side: dict, games: dict[int, list[dict]]
         "rates": [[k, *rates_out[k]] for k in ("L5", "L10", "L20", "H2H", "Temporada")],
         "average": avg, "median": med, "stat": "v", "opponent": None, "insights": sentences[:3], "games": shown,
         "pros": pros, "cons": cons, "market_prob": market_prob, "sharp_prob": side.get("sharp_prob"),
+        "team_rates": legs_out,
     }  # fmt: skip
 
 
-def find_team_picks(session: Session, sport: str | None = None) -> list[dict]:
-    """Picks de equipo (NBA y fútbol) en las próximas 36 h; uno por partido (el de más ventaja)."""
+def find_team_picks(session: Session, sport: str | None = None, wanted: set[tuple] | None = None) -> list[dict]:
+    """Picks de equipo (NBA y fútbol) en las próximas 36 h; uno por partido (el de más ventaja).
+    Con `wanted` {(partido, mercado, lado, línea)}: el análisis de esas apuestas, pasen o no los filtros."""
     now = datetime.now(UTC)
     absent = absent_teammates(session)
     best = {}
@@ -517,11 +536,19 @@ def find_team_picks(session: Session, sport: str | None = None) -> list[dict]:
             start = datetime.fromisoformat(game["start_time"])
             if market["player"] or market["market"] not in TEAM_MARKETS or start > now + WITHIN:
                 continue
+            if wanted is not None and game["id"] not in {w[0] for w in wanted}:
+                continue
             for t in (game["home"]["id"], game["away"]["id"]):
                 if t not in cache:
                     cache[t] = team_games(session, t)
             season = _season(sp, start.date())
             for side in map(prefer_fresh, market["sides"]):
+                if wanted is not None:
+                    if (game["id"], market["market"], side["side"], market["line"]) in wanted:
+                        a = team_pick(game, market, side, cache, names, shorts, season, absent if sp == "nba" else None, strict=False)
+                        if a:
+                            best[(game["id"], market["market"], side["side"], market["line"])] = a
+                    continue
                 pick = team_pick(game, market, side, cache, names, shorts, season, absent if sp == "nba" else None)
                 if pick and (game["id"] not in best or pick["edge"] > best[game["id"]]["edge"]):
                     best[game["id"]] = pick

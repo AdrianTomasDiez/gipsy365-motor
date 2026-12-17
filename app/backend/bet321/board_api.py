@@ -164,9 +164,14 @@ def todays_picks(session: SessionDep):
                             .where(PickLog.result.is_(None), PickLog.withdrawn_at.is_(None),
                                    Game.start_time > tracking._naive(now))).all()  # fmt: skip
     out = []
+    # picks de equipo que ya no pasan los filtros (la cuota se movió): su análisis aparte, para que la ficha no salga vacía
+    team_rows = _rows(session, "team")
+    wanted = {(lg.game_id, lg.market, lg.side, lg.line) for *_, lg in found if not lg.player_id}
+    if wanted:
+        team_rows = team_rows + find_team_picks(session, wanted=wanted)
     for g, home, away, lg in found:
         game = odds_api._game(g, home, away)
-        a = _sent_row(session, lg, _rows(session, lg.sport if lg.player_id else "team"))
+        a = _sent_row(session, lg, _rows(session, lg.sport) if lg.player_id else team_rows)
         bet = {"game": game, "player": a["player"], "market": lg.market, "side": lg.side, "line": lg.line,
                "bookmaker": lg.bookmaker}  # la apuesta tal cual se envió, para buscar sus cuotas de ahora
         out.append({
@@ -175,7 +180,7 @@ def todays_picks(session: SessionDep):
             "prob": a["prob"], "prudent_prob": a.get("prudent_prob"), "edge": a["edge"],
             "rates": {k: [h, n] for k, h, n in a["rates"]},
             "insights": a.get("insights", []), "alternatives": a["alternatives"], "strip": a.get("strip"),
-            "pros": a.get("pros", []), "cons": a.get("cons", []),
+            "pros": a.get("pros", []), "cons": a.get("cons", []), "team_rates": a.get("team_rates"),
             "key": lg.player_id and a.get("key"), "units": lg.units, "stat": a["stat"], "side": a["side"],
             "stake": tracking.euros_for(session, tracking.OWNER, lg.units, now) or 0.0,  # lo que serían tus euros
             "sent": {"bookmaker": lg.bookmaker, "price": lg.price, "at": lg.sent_at.replace(tzinfo=UTC).isoformat()},
