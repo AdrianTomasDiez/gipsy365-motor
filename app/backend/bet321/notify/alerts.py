@@ -1468,7 +1468,8 @@ if __name__ == "__main__":
 
 # Casas que leemos de su web cada pasada y los deportes que dan. Winamax estuvo del 10 al 17/12 sin cuotas en la nube
 # sin que nadie se enterase: si una lleva BOOK_STALE sin cuotas nuevas mientras otras sí traen de su deporte, aviso.
-WATCHED_BOOKS = {"Winamax": ("nba", "football"), "LeoVegas": ("nba", "football"), "Paf": ("nba", "football"), "Kirolbet": ("nba",)}
+WATCHED_BOOKS = {"Winamax": ("nba", "football"), "LeoVegas": ("nba", "football"), "Paf": ("nba", "football"), "Kirolbet": ("nba",),
+                 "DAZN Bet": ("nba",), "Bet777": ("nba", "football")}
 BOOK_STALE, BOOK_FRESH = timedelta(hours=3), timedelta(minutes=30)
 
 

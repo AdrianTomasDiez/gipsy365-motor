@@ -380,6 +380,7 @@ def test_bet365_moved_on_moviodds_is_not_sent(feed, posts, session, monkeypatch)
 
 def test_books_report_down_and_back(session, posts, monkeypatch):
     monkeypatch.setenv("DISCORD_WEBHOOK_STATUS", "https://discord.test/STATUS")
+    monkeypatch.setattr(alerts, "WATCHED_BOOKS", {b: ("nba",) for b in ("Winamax", "LeoVegas", "Paf", "Kirolbet")})
     now = datetime(2026, 12, 17, 18, tzinfo=UTC)
     bos, mia = Team(sport="nba", league="nba", name="Boston Celtics", short_name="BOS"), Team(sport="nba", league="nba", name="Miami Heat", short_name="MIA")
     session.add_all([bos, mia])

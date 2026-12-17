@@ -22,7 +22,7 @@ from sqlalchemy import delete, func, select, update
 
 from bet321 import combos, radar, tracking
 from bet321 import scheduler as sch
-from bet321.collectors import espn, espn_football, espn_nba, kambi, kirolbet, winamax
+from bet321.collectors import bet777, daznbet, espn, espn_football, espn_nba, kambi, kirolbet, winamax
 from bet321.db import Base, SessionLocal, add_missing_columns, engine
 from bet321.models import AlertSent, Game, Odds, PickBet, PickLog, ValueLog
 from bet321.notify import alerts, bajas, bet_buttons, images, own_bets, worker, x_replies
@@ -291,7 +291,11 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(kambi.sync)  # LeoVegas y Paf: gratis y sin límite
     sch._step(kirolbet.sync)  # Kirolbet (NBA): su web, gratis
     sch._step(alerts.books_report)  # 🚨 en #estado si una de estas casas se queda sin cuotas (y ✅ cuando vuelve)
-    # Bet777 y DAZN Bet no: desde la nube dan 403 (Cloudflare cuenta EE. UU. aunque salga por Europa; probado 08/12)
+    # Bet777 y DAZN Bet por el Worker, que desde el 17/12 corre junto a Madrid (antes daban 403 desde la nube)
+    sch._step(daznbet.sync)  # ~4 s
+    if not _done(b777 := f"cloud:bet777:{madrid:%Y-%m-%d-%H}:{madrid.minute // 30}"):  # ~90 s: cada 30 min
+        sch._step(bet777.sync)
+        _mark(b777)
     sch._step(espn.sync_injuries)
     if not _done(news := f"cloud:news:{madrid:%Y-%m-%d-%H}:{madrid.minute // 30}"):  # noticias RSS cada 30 min
         sch._step(sch.rss.sync_news)
