@@ -165,8 +165,11 @@ def _units_by_matchday(session) -> defaultdict:
 
 
 def _store(session, channel: str, keys: list[str]) -> None:
-    now = datetime.now(UTC)
-    session.add_all(AlertSent(key=k, channel=channel, sent_at=now) for k in keys)
+    """Apunta claves ya enviadas; las que ya estaban se saltan. 17/12: el 2.º VIP del día repetía "vip:nba:<día>", el
+    error deshacía su registro tras enviarlo y la pasada siguiente lo mandó también al canal gratis."""
+    now, keys = datetime.now(UTC), list(dict.fromkeys(keys))
+    have = set(session.scalars(select(AlertSent.key).where(AlertSent.key.in_(keys)))) if keys else set()
+    session.add_all(AlertSent(key=k, channel=channel, sent_at=now) for k in keys if k not in have)
     session.commit()
 
 

@@ -402,3 +402,12 @@ def test_books_report_down_and_back(session, posts, monkeypatch):
     alerts.books_report(now)
     assert posts[-1][1]["embeds"][0]["title"] == "✅ Winamax vuelve a dar cuotas"
     assert not session.scalars(select(AlertSent).where(AlertSent.key == "books:down:Winamax")).all()
+
+
+def test_store_skips_keys_already_there():
+    """Dos VIP el mismo día: el segundo repite "vip:nba:<día>" y aun así queda apuntado (17/12)."""
+    with SessionLocal() as s:
+        alerts._store(s, "VIP_PRIVATE", ["pick:1:1", "vip:nba:2026-12-17"])
+        alerts._store(s, "VIP_PRIVATE", ["pick:1:2", "vip:nba:2026-12-17", "pick:1:2"])
+        keys = set(s.scalars(select(AlertSent.key)))
+    assert {"pick:1:1", "pick:1:2", "vip:nba:2026-12-17"} <= keys
