@@ -198,3 +198,28 @@ def test_team_insight_cards_for_every_upcoming_game(monkeypatch):
     assert not any("3,5 goles" in t for t in texts) and all(c["player"] is None for c in cards)
     # 2 lados de más/menos 2,5 + el local en 1X2, cada uno con 2 equipos y 2 tramos
     assert len(cards) == 3 * 2 * 2
+
+
+def test_team_streaks_rows_for_both_teams(session):
+    """Página del partido: rachas de los dos equipos (gana, total del partido y, en fútbol, marca/ambos/portería)."""
+    from bet321.models import Game, Team
+
+    a = Team(sport="football", league="laliga", name="Local", short_name="LOC")
+    b = Team(sport="football", league="laliga", name="Visitante", short_name="VIS")
+    session.add_all([a, b])
+    session.flush()
+    from datetime import UTC, datetime, timedelta
+
+    start = datetime(2026, 12, 1, 20, tzinfo=UTC)
+    for i in range(6):  # el local gana 2-0 sus 6 partidos (contra el visitante)
+        session.add(Game(sport="football", league="laliga", home_team_id=a.id, away_team_id=b.id,
+                         start_time=start - timedelta(days=7 * (i + 1)), status="final", home_score=2, away_score=0))
+    session.commit()
+    game = {"sport": "football", "start_time": start.isoformat(), "home": {"id": a.id, "name": "Local"},
+            "away": {"id": b.id, "name": "Visitante"}}
+    out = picks.team_streaks(session, game, 2.5)
+    home, away = out
+    assert [r["label"] for r in home["rows"]] == ["Gana", "Más de 2,5 goles en el partido", "Marca", "Ambos marcan",
+                                                  "Deja la portería a cero"]
+    assert home["rows"][0]["rates"]["L5"] == [5, 5] and home["rows"][0]["rates"]["H2H"] == [6, 6]
+    assert away["rows"][0]["rates"]["L5"] == [0, 5] and away["home"] is False

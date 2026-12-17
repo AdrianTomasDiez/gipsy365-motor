@@ -555,6 +555,34 @@ def find_team_picks(session: Session, sport: str | None = None, wanted: set[tupl
     return sorted(best.values(), key=lambda p: -p["edge"])
 
 
+def team_streaks(session: Session, game: dict, total_line: float | None) -> list[dict]:
+    """Rachas de los dos equipos para la página del partido, sean pick o no (17/12, como en las apps de resultados):
+    por equipo, unas pocas apuestas típicas con su acierto en L5, L10, L20, H2H, temporada y en casa/fuera.
+    total_line: la línea principal de más/menos del partido en las casas (sin ella, esa fila no sale)."""
+    sport, home, away = game["sport"], game["home"], game["away"]
+    season = _season(sport, datetime.fromisoformat(game["start_time"]).date())
+    unit = "puntos" if sport == "nba" else "goles"
+    lines = [("Gana", "over", 0.5, lambda g: g["gf"] - g["ga"])]
+    if total_line is not None:
+        lines.append((f"Más de {insights._num(total_line)} {unit} en el partido", "over", total_line, lambda g: g["gf"] + g["ga"]))
+    if sport == "football":
+        lines += [("Marca", "over", 0.5, lambda g: g["gf"]), ("Ambos marcan", "over", 0.5, lambda g: min(g["gf"], g["ga"])),
+                  ("Deja la portería a cero", "under", 0.5, lambda g: g["ga"])]  # fmt: skip
+    out = []
+    for team, opp, at_home in ((home, away, True), (away, home, False)):
+        games = team_games(session, team["id"])
+        if len(games) < 5:
+            continue
+        rows = []
+        for label, way, line, value in lines:
+            splits = _team_splits(games, value, at_home, opp["id"], season)
+            rate = lambda k: list(insights.rate(insights.hits(splits[k], way, line)))  # noqa: E731
+            rows.append({"label": label, "rates": {k: rate(k) for k in ("L5", "L10", "L20", "H2H", "Temporada")},
+                         "venue": rate("venue")})  # fmt: skip
+        out.append({"id": team["id"], "name": team["name"], "home": at_home, "rows": rows})
+    return out
+
+
 INSIGHT_MARKETS = ("h2h", "totals", "team_totals_home", "team_totals_away")  # ganar y goles; los hándicaps repetirían lo mismo
 
 

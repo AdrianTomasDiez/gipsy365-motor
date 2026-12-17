@@ -1,3 +1,4 @@
+import math
 from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
@@ -188,11 +189,27 @@ def game_odds(session: SessionDep, game_id: int, all_books: bool = False):
     rows = _latest(session, Odds.game_id == game_id)
     by_key = _groups(rows)
     groups = sorted(by_key.items(), key=_market_sort)
+    from bet321.picks import team_streaks  # perezoso: picks importa este módulo
+
+    g = _game(game, home, away)
     return {
-        "game": _game(game, home, away),
+        "game": g,
         "fetched_at": _iso(max(odds.fetched_at for odds, _ in rows)) if rows else None,
         "markets": [_market(key, group, home, away, all_books, _reference(key, group, by_key)) for key, group in groups],
+        "streaks": team_streaks(session, g, _main_total(rows)),
     }
+
+
+def _main_total(rows: list) -> float | None:
+    """La línea de más/menos del partido más equilibrada en las casas (la "principal"), o None."""
+    prices = defaultdict(lambda: defaultdict(list))
+    for odds, _ in rows:
+        # solo líneas ,5: las asiáticas (3,25, 2,75...) no se leen bien en "Más de X goles"
+        if (odds.market == "totals" and odds.player_id is None and odds.line is not None and odds.line % 1 == 0.5
+                and odds.side in ("over", "under")):
+            prices[odds.line][odds.side].append(odds.price)
+    both = [(abs(math.log(max(p["over"]) / max(p["under"]))), line) for line, p in prices.items() if p["over"] and p["under"]]
+    return min(both)[1] if both else None
 
 
 @router.get("/value-bets")
