@@ -177,7 +177,9 @@ def todays_picks(session: SessionDep):
         out.append({
             "game": _game(game), "player": a["player"], "title": a.get("title"), "market": lg.market,
             "label": a["label"], "bookmaker": lg.bookmaker, "price": lg.price, "implied": a["implied"],
-            "prob": a["prob"], "prudent_prob": a.get("prudent_prob"), "edge": a["edge"],
+            "prob": a["prob"], "edge": a["edge"],
+            # la mínima con la que se publicó (la de Discord), no la del análisis de ahora
+            "prudent_prob": lg.prudent_prob if lg.prudent_prob is not None else a.get("prudent_prob"),
             "rates": {k: [h, n] for k, h, n in a["rates"]},
             "insights": a.get("insights", []), "alternatives": a["alternatives"], "strip": a.get("strip"),
             "pros": a.get("pros", []), "cons": a.get("cons", []), "team_rates": a.get("team_rates"),
