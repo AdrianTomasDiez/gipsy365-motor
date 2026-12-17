@@ -1464,3 +1464,42 @@ if __name__ == "__main__":
     Base.metadata.create_all(engine)
     for channel, keys in send_alerts(args.dry_run).items():
         print(f"{channel}: {len(keys)}", *keys, sep="\n  ")
+
+
+# Casas que leemos de su web cada pasada y los deportes que dan. Winamax estuvo del 10 al 17/12 sin cuotas en la nube
+# sin que nadie se enterase: si una lleva BOOK_STALE sin cuotas nuevas mientras otras sí traen de su deporte, aviso.
+WATCHED_BOOKS = {"Winamax": ("nba", "football"), "LeoVegas": ("nba", "football"), "Paf": ("nba", "football"), "Kirolbet": ("nba",)}
+BOOK_STALE, BOOK_FRESH = timedelta(hours=3), timedelta(minutes=30)
+
+
+def books_report(now: datetime | None = None) -> None:
+    """#estado: «🚨 X lleva 3 h sin cuotas» (una vez) y «✅ X vuelve a dar cuotas» cuando se recupera."""
+    now = now or datetime.now(UTC)
+    if not (url := _webhook("STATUS")):
+        return
+    utc = lambda t: t if t.tzinfo else t.replace(tzinfo=UTC)
+    with SessionLocal() as s:
+        rows = s.execute(select(Odds.bookmaker, Game.sport, func.max(Odds.fetched_at))
+                         .join(Game, Game.id == Odds.game_id).group_by(Odds.bookmaker, Game.sport)).all()  # fmt: skip
+        last = {(b, sp): utc(t) for b, sp, t in rows}
+        # lo que traen las demás, solo de partidos en las próximas 24 h: todas las casas los cubren (Kirolbet, 48 h)
+        soon = s.execute(select(Odds.bookmaker, Game.sport).join(Game, Game.id == Odds.game_id)
+                         .where(Odds.fetched_at > now - BOOK_FRESH, Game.start_time.between(now, now + timedelta(hours=24)))
+                         .distinct()).all()  # fmt: skip
+        down = set(s.scalars(select(AlertSent.key).where(AlertSent.key.like("books:down:%"))))
+        for book, sports in WATCHED_BOOKS.items():
+            mine = max((t for (b, sp), t in last.items() if b == book and sp in sports), default=None)
+            others = any(b != book and sp in sports for b, sp in soon)
+            key = f"books:down:{book}"
+            if key not in down and others and (mine is None or mine < now - BOOK_STALE):
+                since = f"desde las {mine.astimezone(MADRID):%H:%M del %d/%m}" if mine else "desde hace tiempo"
+                embed = {"title": f"🚨 {book} lleva más de 3 h sin cuotas", "color": 0xE74C3C,
+                         "description": f"No llegan cuotas nuevas de {book} {since} (hora de Madrid), y las demás casas sí traen. "
+                                        "Puede que su web haya cambiado o que no nos deje leerla."}  # fmt: skip
+                if discord.send(url, [embed]):
+                    _store(s, "STATUS", [key])
+            elif key in down and mine and mine > now - BOOK_FRESH and discord.send(
+                url, [{"title": f"✅ {book} vuelve a dar cuotas", "color": 0x2ECC71}]
+            ):
+                s.execute(delete(AlertSent).where(AlertSent.key == key))
+                s.commit()

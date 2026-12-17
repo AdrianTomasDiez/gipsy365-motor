@@ -376,3 +376,28 @@ def test_bet365_moved_on_moviodds_is_not_sent(feed, posts, session, monkeypatch)
 
     quotes[0]["ts"] = ts(2)  # el ganador no se ha movido desde nuestra descarga: ya sale; el prop de Tatum, no
     assert alerts.send_alerts() == {"NBA_VALUE": ["value:1:h2h:None:None:home:Bet365"]}
+
+
+def test_books_report_down_and_back(session, posts, monkeypatch):
+    monkeypatch.setenv("DISCORD_WEBHOOK_STATUS", "https://discord.test/STATUS")
+    now = datetime(2026, 12, 17, 18, tzinfo=UTC)
+    bos, mia = Team(sport="nba", league="nba", name="Boston Celtics", short_name="BOS"), Team(sport="nba", league="nba", name="Miami Heat", short_name="MIA")
+    session.add_all([bos, mia])
+    session.flush()
+    g = Game(sport="nba", league="nba", start_time=now + timedelta(hours=5), home_team_id=bos.id, away_team_id=mia.id, status="scheduled")
+    session.add(g)
+    session.flush()
+    session.add_all([Odds(game_id=g.id, market="h2h", side="home", bookmaker="LeoVegas", price=2.0, fetched_at=now),
+                     Odds(game_id=g.id, market="h2h", side="home", bookmaker="Paf", price=2.0, fetched_at=now),
+                     Odds(game_id=g.id, market="h2h", side="home", bookmaker="Kirolbet", price=2.0, fetched_at=now),
+                     Odds(game_id=g.id, market="h2h", side="home", bookmaker="Winamax", price=2.0, fetched_at=now - timedelta(hours=4))])
+    session.commit()
+    alerts.books_report(now)
+    alerts.books_report(now)  # una sola vez mientras siga caída
+    titles = [b["embeds"][0]["title"] for _, b in posts]
+    assert titles == ["🚨 Winamax lleva más de 3 h sin cuotas"]
+    session.add(Odds(game_id=g.id, market="h2h", side="away", bookmaker="Winamax", price=2.0, fetched_at=now))
+    session.commit()
+    alerts.books_report(now)
+    assert posts[-1][1]["embeds"][0]["title"] == "✅ Winamax vuelve a dar cuotas"
+    assert not session.scalars(select(AlertSent).where(AlertSent.key == "books:down:Winamax")).all()
