@@ -115,6 +115,16 @@ def test_new_picks_join_the_open_tweet_until_it_is_full(session, monkeypatch):
     assert sent[-1][0].count("🎯") == 1 and len(deleted) == n
 
 
+def test_nba_picks_do_not_pile_up_when_buffer_tweets(session, monkeypatch):
+    sent = []
+    monkeypatch.setenv("BUFFER_API_KEY", "clave")
+    monkeypatch.setattr(alerts, "_webhook", lambda name: name)
+    monkeypatch.setattr(alerts, "_image", lambda *a: None)
+    monkeypatch.setattr(alerts.discord, "send_tweet", lambda url, *a: sent.append(url))
+    alerts.post_tweets(session, [("c", _tweet_pick(1)), ("c", _tweet_pick(2, sport="football"))])
+    assert sent == ["TWEETS_FOOTBALL"]
+
+
 def test_tweet_is_deleted_when_all_its_picks_are_settled(session, monkeypatch):
     from bet321.models import AlertSent, Game, PickLog, Team
 

@@ -522,6 +522,8 @@ def post_tweets(session, sent: list[tuple[str, dict]]) -> None:
     (solo si hay 2 picks o más) y la tarjeta de cada pick. Los picks nuevos se juntan con el último mensaje aún sin
     tuitear (se rehace con todos) hasta llenar los 280 caracteres de X; los que no caben, a un mensaje nuevo."""
     for sport, label in (("nba", "NBA"), ("football", "FÚTBOL")):
+        if sport == "nba" and os.environ.get("BUFFER_API_KEY"):
+            continue  # en X salen solo tres al día (buffer.py); el resto, en la web y en Telegram
         items = sorted(((c, p) for c, p in sent if p["game"]["sport"] == sport), key=lambda i: -i[1]["edge"])
         if not items or not (url := _webhook(f"TWEETS_{sport.upper()}")):
             continue
@@ -546,7 +548,7 @@ def post_tweets(session, sent: list[tuple[str, dict]]) -> None:
             mid = discord.send_tweet(url, f"```\n{text}\n```", tweet_files(session, title, group))
             if isinstance(mid, str):  # para juntarle picks y borrarlo cuando acaben todos (clean_tweets)
                 human = discord.human_pick_tweet([e["pick"] for e in group])
-                if human and not (sport == "nba" and os.environ.get("BUFFER_API_KEY")):  # los de NBA los publica Buffer solo (buffer.py)
+                if human:
                     discord.send_one(url, {"content": f"💬 **Texto humano para X:**\n```\n{discord.with_tags(human, sport)}\n```"})
                 keys = [f"tweet:{sport}:{mid}:{','.join(str(e['id']) for e in group if e['id'])}"]
                 if n == 0 and old_mid and discord.delete_tweet(url, old_mid):  # el de antes, rehecho en este
