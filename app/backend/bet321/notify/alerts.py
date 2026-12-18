@@ -1080,7 +1080,7 @@ def health_report(s) -> None:
     todo = []
     if h["alert"] and (key := f"health:alert:{n // 10}") not in seen:
         todo.append((key, {"title": "🚨 CLV de los últimos 30 picks por debajo del −2 %", "color": 0xE74C3C,
-                           "description": _clv_line(h["last30"]) + "\nMira en la web (pestaña Salud) qué casas y mercados van en rojo."}))
+                           "description": _clv_line(h["last30"]) + "\nMira en la web (Resultados → Frente al cierre) qué casas y mercados van en rojo."}))
     if n >= REVIEW_EVERY and (key := f"health:review:{n // REVIEW_EVERY}") not in seen:
         rows = [_clv_line(h["total"]), "", "**Por casa**", *map(_clv_line, h["by_book"]), "", "**Por mercado**",
                 *map(_clv_line, h["by_market"])]

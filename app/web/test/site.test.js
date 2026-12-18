@@ -39,7 +39,7 @@ test("title and canonical per view", () => {
   const m = (q) => pageMeta(new URL(`https://x.dev/${q}`));
   assert.equal(m("").title, "Picks NBA y fútbol de hoy | Gipsy365");
   assert.equal(m("?view=picks").canonical, "https://gipsy365.pages.dev/");
-  assert.equal(m("?view=bank").title, "Banca e historial | Gipsy365");
+  assert.equal(m("?view=bank").title, "Resultados e historial | Gipsy365");
   assert.equal(m("?view=bank").canonical, "https://gipsy365.pages.dev/?view=bank");
   assert.equal(m("?view=<x>").view, "picks");
   assert.equal(m("?view=game&game=12<3").canonical, "https://gipsy365.pages.dev/?view=game&game=123");

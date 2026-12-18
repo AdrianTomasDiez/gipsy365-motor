@@ -50,8 +50,8 @@ export const VIEWS = {
   value: ["Cuotas de valor y surebets", "Cuotas que pagan más de lo que deberían y surebets entre casas de apuestas."],
   players: ["Jugadores", "Busca un jugador: sus partidos, sus líneas y cuántas veces las supera."],
   news: ["Noticias y lesionados", "Últimas noticias y lesionados de NBA y fútbol."],
-  bank: ["Banca e historial", "Cómo le va al sistema: aciertos, unidades y el historial de cada pick, ganados y perdidos."],
-  health: ["Salud del modelo", "Si nuestras cuotas baten a las de cierre (CLV), por casa y por mercado."],
+  bank: ["Resultados e historial", "Cómo les va a nuestros picks: aciertos, unidades y el historial de cada pick, ganados y perdidos."],
+  health: ["Nuestras cuotas frente al cierre", "Si nuestras cuotas baten a las de cierre (CLV), por casa y por mercado."],
   help: ["Ayuda", "Cómo funciona Gipsy365 y cómo leer cada sección."],
   game: ["Partido", "Cuotas, picks y datos del partido."],
 };
