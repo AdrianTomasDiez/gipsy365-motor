@@ -516,17 +516,18 @@ def delete_message(url: str, message_id: str, thread_id: str | None = None) -> b
 TWEETED = {"type": 1, "components": [{"type": 2, "style": 3, "label": "Ya tuiteado", "emoji": {"name": "✅"}, "custom_id": "tweeted"}]}
 
 
-def send_tweet(url: str, content: str, images: list[tuple[str, bytes]], search: str | None = None) -> str | None:
+def send_tweet(url: str, content: str, images: list[tuple[str, bytes]], searches: list[tuple[str, str]] = ()) -> str | None:
     """Como send_files, pero con el bot y el botón "Ya tuiteado" (un webhook no puede llevar botones): al pulsarlo, el
     Worker de Cloudflare borra el mensaje y en el canal solo queda lo que falta por tuitear. Devuelve el id o None.
-    search: una búsqueda de X; añade un botón que la abre, con lo último primero."""
+    searches: (texto del botón, búsqueda de X); cada botón abre la suya, con lo último primero."""
     if not (channel := channel_of(url)):
         return None
     buttons = list(TWEETED["components"])
-    if search:
-        query = urlencode({"q": search, "f": "live"})
-        buttons.append({"type": 2, "style": 5, "label": "Buscar a quién responder", "emoji": {"name": "🔎"}, "url": f"https://x.com/search?{query}"})
-    body = {"content": content, "components": [{"type": 1, "components": buttons}]} | ({"flags": SILENT} if quiet() else {})
+    for label, query in searches:
+        link = f"https://x.com/search?{urlencode({'q': query, 'f': 'live'})}"
+        buttons.append({"type": 2, "style": 5, "label": label, "emoji": {"name": "🔎"}, "url": link})
+    rows = [{"type": 1, "components": buttons[i : i + 5]} for i in range(0, len(buttons), 5)]  # Discord: 5 por fila
+    body = {"content": content, "components": rows} | ({"flags": SILENT} if quiet() else {})
     files = {f"files[{i}]": (name, data, "image/png") for i, (name, data) in enumerate(images)}
     r = _bot("POST", f"/channels/{channel}/messages", body, files or None)
     return str(r.json()["id"]) if r is not None and r.is_success else None

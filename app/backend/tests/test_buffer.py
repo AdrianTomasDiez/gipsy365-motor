@@ -126,17 +126,20 @@ def test_streak_of_the_day_does_not_repeat_the_player(session, monkeypatch, out)
 
     def today(s, now, recent):
         seen.append(recent)
-        pick = SimpleNamespace(player_id=10, stat="reb", side="over", line=6.5)
+        pick = SimpleNamespace(player_id=10, stat="reb", side="over", line=6.5, price=1.9, bookmaker="Paf")
         game = SimpleNamespace(home_team_id=2, away_team_id=1, start_time=datetime(2026, 12, 19, 1))
-        return None if 10 in recent else (pick, game, [], 8)
+        games = [{"opponent": {"id": 2}, "stats": {"reb": 9}}, {"opponent": {"id": 3}, "stats": {"reb": 8}}]
+        return None if 10 in recent else (pick, game, games, 8)
 
     monkeypatch.setattr(buffer.x_replies, "pick_streak", today)
-    monkeypatch.setattr(buffer.x_replies, "_pick_card", lambda *a: b"P")
+    monkeypatch.setattr(buffer.x_replies, "_pick_card", lambda *a, **k: b"P")
+    monkeypatch.setattr(buffer.x_replies.tracking, "price_now", lambda *a: 1.85)
     at = DAY + timedelta(hours=18, minutes=40)  # 19:40: los picks salieron tarde y aún vale
     assert buffer.publish(at - timedelta(hours=8)) == 0  # antes de las 13:30, no
     assert buffer.publish(at) == 1 and out["threads"][0][0] == (
-        "🔥 Cedric Coward ha llegado a 7 rebotes en 8 de sus últimos 10 partidos.\n\nEsta noche, contra Houston Rockets 👀\n\n#NBA #Grizzlies",
+        "🔥 Cedric Coward ha llegado a 7 rebotes en 8 de sus últimos 10 partidos.\n\n🎯 Pick: más de 6,5 rebotes\n💰 Cuota 1,85 en Paf\n\nEsta noche, contra Houston Rockets 👀\n\n#NBA #Grizzlies",
         [("racha.png", b"P")])
+    assert out["threads"][0][1][0].startswith("Coward promedia 8,5 rebotes esta temporada y la última vez contra Houston Rockets hizo 9.\n\nTodos los picks")
     assert buffer.publish(at + timedelta(days=1)) == 0 and seen[-1] == {10}
 
 
@@ -151,5 +154,7 @@ def test_create_sends_one_thread_with_its_images(monkeypatch):
 
 
 def test_links_fit_in_a_tweet():
-    texts = buffer.TELEGRAM.format(what="Los picks de esta noche (18/12)"), buffer.WEB.format(name="Shai Gilgeous-Alexander")
+    texts = buffer.TELEGRAM.format(what="Los picks de esta noche (18/12)"), buffer.WEB.format(
+        why="Gilgeous-Alexander promedia 44,5 entre puntos, rebotes y asistencias esta temporada y la última vez contra Minnesota Timberwolves hizo 50.\n\n",
+        more="Los otros 12 picks gratis de hoy")
     assert all(discord.tweet_len(t) <= discord.TWEET_MAX for t in texts)

@@ -20,7 +20,7 @@ from sqlalchemy import select
 
 from bet321.db import SessionLocal
 from bet321.models import AlertSent, Game, PickLog, Player
-from bet321.notify import alerts, discord, x_replies
+from bet321.notify import alerts, card, discord, x_replies
 from bet321.tracking import _naive
 
 log = logging.getLogger(__name__)
@@ -33,7 +33,7 @@ PICK_LINE = 35  # lo que ocupa la línea de pick más corta, con su salto (33 en
 X_IMAGES = 4  # las que deja X por tuit
 # con el día o el jugador: X rechaza dos tuits con el mismo texto
 TELEGRAM = "{what}, gratis y en cuanto salen: https://t.me/Gipsy365\n\n+18 · Juega con responsabilidad"
-WEB = "Las medias y rachas de {name} y de todos los demás, gratis: https://gipsy365.pages.dev"
+WEB = "{why}{more}, con su cuota y su casa: https://gipsy365.pages.dev\n\n+18 · Juega con responsabilidad"
 CREATE = "mutation($i: CreatePostInput!) { createPost(input: $i) { ... on PostActionSuccess { post { id } } ... on MutationError { message } } }"
 STATUS = "query($i: PostInput!) { post(input: $i) { status error { message } } }"
 
@@ -103,9 +103,15 @@ def streak(s, now: datetime):
     player = s.get(Player, lg.player_id)
     rival = s.get(alerts.Team, game.away_team_id if game.home_team_id == player.team_id else game.home_team_id).name
     team = s.get(alerts.Team, player.team_id).name.split()[-1]
-    text = x_replies.streak_text(player.name, lg.stat, lg.side, lg.line, hits, rival, x_replies.when_of(game)) + f"\n\n#NBA #{team}"
-    png = x_replies._pick_card(s, lg, game, games)
-    return [(text, [("racha.png", png)] if png else []), (WEB.format(name=player.name), [])], [f"buffer:racha:{player.id}:{today}"]
+    bet, price = (player.name, lg.stat, lg.side, lg.line), x_replies.price_words(s, lg, now)
+    text = x_replies.streak_text(*bet, hits, rival, x_replies.when_of(game), price) + f"\n\n#NBA #{team}"
+    png = x_replies._pick_card(s, lg, game, games, price=price)
+    vals = [(g["opponent"]["id"], card.stat_value(g["stats"], lg.stat)) for g in games]
+    why = x_replies.streak_detail(*bet, [v for _, v in vals], [v for t, v in vals if t in (game.home_team_id, game.away_team_id)], rival)
+    others = len(x_replies.live_picks(s, now)) - 1
+    more = f"Los otros {others} picks gratis de hoy" if others > 1 else "Todos los picks gratis"
+    link = WEB.format(why=f"{why}\n\n" if why else "", more=more)
+    return [(text, [("racha.png", png)] if png else []), (link, [])], [f"buffer:racha:{player.id}:{today}"]
 
 
 def picks(s, now: datetime) -> list[tuple]:

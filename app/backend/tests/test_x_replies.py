@@ -77,7 +77,7 @@ def _setup(monkeypatch, *logs, out=("Baja",)):
     monkeypatch.setattr(x_replies.images, "for_pick", lambda s, p: {"photo": None, "home_logo": None, "away_logo": None})
     monkeypatch.setattr(x_replies.card, "render_fact", lambda fact, **pics: facts.append(fact) or real(fact, **pics))
     sent, gone = [], []
-    monkeypatch.setattr(discord, "send_tweet", lambda url, content, images, search: sent.append((content, images, search)) or f"m{len(sent)}")
+    monkeypatch.setattr(discord, "send_tweet", lambda url, content, images, searches: sent.append((content, images, searches)) or f"m{len(sent)}")
     monkeypatch.setattr(discord, "delete_tweet", lambda url, mid: gone.append(mid) or True)
     return mates, facts, sent, gone
 
@@ -87,7 +87,7 @@ def test_one_reply_per_absence_and_only_with_a_live_free_pick(monkeypatch):
         monkeypatch, _log(1, 10), _log(2, 11, side="under"), _log(3, 12), _log(4, 10, vip=True), _log(5, 10, withdrawn_at=datetime(2026, 12, 13)),
         _log(6, 10, result="win"), _log(7, None, market="totals", stat=None), _log(8, 10, game_id=105))  # fmt: skip
     assert x_replies.send(NOW) == 1 and x_replies.send(NOW) == 0  # el 1 (más de) gana al 2 (menos de); el 3 es del otro equipo
-    content, images, search = sent[0]
+    content, images, [(_, search)] = sent[0]
     assert content.startswith("🚑 **Baja es baja** (GSW–LAL, 02:00) y tenemos pick: +20,5 puntos X") and content.count("```") == 6
     assert "Hot sin Baja está en 36 puntos por partido, con los dos en pista en 14" in content
     assert search.startswith('"Baja" (baja OR out') and images[0][1][1:4] == b"PNG" and gone == []
@@ -118,6 +118,49 @@ def test_streak_of_the_day_is_the_pick_that_hits_the_most(monkeypatch):
         assert x_replies._pick_card(s, lg, game, games)[1:4] == b"PNG" and facts[0]["big"] == "+19,5"
         assert x_replies.pick_streak(s, NOW, {12})[0].id == 2
         assert x_replies.pick_streak(s, NOW, {12, 13}) is None  # Cold cumple 5 de 10 y el VIP no cuenta
-    assert x_replies.streak_text("Goga Bitadze", "pts", "under", 10.5, 9, "Nets", "esta noche") == (
-        "🔥 Goga Bitadze no ha pasado de 10 puntos en 9 de sus últimos 10 partidos.\n\nEsta noche, contra Nets 👀")
-    assert "ha llegado a 8 rebotes en sus últimos 10 partidos" in x_replies.streak_text("X", "reb", "over", 7.5, 10, "Y", "hoy")
+    assert x_replies.streak_text("Goga Bitadze", "pts", "under", 10.5, 9, "Nets", "esta noche", "1,73 en Paf") == (
+        "🔥 Goga Bitadze no ha pasado de 10 puntos en 9 de sus últimos 10 partidos.\n\n"
+        "🎯 Pick: menos de 10,5 puntos\n💰 Cuota 1,73 en Paf\n\nEsta noche, contra Nets 👀")
+    long = x_replies.streak_text("Shai Gilgeous-Alexander", "pra", "over", 44.5, 8, "Minnesota Timberwolves", "esta noche", "1,73 en Casino Barcelona")
+    assert discord.tweet_len(long + "\n\n#NBA #Timberwolves") <= discord.TWEET_MAX and "🎯 Pick: más de 44,5 entre puntos, rebotes" in long
+    assert "ha llegado a 8 rebotes en sus últimos 10 partidos" in x_replies.streak_text("X", "reb", "over", 7.5, 10, "Y", "hoy", "2,00 en Paf")
+
+
+def test_streak_detail_only_says_what_backs_the_pick():
+    bet = "Goga Bitadze", "pts", "under", 10.5
+    assert x_replies.streak_detail(*bet, [9, 2], [4, 20], "Nets") == "Bitadze promedia 5,5 puntos esta temporada y la última vez contra Nets hizo 4."
+    assert x_replies.streak_detail(*bet, [20, 2], [4], "Nets") == "Bitadze la última vez contra Nets hizo 4."
+    assert x_replies.streak_detail(*bet, [20, 2], [], "Nets") == ""
+
+
+def test_guide_once_a_night_and_again_if_a_pick_is_withdrawn(monkeypatch):
+    *_, sent, gone = _setup(monkeypatch, _log(1, 12, line=19.5), _log(2, 13, line=15.5, prob=0.5), _log(3, 13, line=14.5, prob=0.4))
+    monkeypatch.setattr(discord, "get_tweet", lambda url, mid: {"id": mid})
+    assert x_replies.send_guide(NOW - timedelta(hours=1)) == 0  # 18:00: aún no
+    assert x_replies.send_guide(NOW) == 1 and x_replies.send_guide(NOW + timedelta(minutes=2)) == 0  # 19:00, una vez
+    body, images, searches = sent[0]
+    assert body.count("```") == 4 and images == [] and len(body) < 2000  # Warm sale una vez aunque tenga dos picks
+    assert "Yo esta noche voy con Mild, más de 19,5 puntos. Ha llegado a 20 en los últimos 10 y está a 1,90 en b" in body
+    assert "A mí esta noche me gusta Warm, más de 15,5 puntos" in body
+    assert [label for label, _ in searches] == ["Piden picks", "Bajas de hoy", "GSW–LAL"]
+    with SessionLocal() as s:
+        s.get(PickLog, 1).withdrawn_at = datetime(2026, 12, 13, 19)
+        s.commit()
+    assert x_replies.send_guide(NOW + timedelta(hours=1)) == 1 and gone == ["m1"] and "Mild" not in sent[1][0]
+    with SessionLocal() as s:
+        s.get(PickLog, 2).withdrawn_at = datetime(2026, 12, 13, 20)
+        s.commit()
+    monkeypatch.setattr(discord, "get_tweet", lambda url, mid: None)  # el dueño ya la quitó: no vuelve
+    assert x_replies.send_guide(NOW + timedelta(hours=2)) == 0 and gone == ["m1"]
+    assert x_replies.send_guide(NOW + timedelta(hours=18)) == 0 and gone == ["m1", "m2"]  # al día siguiente se borra
+
+
+def test_guide_waits_for_picks_until_nine(monkeypatch):
+    *_, sent, _ = _setup(monkeypatch)
+    assert x_replies.send_guide(NOW) == 0
+    assert x_replies.send_guide(NOW + timedelta(hours=2)) == 1 and "```" not in sent[0][0]
+    with SessionLocal() as s:
+        s.query(Game).filter(Game.status == "scheduled").delete()
+        s.query(AlertSent).delete()
+        s.commit()
+    assert x_replies.send_guide(NOW + timedelta(hours=2)) == 0  # sin partidos no hay guía
