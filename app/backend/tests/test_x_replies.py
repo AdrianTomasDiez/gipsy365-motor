@@ -1,45 +1,65 @@
 from datetime import UTC, datetime, timedelta
 
 from bet321.db import SessionLocal
-from bet321.models import Game, Player, PlayerGameStats, Team
-from bet321.notify import alerts, discord, x_replies
+from bet321.models import Game, PickLog, Player, PlayerGameStats, Team
+from bet321.notify import discord, x_replies
 
 
-def test_best_split_picks_the_biggest_jump():
-    played = {1, 2, 3}  # la baja jugó 1-3; faltó en 4-6
-    rows = [(10, g, 14) for g in (1, 2, 3)] + [(10, g, 22) for g in (4, 5, 6)]  # +8: vale
-    rows += [(11, g, 20) for g in (1, 2, 3)] + [(11, g, 25) for g in (4, 5, 6)]  # +5: menos salto
-    rows += [(12, g, 2) for g in (1, 2, 3)] + [(12, g, 30) for g in (4, 5)]  # solo 2 partidos sin él
-    assert x_replies.best_split(rows, played) == (10, 22.0, 14.0, 3)
-    assert x_replies.best_split([(10, g, 9) for g in range(1, 7)], played) is None
+def test_replies_sound_like_a_person_and_only_use_facts_that_hold():
+    seen = set()
+    for turn in range(3):
+        for args in (("Jusuf Nurkić", "reb", "over", 7.5, [9, 8, 11, 9, 5] * 2), ("Luka Dončić", "pra", "over", 44.5, [50, 45, 68] * 4),
+                     ("Goga Bitadze", "pts", "under", 10.5, [9, 16, 6, 6, 8] * 2), ("Darius Garland", "ast", "under", 1.5, [1] * 10)):  # fmt: skip
+            out = x_replies.replies(*args, "esta noche", turn)
+            assert len(out) == 3 and out[2].startswith("¿")
+            seen.update(out)
+    for t in seen:
+        assert discord.tweet_len(t) <= 180 and not any(w in t.lower() for w in ("gipsy", "#", "http", "pick", "cuota", "📊"))
+    assert len(seen) == 36  # ninguna frase repetida
+    assert "Nurkic lleva 8 rebotes o más en 8 de los últimos 10, ojo esta noche" in seen
+    assert "Yo veo a Luka con 45 o más entre puntos, rebotes y asistencias esta noche. Viene de 50, 45 y 68" in seen
+    assert "Yo no veo a Bitadze pasando de 10 puntos esta noche. Está en 9 de media esta temporada" in seen  # el 16 no se esconde: no dice «viene de»
+    assert "¿Cuántas asistencias le ponéis a Garland esta noche? Yo digo que no pasa de 1" in seen
+    # ningún dato lo apoya: sin dato y la opinión a secas
+    assert x_replies.replies("X Y", "pts", "over", 20.5, [5] * 10, "hoy", 0)[0] == "Yo veo a Y con 21 puntos o más hoy"
 
 
-def test_text_fits_in_a_tweet():
-    t = x_replies.text("Jonathan Kuminga", "Stephen Curry", 21.4, 14.1, 8)
-    assert t.startswith("Ojo: sin Stephen Curry, Jonathan Kuminga promedia 21,4 pts (vs 14,1 con él) en 8 partidos")
-    assert "Gipsy365" in t and "#" not in t and discord.tweet_len(t) <= discord.TWEET_MAX
-    long = x_replies.text("X" * 150, "Y" * 100, 21.4, 14.1, 8)
-    assert discord.tweet_len(long) <= discord.TWEET_MAX and "Gipsy365" not in long
+def test_names_and_goals():
+    assert [x_replies.short_name(n) for n in ("Kevin Porter Jr.", "Trey Murphy III", "Giannis Antetokounmpo", "Nikola Đurišić")] == [
+        "Porter", "Murphy", "Giannis", "Durisic"]  # fmt: skip
+    assert [x_replies.goal(*a) for a in (("over", 7.5), ("over", 8), ("under", 10.5), ("under", 8))] == [8, 9, 10, 7]
 
 
-def test_send_once_per_absence_and_day(monkeypatch):
-    with SessionLocal() as s:
-        s.add(Player(id=10, name="Jonathan Kuminga"))
-        s.commit()
-    mates = [{"id": 100 + i, "name": f"Baja {i}", "played": {1, 2, 3}, "first": datetime(2026, 10, 1, tzinfo=UTC)}
-             for i in range(5)]  # fmt: skip
-    monkeypatch.setattr(x_replies.bajas, "upcoming", lambda s, now: [(None, 7, m) for m in mates])
-    monkeypatch.setattr(x_replies, "_rows", lambda s, t, m, now: [(10, g, 14) for g in (1, 2, 3)] + [(10, g, 22) for g in (4, 5, 6)])
-    monkeypatch.setattr(x_replies, "_absence_card", lambda *a: b"png")
-    monkeypatch.setenv("DISCORD_WEBHOOK_X_REPLIES", "https://example.invalid/hook")
-    sent = []
-    monkeypatch.setattr(discord, "send_tweet", lambda url, content, images, search: sent.append((content, images)) or "m1")
+def _log(i, pid, **kw):
+    base = {"key": f"k{i}", "sent_at": datetime(2026, 12, 13, 10), "game_id": 94 + 10, "sport": "nba", "market": "player_points", "stat": "pts",
+            "side": "over", "line": 20.5, "title": "t", "bet": "+20,5 puntos X", "bookmaker": "b", "price": 1.9, "prob": 0.6, "units": 1, "stake": 1}  # fmt: skip
+    return PickLog(id=i, player_id=pid, **base | kw)
+
+
+def test_only_live_free_player_picks_get_replies(monkeypatch):
+    _streak_db()
     now = datetime(2026, 12, 13, 18, tzinfo=UTC)
-    assert x_replies.send(now) == 3  # tope diario
-    assert x_replies.send(now) == 0  # no repite
-    content, imgs = sent[0]
-    assert content.startswith("💬 Para responder a cuentas de NBA (p. ej. cuando anuncien la baja de Baja 0)\n```\n")
-    assert imgs == [("baja.png", b"png")]
+    with SessionLocal() as s:
+        s.add_all([_log(1, 10), _log(2, 11, vip=True), _log(3, 12, withdrawn_at=datetime(2026, 12, 13)), _log(4, 13, result="win"),
+                   _log(5, None, market="totals", stat=None), _log(6, 13, game_id=105)])  # 6: partido de dentro de más de 24 h
+        s.commit()
+    monkeypatch.setenv("DISCORD_WEBHOOK_X_REPLIES", "https://example.invalid/hook")
+    monkeypatch.setattr(x_replies, "_pick_card", lambda *a: b"png")
+    sent, gone = [], []
+    monkeypatch.setattr(discord, "send_tweet", lambda url, content, images, search: sent.append((content, images, search)) or f"m{len(sent)}")
+    monkeypatch.setattr(discord, "delete_tweet", lambda url, mid: gone.append(mid) or True)
+    assert x_replies.send(now) == 1 and x_replies.send(now) == 0  # solo el 1, y una vez
+    content, images, search = sent[0]
+    assert content.startswith("💬 **Hot** · pick de la web: +20,5 puntos X (GSW–LAL, 02:00)") and content.count("```") == 6
+    assert images == [("dato.png", b"png")] and search == "Hot" and gone == []
+    with SessionLocal() as s:  # pierde su valor: fuera; si vuelve a valer, sale otra vez
+        s.get(PickLog, 1).withdrawn_at = datetime(2026, 12, 13, 19)
+        s.commit()
+        assert x_replies.send(now) == 0 and gone == ["m1"]
+        s.get(PickLog, 1).withdrawn_at = None
+        s.commit()
+    assert x_replies.send(now) == 1
+    assert x_replies.send(now + timedelta(hours=8)) == 1 and gone == ["m1", "m2"]  # empezó el partido: fuera; ya toca el 6
 
 
 def test_streak_hot_cold_and_too_few_games():
@@ -49,10 +69,10 @@ def test_streak_hot_cold_and_too_few_games():
     assert cold and not cold[0]
     assert x_replies.streak([14] * 4 + [30] * 5) is None  # 9 partidos: pocos
     assert x_replies.streak([8] * 10 + [20] * 5) is None  # temporada < 15: no interesa
-    t = x_replies.streak_text("Jonathan Kuminga", True, 30, 19.3, "Lakers")
+    t = x_replies.streak_text("Jonathan Kuminga", True, 30, 19.3, "Lakers", "\n\n#NBA")
     assert t.startswith("🔥 Jonathan Kuminga está on fire: 30,0 pts de media en sus últimos 5 partidos (19,3 en la temporada)")
-    assert "contra Lakers" in t and "Gipsy365" in t and discord.tweet_len(t) <= discord.TWEET_MAX
-    assert x_replies.streak_text("X", False, 10, 22, "Y").startswith("🥶 X no anda fino: 10,0 pts")
+    assert "contra Lakers" in t and t.endswith("👀\n\n#NBA") and discord.tweet_len(t) <= discord.TWEET_MAX
+    assert x_replies.streak_text("X", False, 10, 22, "Y", "").startswith("🥶 X no anda fino: 10,0 pts")
 
 
 def _streak_db():
@@ -76,61 +96,12 @@ def _streak_db():
         s.commit()
 
 
-def test_send_streaks_biggest_two_and_no_repeat(monkeypatch):
+def test_streaks_today_biggest_first_without_the_recent_ones():
     _streak_db()
-    monkeypatch.setenv("DISCORD_WEBHOOK_X_REPLIES", "https://example.invalid/hook")
-    monkeypatch.setattr(x_replies, "_streak_card", lambda *a: b"png")
-    sent = []
-    monkeypatch.setattr(discord, "send_tweet", lambda url, content, images, search: sent.append((content, images)) or "m1")
     now = datetime(2026, 12, 13, 18, tzinfo=UTC)
-    assert x_replies.send_streaks(now) == 2  # Hot (+17,6) y Cold (-12): Warm (+6,7) se queda fuera por el tope
-    assert "🔥 Hot está on fire" in sent[0][0] and "contra Lakers" in sent[0][0] and sent[0][1] == [("racha.png", b"png")]
-    assert "🥶 Cold no anda fino" in sent[1][0] and "contra Lakers" in sent[1][0]
-    assert x_replies.send_streaks(now) == 0  # tope del día
-    assert x_replies.send_streaks(now + timedelta(days=1)) == 1  # al día siguiente: solo Warm (Hot y Cold, hace < 3 días)
-    assert "Warm" in sent[2][0]
-    assert x_replies.send_streaks(now + timedelta(days=3)) == 2  # pasados 3 días se pueden repetir
-
-
-def _star_mocks(monkeypatch, sent):
-    monkeypatch.setenv("DISCORD_WEBHOOK_STAR_NBA", "https://discord.test/star-nba")
-    monkeypatch.setenv("DISCORD_WEBHOOK_X_REPLIES", "https://discord.test/x-replies")
-    monkeypatch.setattr(alerts.discord, "pick_embed", lambda p: {"title": "x"})
-    monkeypatch.setattr(alerts.discord, "bet_text", lambda p: p["bet"])
-    monkeypatch.setattr(alerts, "_image", lambda *a: b"PNG")
-    monkeypatch.setattr(alerts.discord, "send_one", lambda url, embed, image=None: ("c", "m1"))
-    monkeypatch.setattr(discord, "send_tweet", lambda url, content, images, search: sent.append((url, content, images)) or "m2")
-
-
-def _pick(edge, bet):
-    return ("PICKS_NBA", {"edge": edge, "bet": bet, "price": 1.9, "player": None, "title": bet,
-                          "game": {"start_time": "2026-12-14T01:00:00+00:00", "sport": "nba"}})
-
-
-def test_second_pick_goes_to_x_replies_once(session, monkeypatch):
-    sent = []
-    _star_mocks(monkeypatch, sent)
-    alerts._post_star(session, [_pick(0.30, "Uno"), _pick(0.10, "Tres"), _pick(0.20, "Dos")])
-    assert len(sent) == 1 and sent[0][0] == "https://discord.test/x-replies" and sent[0][2] == [("pick.png", b"PNG")]
-    assert sent[0][1].startswith("💬 Para responder a cuentas de NBA (pick nº2 de la jornada)\n```\n")
-    assert "Nos gusta mucho Dos" in sent[0][1]
-    tweet = sent[0][1].split("```")[1].strip("\n")
-    assert discord.tweet_len(tweet) <= discord.TWEET_MAX
-    # misma jornada otra vez (la estrella se borró y sale otra): el nº2 no se repite
-    session.query(alerts.AlertSent).filter(alerts.AlertSent.key.like("star%")).delete()
-    alerts._post_star(session, [_pick(0.30, "Uno"), _pick(0.20, "Dos")])
-    assert len(sent) == 1
-
-
-def test_no_second_pick_with_one_and_star_survives_errors(session, monkeypatch):
-    sent = []
-    _star_mocks(monkeypatch, sent)
-    alerts._post_star(session, [_pick(0.30, "Uno")])
-    assert sent == []
-    session.query(alerts.AlertSent).delete()
-    monkeypatch.setattr(x_replies, "send_second", lambda *a: 1 / 0)
-    alerts._post_star(session, [_pick(0.30, "Uno"), _pick(0.20, "Dos")])  # no revienta
-    assert session.query(alerts.AlertSent).filter(alerts.AlertSent.key.like("star:%")).count() == 1
+    with SessionLocal() as s:
+        assert [(p.name, rival) for p, rival, _ in x_replies.streaks_today(s, now, set())] == [("Hot", "Lakers"), ("Cold", "Lakers"), ("Warm", "Warriors")]
+        assert [p.name for p, *_ in x_replies.streaks_today(s, now, {10, 11})] == ["Warm"]
 
 
 def _drawn(monkeypatch):
@@ -141,7 +112,7 @@ def _drawn(monkeypatch):
     return facts
 
 
-def test_cards_carry_the_stats_of_the_two_stretches(monkeypatch):
+def test_cards_of_a_streak_and_a_pick(monkeypatch):
     _streak_db()
     today = datetime.now(UTC)
     with SessionLocal() as s:  # la tarjeta mira el próximo partido de verdad y la temporada de hoy
@@ -153,10 +124,9 @@ def test_cards_carry_the_stats_of_the_two_stretches(monkeypatch):
             return  # los 20 días pillan el cambio de temporada: no hay nada que comparar
         facts = _drawn(monkeypatch)
         assert x_replies._streak_card(s, 10, True, 36, 21.3)[1:4] == b"PNG"
-        mate = {"name": "Baja", "played": set(range(1, 9)), "first": today - timedelta(days=30)}
-        assert x_replies._absence_card(s, 10, mate, 29.7, 14, 7)[1:4] == b"PNG"
-    streak, absence = facts
-    assert streak["chart"][1] == "5/10 SOBRE SU MEDIA" and len(streak["games"]) == 10
+        assert x_replies._pick_card(s, _log(1, 11, side="under", line=12.5, game_id=104))[1:4] == b"PNG"
+    streak, pick = facts
+    assert streak["chart"][1] == "5/10 SOBRE SU MEDIA" and len(streak["games"]) == 10 and streak["big"] == "+14,7"
     assert streak["tiles"][-1][:3] == ("Pts contra LAL", "21,3", "en 15 partidos")
-    assert absence["oks"] == [True] * 5 + [False] * 5 and absence["chart"][1] == "5/5 SIN ÉL, SOBRE ESA MEDIA"
-    assert absence["tiles"][-1][1] == "7" and absence["game"]["home"]["short_name"] == "GSW"
+    assert (pick["big"], pick["value"], pick["good"]) == ("-12,5", 19, False)  # 5 de 10: no se pinta de verde
+    assert pick["chart"][1] == "5/10 CON 12 O MENOS" and pick["tiles"][0] == ("Últimos 5", "10,0", "de media", True)

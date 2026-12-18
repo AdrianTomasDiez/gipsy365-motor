@@ -310,14 +310,14 @@ def render_vip_pick(pick: dict, photo=None, home_logo=None, away_logo=None) -> b
     return render_pick(pick, photo=photo, home_logo=home_logo, away_logo=away_logo, vip=True)
 
 
-def _games_chart(img, d, m: int, W: int, pick: dict, texts: tuple[str, str, bool] | None = None, oks: list[bool] | None = None) -> bool:
+def _games_chart(img, d, m: int, W: int, pick: dict, texts: tuple[str, str, bool] | None = None) -> bool:
     """Los últimos 10 partidos frente a la línea, en la franja de abajo. False si no hay partidos que enseñar.
-    texts: título, nota (en vez de "x/10 CUMPLEN") y si la nota es buena. oks: cuáles van en verde (como `games`); el resto, en gris."""
+    texts: título, nota (en vez de "x/10 CUMPLEN") y si la nota es buena."""
     games10 = pick["games"][:10][::-1]
     vals = [stat_value(g["stats"], pick["stat"]) for g in games10]
     if not vals:
         return False
-    hits = oks[:10][::-1] if oks else [hit(v, pick["side"], pick["line"]) for v in vals]
+    hits = [hit(v, pick["side"], pick["line"]) for v in vals]
     whose = f" DE {pick['chart_team'].upper()}" if pick.get("chart_team") else ""
     f = _nfont(18, "SemiBold")
     _text(img, (m, 470), _fit(d, _clean(texts[0] if texts else f"ÚLTIMOS {len(vals)} PARTIDOS{whose}"), f, 800), f, DIM, "lm")
@@ -332,7 +332,7 @@ def _games_chart(img, d, m: int, W: int, pick: dict, texts: tuple[str, str, bool
     for i, (v, ok, g) in enumerate(zip(vals, hits, games10)):
         x = m + 40 + slot * (i + 0.5)
         y0, y1 = (min(y_of(v), zero - 6), zero) if v >= 0 else (zero, max(y_of(v), zero + 6))
-        d.rounded_rectangle((x - slot * 0.3, y0, x + slot * 0.3, y1), 4, fill=N_GREEN if ok else EDGE if oks else N_RED)
+        d.rounded_rectangle((x - slot * 0.3, y0, x + slot * 0.3, y1), 4, fill=N_GREEN if ok else N_RED)
         labels.append(((x, y0 - 6) if v >= 0 else (x, y1 + 4), _num(v), "ms" if v >= 0 else "mt"))
         f = _nfont(14, "SemiBold")
         _text(img, (x, bot + 22), _fit(d, f"{'' if g['home'] else '@'}{g['opponent']['short_name']}", f, slot - 4), f, DIM, "mm")
@@ -801,29 +801,30 @@ def render_vip_teaser(pick: dict) -> bytes:
 
 
 def render_fact(fact: dict, photo=None, home_logo=None, away_logo=None) -> bytes:
-    """Dato de un jugador para X (1200x675), con la estructura de la tarjeta de pick: partido, foto, la media de puntos en
-    grande, cuánto cambia, seis casillas y los últimos partidos. Lo montan las rachas y las bajas (x_replies).
+    """Dato de un jugador para X (1200x675), con la estructura de la tarjeta de pick: partido, foto, una media en grande,
+    el dato del panel, las casillas y los últimos partidos. Lo montan las respuestas de picks y la racha del día (x_replies).
 
-    fact: name, game (como en un pick), points, sub, tag, gap, gap_sub, tiles [(título, valor, pie, sube: bool | None)],
-    games (del más nuevo al más viejo), line (la media de referencia), chart (título, nota y si es buena) y oks (opcional: cuáles van en verde)."""
+    fact: name, game, games, stat, side y line (como en un pick), value y unit (la media), sub, good (en verde o en rojo), tag, big y
+    big_sub (el panel), tiles [(título, valor, pie, bueno: bool | None)] y chart (título, nota y si es buena)."""
     W, H, m = 1200, 675, 44
     img = _background(W, H)
     d = ImageDraw.Draw(img)
     _match_panel(img, d, fact["game"], home_logo, away_logo, m, W)
-    c, core = (N_GREEN, N_GREEN_CORE) if fact["gap"] >= 0 else (N_RED, N_RED_CORE)
+    c, core = (N_GREEN, N_GREEN_CORE) if fact["good"] else (N_RED, N_RED_CORE)
     _circle_photo(img, photo, m + 105, 215, 105)
     nx = m + 240
     s, f = _fit_size(d, _clean(fact["name"]).upper(), (46, 40, 34), 520)
     _ntext(img, (nx, 160), s, f, ORANGE, ORANGE_CORE, "lm")
-    _ntext(img, (nx, 232), f"{_dec(fact['points'])} PUNTOS", _nfont(64, "Bold Condensed"), c, core, "lm", wide=14, near=4)
+    value = f"{fact['value']:.1f} {fact['unit']}".replace(".", ",").upper()
+    _ntext(img, (nx, 232), *_fit_size(d, value, (64, 54, 44, 36), 520, "Bold Condensed"), c, core, "lm", wide=14, near=4)
     _text(img, (nx + 2, 282), *_fit_size(d, _clean(fact["sub"]).upper(), (19, 17), 530, "SemiBold"), DIM, "lm")
 
     _panel(img, (830, 120, W - m, 290), c, core, 18)
     cx = 830 + (W - m - 830) / 2
     s, f = _fit_size(d, _clean(fact["tag"]).upper(), (26, 23, 20), W - m - 860, "Bold Condensed")
     _ntext(img, (cx, 150), s, f, c, core, "mm", wide=6, near=2)
-    _ntext(img, (cx, 208), _dec(fact["gap"], "+"), _nfont(62), c, core, "mm", wide=12, near=4)
-    _text(img, (cx, 262), *_fit_size(d, _clean(fact["gap_sub"]).upper(), (20, 18, 16), W - m - 856, "SemiBold"), TXT, "mm")
+    _ntext(img, (cx, 208), fact["big"], _nfont(62), c, core, "mm", wide=12, near=4)
+    _text(img, (cx, 262), *_fit_size(d, _clean(fact["big_sub"]).upper(), (20, 18, 16), W - m - 856, "SemiBold"), TXT, "mm")
 
     tw = (W - 2 * m - (len(fact["tiles"]) - 1) * 14) / len(fact["tiles"])
     for i, (label, value, foot, up) in enumerate(fact["tiles"]):
@@ -834,11 +835,6 @@ def render_fact(fact: dict, photo=None, home_logo=None, away_logo=None) -> bytes
         _ntext(img, (x0 + tw / 2, 388), value, _nfont(38), tc, tcore, "mm", wide=7, near=3)
         _text(img, (x0 + tw / 2, 423), *_fit_size(d, _clean(foot).upper(), (15, 13), tw - 16, "SemiBold"), DIM, "mm")
 
-    _games_chart(img, d, m, W, {"games": fact["games"], "stat": "pts", "side": "over", "line": round(fact["line"], 1)},
-                 fact["chart"], fact.get("oks"))  # fmt: skip
+    _games_chart(img, d, m, W, fact, fact["chart"])
     _text(img, (W / 2, H - 14), "+18 · La ludopatía es un riesgo del juego · juegoseguro.es", _nfont(15, "Regular"), DIM, "mm")
     return _png(img)
-
-
-def _dec(x: float, sign: str = "") -> str:
-    return f"{x:{sign}.1f}".replace(".", ",")

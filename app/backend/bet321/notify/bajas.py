@@ -86,7 +86,7 @@ def _starter(s, player_id: int) -> bool:
 
 def upcoming(s, now: datetime) -> list[tuple[Game, int, dict]]:
     """(partido, equipo, baja) de los partidos NBA de las próximas 24 h de equipos con un titular de baja: la baja que
-    más juega de cada equipo (la del tramo «Sin»). También lo usa x_replies."""
+    más juega de cada equipo (la del tramo «Sin»)."""
     absent = {t: ms[0] for t, ms in picks.absent_teammates(s).items() if _starter(s, ms[0]["id"])}
     if not absent:
         return []

@@ -1,84 +1,108 @@
-"""Respuestas para X (13/12/2026): material para responder a cuentas grandes en X, en su propio canal (#x-replies,
-webhook DISCORD_WEBHOOK_X_REPLIES; #tweets-nba queda solo para las publicaciones del dueño). Cada mensaje lleva el
-texto copiable (≤ 280 como lo cuenta X), su tarjeta si la hay y el botón "Ya tuiteado". Publicar en X por API es de
-pago: el dueño lo copia a mano. Tres tipos, con tope diario cada uno (como mucho 3 + 2 + 1 por deporte al día):
+"""Respuestas para X: material para que el dueño conteste a otras cuentas, en su canal (#x-respuestas, webhook
+DISCORD_WEBHOOK_X_REPLIES). X prohíbe automatizar respuestas: las copia y las publica él a mano.
 
-- send: un titular NBA es baja para el próximo partido → el compañero al que más se le nota («sin él promedia X pts vs
-  Y con él»). Mismas bajas que bajas.py (bajas.upcoming); aquí no hacen falta cuotas, solo los puntos de la temporada.
-- send_streaks: rachas nuevas (caliente o fría) de jugadores NBA que juegan en las próximas 24 h.
-- send_second: el pick nº2 de cada jornada y deporte, justo después de publicar la ⭐ (lo llama alerts._post_star).
+18/12/2026, lo pidió el dueño: solo de picks gratis que ya están en la web (antes salían rachas y bajas de cualquiera) y
+escritas como las pondría él: cortas, sin hashtags, sin cuotas y sin nombrar Gipsy365, que si no es spam.
+
+Cada pick de un jugador NBA lleva un mensaje con tres respuestas a elegir (dato, opinión y pregunta), su tarjeta, el botón
+"Ya tuiteado" y el de buscar a quién responder. Se borra al empezar el partido o si el pick pierde su valor.
+
+La racha del día (streaks_today, streak_text, _streak_card) es un tuit propio: la publica buffer.py.
 """
 
 import logging
+import math
+import unicodedata
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select
 
 from bet321.db import SessionLocal
-from bet321.models import AlertSent, Game, Player, PlayerGameStats, Team
-from bet321.notify import alerts, bajas, card, discord, images
+from bet321.models import AlertSent, Game, PickLog, Player, PlayerGameStats, Team
+from bet321.notify import alerts, card, discord, images
 from bet321.players_api import _season, player_games
 from bet321.tracking import _naive
 
 log = logging.getLogger(__name__)
 
 CHANNEL = "X_REPLIES"
-MAX_PER_DAY = 3  # más sería spam: solo las bajas que más se notan
-MIN_WITHOUT, MIN_WITH = 3, 3  # partidos de cada tramo: con menos, el dato es azar
-MIN_JUMP = 4.0  # puntos más sin él que con él
-MIN_AVG = 12.0  # y que sin él anote de verdad
-HOOK = "\n\n📊 Más datos en Gipsy365"
+MIN_GAMES = 5  # con menos partidos esta temporada no hay dato que dar
 # rachas: media de los últimos STREAK_LAST partidos frente a la de la temporada
 STREAK_LAST, STREAK_MIN_GAMES, STREAK_GAP = 5, 10, 6.0
 HOT_MIN_AVG, COLD_MIN_AVG = 15.0, 18.0  # que sea alguien que anota: una racha de un suplente no interesa
-MAX_STREAKS_PER_DAY, STREAK_REPEAT_DAYS = 2, 3
+STREAK_REPEAT_DAYS = 3
 WITHIN = timedelta(hours=24)
 
-
-def best_split(rows: list[tuple[int, int, float]], played: set[int]) -> tuple[int, float, float, int] | None:
-    """rows: (jugador, partido, puntos) del equipo; played: partidos que jugó la baja.
-    El compañero con más salto: (jugador, media sin él, media con él, partidos sin él), o None."""
-    by = {}
-    for pid, gid, pts in rows:
-        by.setdefault(pid, ([], []))[gid in played].append(pts)
-    best = None
-    for pid, (without, with_) in by.items():
-        if len(without) < MIN_WITHOUT or len(with_) < MIN_WITH:
-            continue
-        a, b = sum(without) / len(without), sum(with_) / len(with_)
-        if a >= MIN_AVG and a - b >= MIN_JUMP and (not best or a - b > best[1] - best[2]):
-            best = (pid, a, b, len(without))
-    return best
+# como los llama todo el mundo; los demás, por el apellido
+NICKNAMES = {"Giannis Antetokounmpo": "Giannis", "Luka Dončić": "Luka", "LeBron James": "LeBron",
+             "Victor Wembanyama": "Wemby", "Shai Gilgeous-Alexander": "Shai"}  # fmt: skip
+SUFFIXES = {"jr", "sr", "ii", "iii", "iv"}
+WORDS = {"pts": ("punto", "puntos"), "reb": ("rebote", "rebotes"), "ast": ("asistencia", "asistencias"),
+         "fg3m": ("triple", "triples"), "stl": ("robo", "robos"), "blk": ("tapón", "tapones")}  # fmt: skip
+SUMS = {"pra": "puntos, rebotes y asistencias", "pr": "puntos y rebotes", "pa": "puntos y asistencias", "ra": "rebotes y asistencias"}
 
 
 def _n(x: float) -> str:
     return f"{x:.1f}".replace(".", ",")
 
 
-def _fit(t: str, tail: str = HOOK) -> str:
-    """El gancho solo si cabe en 280 (como lo cuenta X)."""
-    if discord.tweet_len(t + tail) <= discord.TWEET_MAX:
-        t += tail
-    return t[: discord.TWEET_MAX]  # shortcut: corta a lo bruto si un nombre absurdo no cabe; no pasa con nombres reales
+def short_name(name: str) -> str:
+    """Como se escribe en un tuit: "Jusuf Nurkić" → "Nurkic", "Kevin Porter Jr." → "Porter"."""
+    if name in NICKNAMES:
+        return NICKNAMES[name]
+    plain = unicodedata.normalize("NFKD", name.replace("Đ", "D").replace("đ", "d")).encode("ascii", "ignore").decode()
+    parts = [p for p in plain.split() if p.lower().strip(".") not in SUFFIXES]
+    return parts[-1] if parts else name
 
 
-def text(name: str, mate: str, without: float, with_: float, n: int) -> str:
-    """El texto para X de una baja: ≤ 280; el gancho solo si cabe."""
-    t = f"Ojo: sin {mate}, {name} promedia {_n(without)} pts (vs {_n(with_)} con él) en {n} partidos esta temporada 👀"
-    if discord.tweet_len(t) > discord.TWEET_MAX:
-        t = t.replace(" esta temporada", "")
-    return _fit(t)
+def goal(side: str, line: float) -> int:
+    """Lo que tiene que hacer para que salga el pick: más de 7,5 → 8 (o más); menos de 10,5 → 10 (o menos)."""
+    return math.ceil(line) - 1 if side == "under" else math.floor(line) + 1
 
 
-def _rows(s, team: int, mate: dict, now: datetime) -> list[tuple[int, int, float]]:
-    """Puntos de cada jugador del equipo en sus partidos de esta temporada desde que llegó la baja (como el tramo «Sin»)."""
+def replies(name: str, stat: str, side: str, line: float, vals: list[float], when: str, turn: int) -> list[str]:
+    """Tres respuestas (dato, opinión y pregunta). vals: lo que hizo en cada partido, el más nuevo primero. Solo se da un
+    dato que apoye el pick; si ninguno lo apoya, la opinión va sola. turn: para que no se repita la frase entre picks."""
+    who, over, num = short_name(name), side != "under", goal(side, line)
+    say = lambda phrases: phrases[turn % len(phrases)]
+    ok = [card.hit(v, side, line) for v in vals]
+    word = f" entre {SUMS[stat]}" if stat in SUMS else f" {WORDS[stat][num != 1]}"
+    much = f"{num}{word}"  # "7 asistencias", "45 entre puntos, rebotes y asistencias"
+    least = f"{num} o {'más' if over else 'menos'}{word}" if stat in SUMS else f"{much} o {'más' if over else 'menos'}"
+    out = []
+
+    # el tramo que más le apoya; los 10 últimos antes que los 5
+    k, n = next(((sum(ok[:n]), n) for n, need in ((10, 7), (5, 4)) if len(ok) >= n and sum(ok[:n]) >= need), (0, 0))
+    span = f"{k} de los últimos {n}" if k < n else f"los últimos {n}"
+    if k:
+        out.append(say([f"{who} lleva {least} en {span}, ojo {when}", f"Ojo con {who} {when}, {least} en {span}",
+                        f"{who} ha llegado a {much} en {span}"] if over else
+                       [f"{who} se ha quedado en {least} en {span}", f"Ojo que {who} no ha pasado de {much} en {span}",
+                        f"{who} lleva {span} sin pasar de {much}"]))  # fmt: skip
+
+    last, avg = [f"{v:g}" for v in vals[:3]], sum(vals) / len(vals)
+    why = ""
+    if all(ok[:3]):
+        why = f". Viene de {last[0]}, {last[1]} y {last[2]}"
+    elif card.hit(avg, side, line):
+        why = f". Está en {_n(avg).removesuffix(',0')} de media esta temporada"
+    out.append(say([f"Yo veo a {who} con {least} {when}{why}", f"Para mí {who} llega a {much} {when}{why}",
+                    f"Yo creo que {who} hace {least} {when}{why}"] if over else
+                   [f"Yo no veo a {who} pasando de {much} {when}{why}", f"Para mí {who} se queda en {least} {when}{why}",
+                    f"Yo creo que {who} no pasa de {much} {when}{why}"]))  # fmt: skip
+
+    many = "Cuánto" if stat in SUMS else f"Cuánt{'as' if stat == 'ast' else 'os'} {WORDS[stat][1]}"
+    total = word if stat in SUMS else ""
+    out.append(say([f"¿{many} le ponéis a {who} {when}{total}? ", f"¿{many} hace {who} {when}{total}? ", f"¿{many} creéis que hace {who} {when}{total}? "])
+               + say([f"Yo digo {num} o más", f"Yo {num} mínimo", f"Yo creo que llega a {num}"] if over else
+                     [f"Yo digo que no pasa de {num}", f"Yo {num} como mucho", f"Yo creo que se queda en {num} o menos"]))  # fmt: skip
+    return out
+
+
+def _season_games(s, pid: int, now: datetime) -> list[dict]:
+    """Los partidos que ha jugado esta temporada, del más nuevo al más viejo."""
     season = _season("nba", now.date())
-    q = (select(PlayerGameStats.player_id, PlayerGameStats.game_id, PlayerGameStats.stats, Game.start_time)
-         .join(Game, Game.id == PlayerGameStats.game_id)
-         .where(PlayerGameStats.team_id == team, PlayerGameStats.player_id != mate["id"], PlayerGameStats.minutes > 0,
-                Game.home_score.is_not(None), Game.start_time >= _naive(mate["first"])))  # fmt: skip
-    return [(pid, gid, (st or {}).get("pts") or 0) for pid, gid, st, start in s.execute(q)
-            if _season("nba", start.date()) == season]
+    return [g for g in player_games(s, pid, 100)["games"] if g["minutes"] and g["team_score"] is not None and g["season"] == season]
 
 
 def _avg(games: list[dict], key: str) -> float:
@@ -106,64 +130,14 @@ def _fact_card(s, pid: int, build) -> bytes | None:
         game = s.scalar(select(Game).where(Game.start_time > _naive(now), or_(
             Game.home_team_id == player.team_id, Game.away_team_id == player.team_id)).order_by(Game.start_time))  # fmt: skip
         home, away = s.get(Team, game.home_team_id), s.get(Team, game.away_team_id)
-        season = _season("nba", now.date())
-        games = [g for g in player_games(s, pid, 100)["games"] if g["minutes"] and g["team_score"] is not None and g["season"] == season]
         fact = {"name": player.name, "game": {"home": {"short_name": home.short_name}, "away": {"short_name": away.short_name},
                                               "start_time": game.start_time.replace(tzinfo=UTC).isoformat()}}  # fmt: skip
-        fact |= build(games, away if home.id == player.team_id else home)
+        fact |= build(_season_games(s, pid, now), away if home.id == player.team_id else home)
         pics = images.for_pick(s, {"game": {"sport": "nba", "home": {"id": home.id}, "away": {"id": away.id}}, "player": {"id": pid}})
         return card.render_fact(fact, **pics)
     except Exception:  # sin imagen el texto sigue valiendo
         log.exception("Fact card render failed")
         return None
-
-
-def _absence_card(s, pid: int, mate: dict, a: float, b: float, n: int) -> bytes | None:
-    def build(games: list[dict], rival: Team) -> dict:
-        games = [g for g in games if datetime.fromisoformat(g["date"]) >= mate["first"].replace(tzinfo=UTC)]
-        without = [g for g in games if g["game_id"] not in mate["played"]]
-        with_ = [g for g in games if g["game_id"] in mate["played"]]
-        last, prev = without[:5], with_[:5]  # los más nuevos de cada tramo: en los últimos 10 a veces no hay ninguno sin él
-        over = sum((g["stats"].get("pts") or 0) > b for g in last)
-        return {"points": a, "sub": f"De media en {n} partidos sin {mate['name']}", "tag": f"Sin {mate['name']}", "gap": a - b,
-                "gap_sub": f"Con él: {_n(b)} puntos", "tiles": [*_tiles(without, with_, "Con él"), ("Partidos sin él", str(n), "esta temporada", None)],
-                "games": last + prev, "line": b, "oks": [True] * len(last) + [False] * len(prev),
-                "chart": (f"Puntos en sus últimos partidos con {mate['name']} (gris) y sin él (verde)".upper(),
-                          f"{over}/{len(last)} SIN ÉL, SOBRE ESA MEDIA", over * 2 >= len(last))}  # fmt: skip
-
-    return _fact_card(s, pid, build)
-
-
-def send(now: datetime | None = None) -> int:
-    """Una vez al día por baja y compañero, máximo MAX_PER_DAY al día. Devuelve cuántos mensajes se mandaron."""
-    now = now or datetime.now(UTC)
-    day = f"{now.astimezone(alerts.MADRID):%Y-%m-%d}"
-    with SessionLocal() as s:
-        done = set(s.scalars(select(AlertSent.key).where(AlertSent.key.like(f"xreply:%:{day}"))))
-        if len(done) >= MAX_PER_DAY:
-            return 0
-        todo = {m["id"]: (t, m) for _, t, m in bajas.upcoming(s, now)}  # una vez por baja aunque salga en 2 partidos
-        if not todo or not (url := alerts._webhook(CHANNEL)):
-            return 0
-        sent = 0
-        for team, mate in todo.values():
-            if len(done) + sent >= MAX_PER_DAY or any(k.startswith(f"xreply:{mate['id']}:") for k in done):
-                continue
-            if not (best := best_split(_rows(s, team, mate, now), mate["played"])):
-                continue
-            pid, a, b, n = best
-            name = s.get(Player, pid).name
-            key = f"xreply:{mate['id']}:{pid}:{day}"
-            body = (f"💬 Para responder a cuentas de NBA (p. ej. cuando anuncien la baja de {mate['name']})\n"
-                    f"```\n{text(name, mate['name'], a, b, n)}\n```")  # fmt: skip
-            png = _absence_card(s, pid, mate, a, b, n)
-            if not discord.send_tweet(url, body, [("baja.png", png)] if png else [], mate["name"]):
-                continue  # se reintenta en la siguiente pasada
-            alerts._store(s, CHANNEL, [key])
-            sent += 1
-        if sent:
-            log.info("X replies sent: %d", sent)
-        return sent
 
 
 def streak(points: list[float]) -> tuple[bool, float, float] | None:
@@ -178,10 +152,11 @@ def streak(points: list[float]) -> tuple[bool, float, float] | None:
     return None
 
 
-def streak_text(name: str, hot: bool, last: float, season: float, rival: str, tail: str = HOOK) -> str:
+def streak_text(name: str, hot: bool, last: float, season: float, rival: str, tail: str) -> str:
+    """El tuit de la racha del día (buffer.py); tail: los hashtags."""
     lead = f"🔥 {name} está on fire" if hot else f"🥶 {name} no anda fino"
-    return _fit(f"{lead}: {_n(last)} pts de media en sus últimos {STREAK_LAST} partidos ({_n(season)} en la temporada)."
-                f" Esta noche, contra {rival} 👀", tail)  # fmt: skip
+    return (f"{lead}: {_n(last)} pts de media en sus últimos {STREAK_LAST} partidos ({_n(season)} en la temporada)."
+                f" Esta noche, contra {rival} 👀{tail}")  # fmt: skip
 
 
 def _streak_rows(s, teams: list[int], now: datetime) -> dict[int, list[float]]:
@@ -207,9 +182,9 @@ def _streak_card(s, pid: int, hot: bool, last: float, season: float) -> bytes | 
         top = max(recent, key=lambda g: g["stats"].get("pts") or 0)
         extra = ((f"Pts contra {rival.short_name}", _n(_avg(versus, "pts")), f"en {len(versus)} partido{'s' * (len(versus) > 1)}", None)
                  if versus else ("Mejor partido", str(top["stats"].get("pts") or 0), f"contra {top['opponent']['short_name']}", None))  # fmt: skip
-        return {"points": last, "sub": f"De media en sus últimos {STREAK_LAST} partidos", "tag": "Racha caliente" if hot else "Racha fría",
-                "gap": last - season, "gap_sub": f"Su media: {_n(season)} puntos", "tiles": [*_tiles(recent, games, "Temporada"), extra],
-                "games": ten, "line": season,
+        return {"value": last, "unit": "puntos", "sub": f"De media en sus últimos {STREAK_LAST} partidos", "tag": "Racha caliente" if hot else "Racha fría",
+                "good": hot, "big": f"{last - season:+.1f}".replace(".", ","), "big_sub": f"Su media: {_n(season)} puntos", "tiles": [*_tiles(recent, games, "Temporada"), extra],
+                "games": ten, "stat": "pts", "side": "over", "line": round(season, 1),
                 "chart": (f"PUNTOS, ÚLTIMOS {len(ten)} PARTIDOS", f"{over}/{len(ten)} SOBRE SU MEDIA", over * 2 >= len(ten))}  # fmt: skip
 
     return _fact_card(s, pid, build)
@@ -234,45 +209,70 @@ def streaks_today(s, now: datetime, recent: set[int]) -> list[tuple[Player, str,
     return out
 
 
-def send_streaks(now: datetime | None = None) -> int:
-    """Rachas de jugadores que juegan en las próximas 24 h: las de más diferencia, como mucho MAX_STREAKS_PER_DAY al día
-    y sin repetir jugador en STREAK_REPEAT_DAYS días. Devuelve cuántos mensajes se mandaron."""
+def _pick_card(s, lg: PickLog) -> bytes | None:
+    def build(games: list[dict], rival: Team) -> dict:
+        value = lambda g: card.stat_value(g["stats"], lg.stat)
+        mean = lambda gs: sum(map(value, gs)) / len(gs)
+        unit, num = discord.STAT_SHORT[lg.market], goal(lg.side, lg.line)
+        ten, home = games[:10], s.get(Game, lg.game_id).home_team_id == s.get(Player, lg.player_id).team_id
+        hits = sum(card.hit(value(g), lg.side, lg.line) for g in ten)
+        good, amount = hits * 2 > len(ten), f"{num} o {'menos' if lg.side == 'under' else 'más'}"
+        # en verde, lo que apoya el pick
+        tile = lambda label, gs, foot: (label, _n(mean(gs)), foot, card.hit(mean(gs), lg.side, lg.line))
+        count = lambda gs: f"en {len(gs)} partido{'s' * (len(gs) > 1)}"
+        where, versus = [g for g in games if g["home"] == home], [g for g in games if g["opponent"]["id"] == rival.id]
+        top = max(ten, key=value)
+        tiles = [tile("Últimos 5", games[:5], "de media"), tile("Temporada", games, count(games))]
+        if where:
+            tiles.append(tile("En casa" if home else "Fuera de casa", where, count(where)))
+        if versus:
+            tiles.append(tile(f"Contra {rival.short_name}", versus, count(versus)))
+        tiles += [("Su mejor partido", f"{value(top):g}", f"contra {top['opponent']['short_name']}", None), _tiles(games[:5], games, "Temporada")[-1]]
+        return {"value": mean(ten), "unit": unit, "sub": f"De media en sus últimos {len(ten)} partidos", "good": good,
+                "tag": "Pick de hoy", "big": f"{'-' if lg.side == 'under' else '+'}{lg.line:g}".replace(".", ","), "big_sub": unit, "tiles": tiles,
+                "games": ten, "stat": lg.stat, "side": lg.side, "line": lg.line,
+                "chart": (f"{unit}, ÚLTIMOS {len(ten)} PARTIDOS".upper(), f"{hits}/{len(ten)} CON {amount}".upper(), good)}  # fmt: skip
+
+    return _fact_card(s, lg.player_id, build)
+
+
+def send(now: datetime | None = None) -> int:
+    """Un mensaje por cada pick gratis de un jugador NBA de las próximas 24 h, y fuera los que ya no valen. Devuelve cuántos manda."""
     now = now or datetime.now(UTC)
-    today = now.astimezone(alerts.MADRID).date()
-    days = [f"{today - timedelta(days=i):%Y-%m-%d}" for i in range(STREAK_REPEAT_DAYS)]
+    if not (url := alerts._webhook(CHANNEL)):
+        return 0
     with SessionLocal() as s:
-        keys = list(s.scalars(select(AlertSent.key).where(or_(*(AlertSent.key.like(f"xstreak:%:{d}") for d in days)))))
-        left = MAX_STREAKS_PER_DAY - sum(k.endswith(days[0]) for k in keys)
-        recent = {int(k.split(":")[1]) for k in keys}
-        if left <= 0:
-            return 0
-        if not (found := streaks_today(s, now, recent)) or not (url := alerts._webhook(CHANNEL)):
-            return 0
+        # los de la web (board_api.todays_picks), sin los VIP ni los que han perdido su valor
+        live = {lg.id: (lg, g) for lg, g in s.execute(
+            select(PickLog, Game).join(Game, Game.id == PickLog.game_id).order_by(Game.start_time, PickLog.id).where(
+                PickLog.sport == "nba", PickLog.player_id.is_not(None), PickLog.vip.is_not(True), PickLog.withdrawn_at.is_(None),
+                PickLog.result.is_(None), Game.start_time > _naive(now), Game.start_time <= _naive(now + WITHIN)))}  # fmt: skip
+        done = {}
+        for key in list(s.scalars(select(AlertSent.key).where(AlertSent.key.like("xpick:%")))):
+            _, pick, mid = key.split(":")
+            if int(pick) in live:
+                done[int(pick)] = mid
+            elif discord.delete_tweet(url, mid):  # también si ya lo quitó el botón "Ya tuiteado"
+                s.execute(delete(AlertSent).where(AlertSent.key == key))
+                s.commit()
         sent = 0
-        for player, rival, (hot, last, season) in found:
-            if sent >= left:
-                break
-            body = f"💬 Para responder a cuentas de NBA (racha de {player.name})\n```\n{streak_text(player.name, hot, last, season, rival)}\n```"
-            png = _streak_card(s, player.id, hot, last, season)
-            if not discord.send_tweet(url, body, [("racha.png", png)] if png else [], player.name):
+        for lg, game in live.values():
+            if lg.id in done or (lg.stat not in WORDS and lg.stat not in SUMS):
+                continue
+            if len(games := _season_games(s, lg.player_id, now)) < MIN_GAMES:
+                continue
+            name = s.get(Player, lg.player_id).name
+            start = game.start_time.replace(tzinfo=UTC).astimezone(alerts.MADRID)
+            when = "esta noche" if start.hour >= 20 or start.hour < 9 else "hoy"
+            options = replies(name, lg.stat, lg.side, lg.line, [card.stat_value(g["stats"], lg.stat) for g in games], when, lg.id)
+            teams = "–".join(s.get(Team, t).short_name for t in (game.home_team_id, game.away_team_id))
+            body = (f"💬 **{name}** · pick de la web: {(lg.bet or lg.title).removesuffix(name).strip()} ({teams}, {start:%H:%M})\nElige la que pegue con el tuit. La imagen es opcional.\n"
+                    + "\n".join(f"```\n{o}\n```" for o in options))  # fmt: skip
+            png = _pick_card(s, lg)
+            if not (mid := discord.send_tweet(url, body, [("dato.png", png)] if png else [], name)):
                 continue  # se reintenta en la siguiente pasada
-            alerts._store(s, CHANNEL, [f"xstreak:{player.id}:{days[0]}"])
+            alerts._store(s, CHANNEL, [f"xpick:{lg.id}:{mid}"])
             sent += 1
         if sent:
-            log.info("X streaks sent: %d", sent)
+            log.info("X replies sent: %d", sent)
         return sent
-
-
-def send_second(session, channel: str, pick: dict, sport: str, day) -> bool:
-    """El pick nº2 de la jornada (el siguiente a la ⭐) como texto para X con su tarjeta; uno por jornada y deporte."""
-    key = f"xsecond:{sport}:{day}"
-    if session.scalar(select(AlertSent.id).where(AlertSent.key == key)) or not (url := alerts._webhook(CHANNEL)):
-        return False
-    label = "NBA" if sport == "nba" else "fútbol"
-    t = discord.human_pick_tweet([pick])
-    body = f"💬 Para responder a cuentas de {label} (pick nº2 de la jornada)\n```\n{t[: discord.TWEET_MAX]}\n```"
-    png = alerts._image(session, channel, pick)
-    if not discord.send_tweet(url, body, [("pick.png", png)] if png else [], (pick.get("player") or {}).get("name")):
-        return False
-    alerts._store(session, CHANNEL, [key])
-    return True

@@ -299,12 +299,11 @@ def tick(now: datetime | None = None) -> list[str]:
         sch._step(sch.rss.sync_news)
         _mark(news)
     sch._step(bajas.send)  # 🚑 oportunidad por baja: compañeros a los que sin él les va mucho mejor
-    sch._step(x_replies.send)  # 💬 respuestas listas para X con el dato de la baja (en #x-replies)
-    sch._step(x_replies.send_streaks)  # 💬 y con las rachas de los que juegan hoy
     sch._step(alerts.withdraw_lost)  # antes de los picks nuevos: los retirados dejan hueco
     sch._step(alerts.restore_back)  # y los retirados que vuelven a valer se destachan
     sch._step(alerts.explain_rises)  # si la cuota de un pick sube: por qué y si sigue valiendo
     sch._step(alerts.update_values)  # avisos de value: si su cuota cambia, se dice encima
+    sch._step(x_replies.send)  # 💬 respuestas para X de los picks que ya están en la web (los de pasadas anteriores)
     sch._step(alerts.safe_send_alerts)  # picks nuevos en cada pasada (los de Bet365, Betway o bwin, confirmados con OddsPapi)
     sch._step(buffer.publish, now)  # tuits con Buffer: picks al llenarse, resumen y racha (sin BUFFER_API_KEY, nada)
     sch._step(bet_buttons.post_buttons, now)  # botón ✏️ Mi apuesta en los picks nuevos

@@ -575,7 +575,7 @@ def clean_tweets() -> int:
 
 def _post_star(session, sent: list[tuple[str, dict]]) -> None:
     """⭐ El mejor pick de cada jornada y deporte (el de más ventaja entre los enviados); uno por jornada y deporte.
-    Cuenta como pick nº1 (tracking) y de aquí sale el nº2 para X. Desde el 13/12/2026 no hay canales de estrella: se
+    Cuenta como pick nº1 (tracking) y nada más. Desde el 13/12/2026 no hay canales de estrella: se
     elige igual pero no se publica (si vuelve a existir DISCORD_WEBHOOK_STAR_*, se publica allí).
 
     shortcut: elige entre los picks de la primera tanda de la jornada; si luego sale uno mejor, no lo cambia.
@@ -599,16 +599,6 @@ def _post_star(session, sent: list[tuple[str, dict]]) -> None:
                     session.execute(delete(AlertSent).where(AlertSent.key == old))
             mine = [f"star-of:{pick['log_id']}:{sport}:{day}:{where[1]}"] if pick.get("log_id") else []
             _store(session, star, [key, f"star-msg:{sport}:{where[1]}", *mine])
-            if rest := [i for i in items if i is not best]:
-                # el nº2, para responder en X: un fallo aquí no toca la estrella, que ya está publicada.
-                # Import perezoso: x_replies importa este módulo
-                try:
-                    from bet321.notify import x_replies
-
-                    x_replies.send_second(session, *max(rest, key=lambda i: rank(i[1])), sport, day)
-                except Exception:
-                    session.rollback()
-                    log.exception("Second pick for X failed")
 
 
 def _drop_star(session, lg: PickLog) -> None:
