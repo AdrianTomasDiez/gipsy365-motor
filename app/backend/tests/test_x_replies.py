@@ -30,7 +30,7 @@ def test_send_once_per_absence_and_day(monkeypatch):
              for i in range(5)]  # fmt: skip
     monkeypatch.setattr(x_replies.bajas, "upcoming", lambda s, now: [(None, 7, m) for m in mates])
     monkeypatch.setattr(x_replies, "_rows", lambda s, t, m, now: [(10, g, 14) for g in (1, 2, 3)] + [(10, g, 22) for g in (4, 5, 6)])
-    monkeypatch.setattr(x_replies, "_card", lambda *a: b"png")
+    monkeypatch.setattr(x_replies, "_absence_card", lambda *a: b"png")
     monkeypatch.setenv("DISCORD_WEBHOOK_X_REPLIES", "https://example.invalid/hook")
     sent = []
     monkeypatch.setattr(discord, "send_tweet", lambda url, content, images, search: sent.append((content, images)) or "m1")
@@ -131,3 +131,32 @@ def test_no_second_pick_with_one_and_star_survives_errors(session, monkeypatch):
     monkeypatch.setattr(x_replies, "send_second", lambda *a: 1 / 0)
     alerts._post_star(session, [_pick(0.30, "Uno"), _pick(0.20, "Dos")])  # no revienta
     assert session.query(alerts.AlertSent).filter(alerts.AlertSent.key.like("star:%")).count() == 1
+
+
+def _drawn(monkeypatch):
+    """Lo que se dibuja, sin buscar fotos en internet: la tarjeta sale de verdad con render_fact."""
+    facts, real = [], x_replies.card.render_fact
+    monkeypatch.setattr(x_replies.images, "for_pick", lambda s, p: {"photo": None, "home_logo": None, "away_logo": None})
+    monkeypatch.setattr(x_replies.card, "render_fact", lambda fact, **pics: facts.append(fact) or real(fact, **pics))
+    return facts
+
+
+def test_cards_carry_the_stats_of_the_two_stretches(monkeypatch):
+    _streak_db()
+    today = datetime.now(UTC)
+    with SessionLocal() as s:  # la tarjeta mira el próximo partido de verdad y la temporada de hoy
+        for g in s.query(Game):
+            g.start_time = (today + timedelta(hours=5) if g.status == "scheduled" else today - timedelta(days=20 - g.id)).replace(tzinfo=None)
+        s.commit()
+        season = x_replies._season("nba", today.date())
+        if x_replies._season("nba", (today - timedelta(days=20)).date()) != season:
+            return  # los 20 días pillan el cambio de temporada: no hay nada que comparar
+        facts = _drawn(monkeypatch)
+        assert x_replies._streak_card(s, 10, True, 36, 21.3)[1:4] == b"PNG"
+        mate = {"name": "Baja", "played": set(range(1, 9)), "first": today - timedelta(days=30)}
+        assert x_replies._absence_card(s, 10, mate, 29.7, 14, 7)[1:4] == b"PNG"
+    streak, absence = facts
+    assert streak["chart"][1] == "5/10 SOBRE SU MEDIA" and len(streak["games"]) == 10
+    assert streak["tiles"][-1][:3] == ("Pts contra LAL", "21,3", "en 15 partidos")
+    assert absence["oks"] == [True] * 5 + [False] * 5 and absence["chart"][1] == "5/5 SIN ÉL, SOBRE ESA MEDIA"
+    assert absence["tiles"][-1][1] == "7" and absence["game"]["home"]["short_name"] == "GSW"

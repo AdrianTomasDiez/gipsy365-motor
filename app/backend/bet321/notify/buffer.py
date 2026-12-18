@@ -103,7 +103,7 @@ def streak(s, now: datetime):
     player, rival, (hot, last, season) = found[0]
     team = s.get(alerts.Team, player.team_id).name.split()[-1]
     text = x_replies.streak_text(player.name, hot, last, season, rival, f"\n\n#NBA #{team}")
-    png = x_replies._streak_card(s, player.id, player.name, hot, last, season, rival)
+    png = x_replies._streak_card(s, player.id, hot, last, season)
     return [(text, [("racha.png", png)] if png else []), (WEB.format(name=player.name), [])], [f"buffer:racha:{player.id}:{today}"]
 
 

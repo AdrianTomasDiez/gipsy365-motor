@@ -17,7 +17,7 @@ from sqlalchemy import or_, select
 from bet321.db import SessionLocal
 from bet321.models import AlertSent, Game, Player, PlayerGameStats, Team
 from bet321.notify import alerts, bajas, card, discord, images
-from bet321.players_api import _season
+from bet321.players_api import _season, player_games
 from bet321.tracking import _naive
 
 log = logging.getLogger(__name__)
@@ -81,15 +81,57 @@ def _rows(s, team: int, mate: dict, now: datetime) -> list[tuple[int, int, float
             if _season("nba", start.date()) == season]
 
 
-def _card(s, pid: int, name: str, mate: str, a: float, b: float, n: int) -> bytes | None:
+def _avg(games: list[dict], key: str) -> float:
+    if key == "fg":  # acierto en tiros: de todos juntos, no la media de cada partido
+        made, tried = (sum((g["stats"] or {}).get(k) or 0 for g in games) for k in ("fgm", "fga"))
+        return 100 * made / tried if tried else 0.0
+    return sum((g["minutes"] if key == "min" else (g["stats"] or {}).get(key)) or 0 for g in games) / len(games)
+
+
+def _tiles(now: list[dict], before: list[dict], than: str) -> list[tuple]:
+    """Las casillas de la tarjeta: la media en `now`, la de `before` al pie y si sube o baja."""
+    out = []
+    for key, label in (("reb", "Rebotes"), ("ast", "Asistencias"), ("fg3m", "Triples"), ("fg", "Acierto en tiros"), ("min", "Minutos")):
+        a, b = _avg(now, key), _avg(before, key)
+        txt = (lambda x: f"{x:.0f}%") if key == "fg" else _n
+        out.append((label, txt(a), f"{than} {txt(b)}", None if abs(a - b) < 0.05 * b else a > b))  # menos de un 5 %: ni sube ni baja
+    return out
+
+
+def _fact_card(s, pid: int, build) -> bytes | None:
+    """Tarjeta de un dato del jugador (card.render_fact). build(partidos de esta temporada, rival) -> lo propio de cada una."""
     try:
         player = s.get(Player, pid)
-        team = player and s.get(Team, player.team_id)
-        photo = images.player_photo(player, "nba", team) or images.team_logo(team)
-        return card.render_absence(name, mate, a, b, n, photo)
+        now = datetime.now(UTC)
+        game = s.scalar(select(Game).where(Game.start_time > _naive(now), or_(
+            Game.home_team_id == player.team_id, Game.away_team_id == player.team_id)).order_by(Game.start_time))  # fmt: skip
+        home, away = s.get(Team, game.home_team_id), s.get(Team, game.away_team_id)
+        season = _season("nba", now.date())
+        games = [g for g in player_games(s, pid, 100)["games"] if g["minutes"] and g["team_score"] is not None and g["season"] == season]
+        fact = {"name": player.name, "game": {"home": {"short_name": home.short_name}, "away": {"short_name": away.short_name},
+                                              "start_time": game.start_time.replace(tzinfo=UTC).isoformat()}}  # fmt: skip
+        fact |= build(games, away if home.id == player.team_id else home)
+        pics = images.for_pick(s, {"game": {"sport": "nba", "home": {"id": home.id}, "away": {"id": away.id}}, "player": {"id": pid}})
+        return card.render_fact(fact, **pics)
     except Exception:  # sin imagen el texto sigue valiendo
-        log.exception("Absence card render failed")
+        log.exception("Fact card render failed")
         return None
+
+
+def _absence_card(s, pid: int, mate: dict, a: float, b: float, n: int) -> bytes | None:
+    def build(games: list[dict], rival: Team) -> dict:
+        games = [g for g in games if datetime.fromisoformat(g["date"]) >= mate["first"].replace(tzinfo=UTC)]
+        without = [g for g in games if g["game_id"] not in mate["played"]]
+        with_ = [g for g in games if g["game_id"] in mate["played"]]
+        last, prev = without[:5], with_[:5]  # los más nuevos de cada tramo: en los últimos 10 a veces no hay ninguno sin él
+        over = sum((g["stats"].get("pts") or 0) > b for g in last)
+        return {"points": a, "sub": f"De media en {n} partidos sin {mate['name']}", "tag": f"Sin {mate['name']}", "gap": a - b,
+                "gap_sub": f"Con él: {_n(b)} puntos", "tiles": [*_tiles(without, with_, "Con él"), ("Partidos sin él", str(n), "esta temporada", None)],
+                "games": last + prev, "line": b, "oks": [True] * len(last) + [False] * len(prev),
+                "chart": (f"Puntos en sus últimos partidos con {mate['name']} (gris) y sin él (verde)".upper(),
+                          f"{over}/{len(last)} SIN ÉL, SOBRE ESA MEDIA", over * 2 >= len(last))}  # fmt: skip
+
+    return _fact_card(s, pid, build)
 
 
 def send(now: datetime | None = None) -> int:
@@ -114,7 +156,7 @@ def send(now: datetime | None = None) -> int:
             key = f"xreply:{mate['id']}:{pid}:{day}"
             body = (f"💬 Para responder a cuentas de NBA (p. ej. cuando anuncien la baja de {mate['name']})\n"
                     f"```\n{text(name, mate['name'], a, b, n)}\n```")  # fmt: skip
-            png = _card(s, pid, name, mate["name"], a, b, n)
+            png = _absence_card(s, pid, mate, a, b, n)
             if not discord.send_tweet(url, body, [("baja.png", png)] if png else [], mate["name"]):
                 continue  # se reintenta en la siguiente pasada
             alerts._store(s, CHANNEL, [key])
@@ -157,15 +199,20 @@ def _streak_rows(s, teams: list[int], now: datetime) -> dict[int, list[float]]:
     return by
 
 
-def _streak_card(s, pid: int, name: str, hot: bool, last: float, season: float, rival: str) -> bytes | None:
-    try:
-        player = s.get(Player, pid)
-        team = player and s.get(Team, player.team_id)
-        photo = images.player_photo(player, "nba", team) or images.team_logo(team)
-        return card.render_streak(name, hot, last, season, rival, photo)
-    except Exception:  # sin imagen el texto sigue valiendo
-        log.exception("Streak card render failed")
-        return None
+def _streak_card(s, pid: int, hot: bool, last: float, season: float) -> bytes | None:
+    def build(games: list[dict], rival: Team) -> dict:
+        recent, versus = games[:STREAK_LAST], [g for g in games if g["opponent"]["id"] == rival.id]
+        ten = games[:10]
+        over = sum((g["stats"].get("pts") or 0) > season for g in ten)
+        top = max(recent, key=lambda g: g["stats"].get("pts") or 0)
+        extra = ((f"Pts contra {rival.short_name}", _n(_avg(versus, "pts")), f"en {len(versus)} partido{'s' * (len(versus) > 1)}", None)
+                 if versus else ("Mejor partido", str(top["stats"].get("pts") or 0), f"contra {top['opponent']['short_name']}", None))  # fmt: skip
+        return {"points": last, "sub": f"De media en sus últimos {STREAK_LAST} partidos", "tag": "Racha caliente" if hot else "Racha fría",
+                "gap": last - season, "gap_sub": f"Su media: {_n(season)} puntos", "tiles": [*_tiles(recent, games, "Temporada"), extra],
+                "games": ten, "line": season,
+                "chart": (f"PUNTOS, ÚLTIMOS {len(ten)} PARTIDOS", f"{over}/{len(ten)} SOBRE SU MEDIA", over * 2 >= len(ten))}  # fmt: skip
+
+    return _fact_card(s, pid, build)
 
 
 def streaks_today(s, now: datetime, recent: set[int]) -> list[tuple[Player, str, tuple[bool, float, float]]]:
@@ -206,7 +253,7 @@ def send_streaks(now: datetime | None = None) -> int:
             if sent >= left:
                 break
             body = f"💬 Para responder a cuentas de NBA (racha de {player.name})\n```\n{streak_text(player.name, hot, last, season, rival)}\n```"
-            png = _streak_card(s, player.id, player.name, hot, last, season, rival)
+            png = _streak_card(s, player.id, hot, last, season)
             if not discord.send_tweet(url, body, [("racha.png", png)] if png else [], player.name):
                 continue  # se reintenta en la siguiente pasada
             alerts._store(s, CHANNEL, [f"xstreak:{player.id}:{days[0]}"])
