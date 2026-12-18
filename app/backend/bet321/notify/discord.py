@@ -519,12 +519,12 @@ TWEETED = {"type": 1, "components": [{"type": 2, "style": 3, "label": "Ya tuitea
 def send_tweet(url: str, content: str, images: list[tuple[str, bytes]], search: str | None = None) -> str | None:
     """Como send_files, pero con el bot y el botón "Ya tuiteado" (un webhook no puede llevar botones): al pulsarlo, el
     Worker de Cloudflare borra el mensaje y en el canal solo queda lo que falta por tuitear. Devuelve el id o None.
-    search: un jugador; añade un botón que abre en X lo último que se ha escrito de él en español."""
+    search: una búsqueda de X; añade un botón que la abre, con lo último primero."""
     if not (channel := channel_of(url)):
         return None
     buttons = list(TWEETED["components"])
     if search:
-        query = urlencode({"q": f"{search} lang:es", "f": "live"})
+        query = urlencode({"q": search, "f": "live"})
         buttons.append({"type": 2, "style": 5, "label": "Buscar a quién responder", "emoji": {"name": "🔎"}, "url": f"https://x.com/search?{query}"})
     body = {"content": content, "components": [{"type": 1, "components": buttons}]} | ({"flags": SILENT} if quiet() else {})
     files = {f"files[{i}]": (name, data, "image/png") for i, (name, data) in enumerate(images)}

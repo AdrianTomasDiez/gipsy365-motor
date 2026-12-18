@@ -159,7 +159,7 @@ def test_tweets_go_with_the_tweeted_button_and_are_deleted_by_the_bot(monkeypatc
     assert (method, path) == ("POST", "/channels/c9/messages") and "files[0]" in files
     assert body["components"][0]["components"][0]["custom_id"] == "tweeted" and "flags" not in body
     discord.send_tweet("https://hook", "texto", [], "Dillon Brooks")  # respuestas: con botón para buscar a quién responder
-    assert calls[1][2]["components"][0]["components"][1]["url"] == "https://x.com/search?q=Dillon+Brooks+lang%3Aes&f=live"
+    assert calls[1][2]["components"][0]["components"][1]["url"] == "https://x.com/search?q=Dillon+Brooks&f=live"
     monkeypatch.setattr(discord, "_bot", lambda *a, **k: R(403))  # uno de antes, del webhook: el bot no puede
     monkeypatch.setattr(discord, "delete_message", lambda url, mid: mid == "old")
     assert discord.delete_tweet("https://hook", "old") is True

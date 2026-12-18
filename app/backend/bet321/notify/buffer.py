@@ -3,7 +3,7 @@
 - los picks de NBA, que se van juntando en #tweets-nba, cuando el mensaje se llena; si no se llena, 3 h antes del primer
   partido (los que el dueño marcó con "Ya tuiteado" no están);
 - 10:00 resumen de la noche (el mismo de #historial, gane o pierda);
-- 13:30 racha del día: el jugador que juega esta noche y más se sale de su media.
+- desde las 13:30, racha del día: el pick gratis que más viene cumpliendo (hasta las 22:30: algún día los picks salen tarde).
 
 El enlace al Telegram o a la web va en una respuesta (en los picks, solo en el primero de cada día). Nunca sale un pick
 VIP sin liquidar, uno retirado ni uno de un partido empezado. Sin BUFFER_API_KEY no hace nada. No responde a otras cuentas: X lo prohíbe y suspende.
@@ -19,7 +19,7 @@ import httpx
 from sqlalchemy import select
 
 from bet321.db import SessionLocal
-from bet321.models import AlertSent, Game, PickLog
+from bet321.models import AlertSent, Game, PickLog, Player
 from bet321.notify import alerts, discord, x_replies
 from bet321.tracking import _naive
 
@@ -97,13 +97,14 @@ def streak(s, now: datetime):
     today = now.astimezone(alerts.MADRID).date()
     days = {f"{today - timedelta(days=i)}" for i in range(x_replies.STREAK_REPEAT_DAYS)}
     keys = [k.split(":") for k in s.scalars(select(AlertSent.key).where(AlertSent.key.like("buffer:racha:%")))]
-    found = x_replies.streaks_today(s, now, {int(pid) for _, _, pid, day in keys if day in days})
-    if not found:
+    if not (found := x_replies.pick_streak(s, now, {int(pid) for _, _, pid, day in keys if day in days})):
         return None
-    player, rival, (hot, last, season) = found[0]
+    lg, game, games, hits = found
+    player = s.get(Player, lg.player_id)
+    rival = s.get(alerts.Team, game.away_team_id if game.home_team_id == player.team_id else game.home_team_id).name
     team = s.get(alerts.Team, player.team_id).name.split()[-1]
-    text = x_replies.streak_text(player.name, hot, last, season, rival, f"\n\n#NBA #{team}")
-    png = x_replies._streak_card(s, player.id, hot, last, season)
+    text = x_replies.streak_text(player.name, lg.stat, lg.side, lg.line, hits, rival, x_replies.when_of(game)) + f"\n\n#NBA #{team}"
+    png = x_replies._pick_card(s, lg, game, games)
     return [(text, [("racha.png", png)] if png else []), (WEB.format(name=player.name), [])], [f"buffer:racha:{player.id}:{today}"]
 
 
@@ -141,7 +142,7 @@ def picks(s, now: datetime) -> list[tuple]:
     return out
 
 
-SLOTS = ((time(10), summary), (time(13, 30), streak))
+SLOTS = ((time(10), summary, LATE), (time(13, 30), streak, timedelta(hours=9)))  # hora, qué y hasta cuánto después
 
 
 def _seen(s, key: str) -> bool:
@@ -157,10 +158,10 @@ def publish(now: datetime | None = None) -> int:
     url = os.environ.get("DISCORD_WEBHOOK_TWEETS_NBA")
     with SessionLocal() as s:
         todo = []
-        for at, job in SLOTS:
+        for at, job, late in SLOTS:
             slot = datetime.combine(madrid.date(), at, alerts.MADRID)
             mark = f"buffer:{at:%H%M}:{madrid.date()}"
-            if slot <= madrid < slot + LATE and not _seen(s, mark) and (made := job(s, now)):
+            if slot <= madrid < slot + late and not _seen(s, mark) and (made := job(s, now)):
                 todo.append((made[0], [mark, *made[1]], None))
         for thread, marks, mid in todo + picks(s, now):
             alerts._store(s, "BUFFER", marks)  # antes de publicar: mejor perder un tuit que repetirlo

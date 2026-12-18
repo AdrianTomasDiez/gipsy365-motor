@@ -802,7 +802,7 @@ def render_vip_teaser(pick: dict) -> bytes:
 
 def render_fact(fact: dict, photo=None, home_logo=None, away_logo=None) -> bytes:
     """Dato de un jugador para X (1200x675), con la estructura de la tarjeta de pick: partido, foto, una media en grande,
-    el dato del panel, las casillas y los últimos partidos. Lo montan las respuestas de picks y la racha del día (x_replies).
+    el dato del panel, las casillas y los últimos partidos. Lo montan las respuestas de bajas y la racha del día (x_replies).
 
     fact: name, game, games, stat, side y line (como en un pick), value y unit (la media), sub, good (en verde o en rojo), tag, big y
     big_sub (el panel), tiles [(título, valor, pie, bueno: bool | None)] y chart (título, nota y si es buena)."""

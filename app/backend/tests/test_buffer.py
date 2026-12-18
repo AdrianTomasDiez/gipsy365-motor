@@ -113,9 +113,12 @@ def test_summary_waits_for_the_night_to_end(session, monkeypatch, out):
 
 
 def test_streak_of_the_day_does_not_repeat_the_player(session, monkeypatch, out):
+    from types import SimpleNamespace
+
     from bet321.models import Player
 
-    session.add(Team(id=1, sport="nba", league="nba", name="Memphis Grizzlies", short_name="MEM"))
+    session.add_all([Team(id=1, sport="nba", league="nba", name="Memphis Grizzlies", short_name="MEM"),
+                     Team(id=2, sport="nba", league="nba", name="Houston Rockets", short_name="HOU")])  # fmt: skip
     session.flush()
     session.add(Player(id=10, team_id=1, name="Cedric Coward"))
     session.commit()
@@ -123,12 +126,17 @@ def test_streak_of_the_day_does_not_repeat_the_player(session, monkeypatch, out)
 
     def today(s, now, recent):
         seen.append(recent)
-        return [] if 10 in recent else [(s.get(Player, 10), "Houston Rockets", (True, 24.4, 17.4))]
+        pick = SimpleNamespace(player_id=10, stat="reb", side="over", line=6.5)
+        game = SimpleNamespace(home_team_id=2, away_team_id=1, start_time=datetime(2026, 12, 19, 1))
+        return None if 10 in recent else (pick, game, [], 8)
 
-    monkeypatch.setattr(buffer.x_replies, "streaks_today", today)
-    monkeypatch.setattr(buffer.x_replies, "_streak_card", lambda *a: b"P")
-    at = DAY + timedelta(hours=12, minutes=40)
-    assert buffer.publish(at) == 1 and out["threads"][0][0][0].endswith("👀\n\n#NBA #Grizzlies")
+    monkeypatch.setattr(buffer.x_replies, "pick_streak", today)
+    monkeypatch.setattr(buffer.x_replies, "_pick_card", lambda *a: b"P")
+    at = DAY + timedelta(hours=18, minutes=40)  # 19:40: los picks salieron tarde y aún vale
+    assert buffer.publish(at - timedelta(hours=8)) == 0  # antes de las 13:30, no
+    assert buffer.publish(at) == 1 and out["threads"][0][0] == (
+        "🔥 Cedric Coward ha llegado a 7 rebotes en 8 de sus últimos 10 partidos.\n\nEsta noche, contra Houston Rockets 👀\n\n#NBA #Grizzlies",
+        [("racha.png", b"P")])
     assert buffer.publish(at + timedelta(days=1)) == 0 and seen[-1] == {10}
 
 
