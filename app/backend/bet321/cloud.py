@@ -306,7 +306,7 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(alerts.explain_rises)  # si la cuota de un pick sube: por qué y si sigue valiendo
     sch._step(alerts.update_values)  # avisos de value: si su cuota cambia, se dice encima
     sch._step(alerts.safe_send_alerts)  # picks nuevos en cada pasada (los de Bet365, Betway o bwin, confirmados con OddsPapi)
-    sch._step(buffer.publish, now)  # tuits a sus horas con Buffer (sin BUFFER_API_KEY, nada)
+    sch._step(buffer.publish, now)  # tuits con Buffer: picks al llenarse, resumen y racha (sin BUFFER_API_KEY, nada)
     sch._step(bet_buttons.post_buttons, now)  # botón ✏️ Mi apuesta en los picks nuevos
     sch._step(own_bets.post_button, now)  # botón ➕ Apuesta propia en cada canal de balance (una vez)
     sch._step(alerts.no_vip_notice)  # canal VIP de Telegram: avisa los días sin pick VIP

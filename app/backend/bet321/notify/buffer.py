@@ -1,11 +1,12 @@
-"""Tuits de @Gipsy365 a sus horas, con Buffer (plan gratis; publicar por la API de X es de pago). Hora de Madrid:
+"""Tuits de @Gipsy365 con Buffer (plan gratis; publicar por la API de X es de pago). Hora de Madrid:
 
+- los picks de NBA, que se van juntando en #tweets-nba, cuando el mensaje se llena; si no se llena, 3 h antes del primer
+  partido (los que el dueño marcó con "Ya tuiteado" no están);
 - 10:00 resumen de la noche (el mismo de #historial, gane o pierda);
-- 13:30 racha del día: el jugador que juega esta noche y más se sale de su media;
-- 14:30 y 20:00 los picks de NBA que sigan en #tweets-nba (los que el dueño marcó con "Ya tuiteado" no están).
+- 13:30 racha del día: el jugador que juega esta noche y más se sale de su media.
 
-Cada uno es un hilo que acaba con el enlace al Telegram o a la web. Nunca sale un pick VIP sin liquidar, uno retirado ni
-uno de un partido empezado. Sin BUFFER_API_KEY no hace nada. No responde a otras cuentas: X lo prohíbe y suspende.
+El enlace al Telegram o a la web va en una respuesta (en los picks, solo en el primero de cada día). Nunca sale un pick
+VIP sin liquidar, uno retirado ni uno de un partido empezado. Sin BUFFER_API_KEY no hace nada. No responde a otras cuentas: X lo prohíbe y suspende.
 """
 
 import base64
@@ -27,9 +28,12 @@ log = logging.getLogger(__name__)
 API, UPLOADS = "https://api.buffer.com", "https://uploads.buffer.com/uploads"
 ORG, X_CHANNEL = "6b258ac0ab2e8fa577fab6d7", "6b258b54b77058c04015b208"  # no son secretos; cambian si se vuelve a conectar X
 LATE = timedelta(hours=2)  # si a su hora aún no hay nada que contar, se espera hasta 2 h
+LAST_CALL = timedelta(hours=3)  # antes del primer partido, sale aunque no esté lleno
+PICK_LINE = 35  # lo que ocupa la línea de pick más corta, con su salto (33 en los de diciembre)
 X_IMAGES = 4  # las que deja X por tuit
-TELEGRAM = "Los picks gratis, en cuanto salen y con su resultado: https://t.me/Gipsy365\n\n+18 · Juega con responsabilidad"
-WEB = "Las rachas y medias de todos los jugadores, gratis: https://gipsy365.pages.dev"
+# con el día o el jugador: X rechaza dos tuits con el mismo texto
+TELEGRAM = "{what}, gratis y en cuanto salen: https://t.me/Gipsy365\n\n+18 · Juega con responsabilidad"
+WEB = "Las medias y rachas de {name} y de todos los demás, gratis: https://gipsy365.pages.dev"
 CREATE = "mutation($i: CreatePostInput!) { createPost(input: $i) { ... on PostActionSuccess { post { id } } ... on MutationError { message } } }"
 STATUS = "query($i: PostInput!) { post(input: $i) { status error { message } } }"
 
@@ -67,8 +71,8 @@ def create(thread: list[tuple[str, list[tuple[str, bytes]]]], **extra) -> str:
 def _send(thread: list) -> None:
     """Publica y espera a que X lo acepte; si no, error."""
     post = create(thread)
-    for _ in range(4):
-        clock.sleep(6)
+    for _ in range(2):  # el plan gratis tiene un tope de peticiones al mes
+        clock.sleep(15)
         p = _gql(STATUS, i={"id": post})
         if p["status"] == "error":
             raise RuntimeError((p.get("error") or {}).get("message") or "X no lo ha aceptado")
@@ -76,7 +80,7 @@ def _send(thread: list) -> None:
             return
 
 
-# Cada tuit: (hilo, claves para apuntar, mensajes de #tweets-nba que ya sobran) o None si no hay nada que contar
+# Los de hora fija devuelven (hilo, claves para apuntar), o None si todavía no hay nada que contar
 
 
 def summary(s, now: datetime):
@@ -86,7 +90,7 @@ def summary(s, now: datetime):
     if not (done := alerts._period_logs(s, day, day)):
         return None
     _, text, images = alerts.history_tweet(s, done, now)
-    return [(text, images), (TELEGRAM, [])], [], []
+    return [(text, images), (TELEGRAM.format(what=f"Los picks de esta noche ({day:%d/%m})"), [])], []
 
 
 def streak(s, now: datetime):
@@ -100,58 +104,75 @@ def streak(s, now: datetime):
     team = s.get(alerts.Team, player.team_id).name.split()[-1]
     text = x_replies.streak_text(player.name, hot, last, season, rival, f"\n\n#NBA #{team}")
     png = x_replies._streak_card(s, player.id, player.name, hot, last, season, rival)
-    return [(text, [("racha.png", png)] if png else []), (WEB, [])], [f"buffer:racha:{player.id}:{today}"], []
+    return [(text, [("racha.png", png)] if png else []), (WEB.format(name=player.name), [])], [f"buffer:racha:{player.id}:{today}"]
 
 
-def picks(s, now: datetime):
-    live = set(s.scalars(select(PickLog.id).join(Game, Game.id == PickLog.game_id).where(
+def picks(s, now: datetime) -> list[tuple]:
+    """Los mensajes de #tweets-nba que ya tocan: los llenos (no cabe otro pick con su título y sus hashtags) y, si no se
+    llenan, 3 h antes del primer partido. [(hilo, claves, mensaje)]"""
+    live = dict(s.execute(select(PickLog.id, Game.start_time).join(Game, Game.id == PickLog.game_id).where(
         PickLog.sport == "nba", PickLog.vip.is_not(True), PickLog.withdrawn_at.is_(None), PickLog.result.is_(None),
-        Game.start_time > _naive(now))))  # fmt: skip
+        Game.start_time > _naive(now))).all())  # fmt: skip
     if not live or not (url := alerts._webhook("TWEETS_NBA")):
-        return None
-    gone = set(s.scalars(select(AlertSent.key).where(AlertSent.key.like("tweet-deleted:%"))))
-    thread, mids = [], []
-    for key in s.scalars(select(AlertSent.key).where(AlertSent.key.like("tweet:nba:%")).order_by(AlertSent.id)).all():
+        return []
+    gone = {k.split(":")[-1] for k in s.scalars(select(AlertSent.key).where(
+        AlertSent.key.like("tweet-deleted:%") | AlertSent.key.like("buffer:tweet:%")))}  # fmt: skip
+    keys = s.scalars(select(AlertSent.key).where(AlertSent.key.like("tweet:nba:%")).order_by(AlertSent.id)).all()
+    out = []
+    for key in keys:
         mid, ids = key.split(":", 3)[2:]
-        if f"tweet-deleted:{mid}" in gone or not live & {int(i) for i in ids.split(",") if i}:
+        starts = [live[int(i)] for i in ids.split(",") if i and int(i) in live]
+        if mid in gone or not starts or not (msg := discord.get_tweet(url, mid)):  # None: "Ya tuiteado"
             continue
-        group = [e for e in alerts.read_tweet(s, key, url)[1] if e["id"] in live]
-        if group:
-            title = alerts.tweet_title("NBA", group)
-            thread.append((discord.pick_tweet(title, [e["line"] for e in group]), alerts.tweet_files(s, title, group)))
-            mids.append(mid)
-    return ([*thread, (TELEGRAM, [])], [], mids) if thread else None
+        # a un mensaje que no es el último ya no se le juntan más picks (alerts._open_tweet)
+        full = key != keys[-1] or discord.tweet_len(msg["content"].strip("`\n")) + PICK_LINE > discord.TWEET_MAX
+        if not full and min(starts) - LAST_CALL > _naive(now):
+            continue
+        if not (group := [e for e in alerts.read_tweet(s, key, url)[1] if e["id"] in live]):
+            continue
+        title = alerts.tweet_title("NBA", group)
+        thread = [(discord.pick_tweet(title, [e["line"] for e in group]), alerts.tweet_files(s, title, group))]
+        day = min(e["day"] for e in group)
+        marks = [f"buffer:tweet:{mid}"]
+        if not _seen(s, link := f"buffer:enlace:{day}") and link not in {m for _, ms, _ in out for m in ms}:
+            thread.append((TELEGRAM.format(what=f"Los picks del {day:%d/%m}"), []))
+            marks.append(link)
+        out.append((thread, marks, mid))
+    return out
 
 
-SLOTS = ((time(10), summary), (time(13, 30), streak), (time(14, 30), picks), (time(20), picks))
+SLOTS = ((time(10), summary), (time(13, 30), streak))
+
+
+def _seen(s, key: str) -> bool:
+    return s.scalar(select(AlertSent.id).where(AlertSent.key == key)) is not None
 
 
 def publish(now: datetime | None = None) -> int:
-    """Lo que toque a esta hora, una vez cada cosa al día. Devuelve cuántos hilos ha publicado."""
+    """Lo que toque ahora, una sola vez cada cosa. Devuelve cuántos tuits ha publicado."""
     if not os.environ.get("BUFFER_API_KEY"):
         return 0
     now = now or datetime.now(UTC)
     madrid, sent = now.astimezone(alerts.MADRID), 0
-    for at, job in SLOTS:
-        slot = datetime.combine(madrid.date(), at, alerts.MADRID)
-        mark = f"buffer:{at:%H%M}:{madrid.date()}"
-        if not slot <= madrid < slot + LATE:
-            continue
-        with SessionLocal() as s:
-            if s.scalar(select(AlertSent.id).where(AlertSent.key == mark)) or not (made := job(s, now)):
-                continue
-            thread, keys, mids = made
-            alerts._store(s, "BUFFER", [mark, *keys])  # antes de publicar: mejor perder un tuit que repetirlo
-            url = os.environ.get("DISCORD_WEBHOOK_TWEETS_NBA")
+    url = os.environ.get("DISCORD_WEBHOOK_TWEETS_NBA")
+    with SessionLocal() as s:
+        todo = []
+        for at, job in SLOTS:
+            slot = datetime.combine(madrid.date(), at, alerts.MADRID)
+            mark = f"buffer:{at:%H%M}:{madrid.date()}"
+            if slot <= madrid < slot + LATE and not _seen(s, mark) and (made := job(s, now)):
+                todo.append((made[0], [mark, *made[1]], None))
+        for thread, marks, mid in todo + picks(s, now):
+            alerts._store(s, "BUFFER", marks)  # antes de publicar: mejor perder un tuit que repetirlo
             try:
                 _send(thread)
             except Exception as e:
                 log.exception("Buffer post failed")
                 if url:
-                    discord.send_one(url, {"content": f"⚠️ El tuit de las {at:%H:%M} no ha salido ({str(e)[:200]}). Hay que ponerlo a mano."})
+                    discord.send_one(url, {"content": f"⚠️ Este tuit no ha salido ({str(e)[:200]}). Hay que ponerlo a mano:\n```\n{thread[0][0]}\n```"})
                 continue
             sent += 1
-            for mid in mids:  # como pulsar "Ya tuiteado"
-                if discord.delete_tweet(url, mid):
-                    alerts._store(s, "TWEETS_NBA", [f"tweet-deleted:{mid}"])
+            if mid:  # como pulsar "Ya tuiteado"; se apunta aunque Discord falle, para que no se le junten más picks
+                discord.delete_tweet(url, mid)
+                alerts._store(s, "TWEETS_NBA", [f"tweet-deleted:{mid}"])
     return sent
