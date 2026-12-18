@@ -1,0 +1,126 @@
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from bet321.models import AlertSent, Game, PickLog, Team
+from bet321.notify import alerts, buffer, discord
+
+DAY = datetime(2026, 12, 18, tzinfo=UTC)
+AFTERNOON = DAY + timedelta(hours=14)  # 15:00 en Madrid
+
+
+@pytest.fixture
+def out(session, monkeypatch):
+    """Lo que saldría: hilos publicados, mensajes de Discord borrados y avisos. Nada llega a Buffer ni a Discord."""
+    out = {"threads": [], "deleted": [], "notices": []}
+    monkeypatch.setenv("BUFFER_API_KEY", "clave")
+    monkeypatch.setenv("DISCORD_WEBHOOK_TWEETS_NBA", "https://discord.test/tweets-nba")
+    monkeypatch.setattr(buffer, "_send", out["threads"].append)
+    monkeypatch.setattr(discord, "delete_tweet", lambda url, mid: out["deleted"].append(mid) or True)
+    monkeypatch.setattr(discord, "send_one", lambda url, embed, image=None: out["notices"].append(embed["content"]))
+    return out
+
+
+def _picks(session, monkeypatch, **changes):
+    """Un mensaje sin tuitear con 3 picks: uno normal, uno con `changes` y uno de un partido ya empezado."""
+    session.add_all([Team(id=1, sport="nba", league="nba", name="A", short_name="A"),
+                     Team(id=2, sport="nba", league="nba", name="B", short_name="B")])
+    session.flush()
+    for gid, start in ((1, DAY + timedelta(hours=25)), (2, DAY + timedelta(hours=13))):
+        session.add(Game(id=gid, sport="nba", league="nba", start_time=start, home_team_id=1, away_team_id=2, status="scheduled"))
+    base = {"sent_at": DAY, "game_id": 1, "sport": "nba", "market": "player_points", "side": "over", "title": "t",
+            "bookmaker": "Winamax", "price": 1.9, "prob": 0.6, "units": 1.0, "stake": 0.0}
+    logs = [PickLog(key="a", **base), PickLog(key="b", **{**base, **changes}), PickLog(key="c", **{**base, "game_id": 2})]
+    session.add_all(logs)
+    session.flush()
+    ids = [lg.id for lg in logs]
+    session.add(AlertSent(key=f"tweet:nba:m1:{','.join(map(str, ids))}", channel="TWEETS_NBA", sent_at=DAY))
+    session.commit()
+    msg = {"content": "\n".join(f"🎯 pick {k} @ 1.90" for k in "abc"),
+           "attachments": [{"filename": f"pick{i}.png", "url": str(i)} for i in ids]}
+    monkeypatch.setattr(discord, "get_tweet", lambda url, mid: msg)
+    monkeypatch.setattr(discord, "download", lambda url: b"CARD")
+    monkeypatch.setattr(alerts.images, "for_pick", lambda s, p: {"photo": None, "home_logo": None, "away_logo": None})
+    monkeypatch.setattr(alerts.card, "render_pick_list", lambda title, rows: b"LIST")
+
+
+def test_publishes_the_open_picks_once_and_clears_discord(session, monkeypatch, out):
+    _picks(session, monkeypatch)
+    assert buffer.publish(AFTERNOON) == 1
+    (first, link), = out["threads"]
+    assert first[0] == "🚨 PICKS NBA (19/12) 🚨 👇\n\n🎯 pick a @ 1.90\n🎯 pick b @ 1.90\n\n#NBA #apuestas"  # sin el ya empezado
+    assert first[1][0][0] == "resumen.png" and len(first[1]) == 3
+    assert "t.me/Gipsy365" in link[0] and out["deleted"] == ["m1"]
+    assert buffer.publish(AFTERNOON) == 0 and buffer.publish(DAY + timedelta(hours=20)) == 0  # ni a las 21:00: ya salió
+
+
+@pytest.mark.parametrize("change", [{"vip": True}, {"withdrawn_at": DAY}, {"result": "win"}])
+def test_never_a_vip_a_withdrawn_or_a_settled_pick(session, monkeypatch, out, change):
+    _picks(session, monkeypatch, **change)
+    buffer.publish(AFTERNOON)
+    assert "pick a" in out["threads"][0][0][0] and "pick b" not in out["threads"][0][0][0]
+
+
+def test_silent_without_key_out_of_hours_or_already_tweeted(session, monkeypatch, out):
+    _picks(session, monkeypatch)
+    assert buffer.publish(DAY + timedelta(hours=16)) == 0  # 17:00: ninguna hora toca
+    monkeypatch.setattr(discord, "get_tweet", lambda url, mid: None)  # "Ya tuiteado"
+    assert buffer.publish(AFTERNOON) == 0
+    monkeypatch.delenv("BUFFER_API_KEY")
+    monkeypatch.setattr(buffer, "SLOTS", ())
+    assert buffer.publish(AFTERNOON) == 0 and not out["threads"]
+
+
+def test_a_failure_is_told_and_not_repeated(session, monkeypatch, out):
+    _picks(session, monkeypatch)
+
+    def boom(thread):
+        raise RuntimeError("X caído")
+
+    monkeypatch.setattr(buffer, "_send", boom)
+    assert buffer.publish(AFTERNOON) == 0 and "X caído" in out["notices"][0] and not out["deleted"]  # sigue en Discord
+    assert buffer.publish(AFTERNOON) == 0 and len(out["notices"]) == 1
+
+
+def test_summary_waits_for_the_night_to_end(session, monkeypatch, out):
+    monkeypatch.setattr(alerts, "_period_logs", lambda s, a, b: ["pick"])
+    monkeypatch.setattr(alerts, "history_tweet", lambda s, done, now: ("18/12", "📊 Resumen", [("resumen.png", b"P")]))
+    ten = DAY + timedelta(hours=9, minutes=5)
+    assert buffer.publish(ten) == 0  # aún no hay resumen en #historial
+    session.add(AlertSent(key="history:18/12:99", channel="HISTORY", sent_at=DAY))
+    session.commit()
+    assert buffer.publish(ten) == 1 and out["threads"][0][0] == ("📊 Resumen", [("resumen.png", b"P")])
+
+
+def test_streak_of_the_day_does_not_repeat_the_player(session, monkeypatch, out):
+    from bet321.models import Player
+
+    session.add(Team(id=1, sport="nba", league="nba", name="Memphis Grizzlies", short_name="MEM"))
+    session.flush()
+    session.add(Player(id=10, team_id=1, name="Cedric Coward"))
+    session.commit()
+    seen = []
+
+    def today(s, now, recent):
+        seen.append(recent)
+        return [] if 10 in recent else [(s.get(Player, 10), "Houston Rockets", (True, 24.4, 17.4))]
+
+    monkeypatch.setattr(buffer.x_replies, "streaks_today", today)
+    monkeypatch.setattr(buffer.x_replies, "_streak_card", lambda *a: b"P")
+    at = DAY + timedelta(hours=12, minutes=40)
+    assert buffer.publish(at) == 1 and out["threads"][0][0][0].endswith("👀\n\n#NBA #Grizzlies")
+    assert buffer.publish(at + timedelta(days=1)) == 0 and seen[-1] == {10}
+
+
+def test_create_sends_one_thread_with_its_images(monkeypatch):
+    calls = []
+    monkeypatch.setattr(buffer, "_upload", lambda name, png: name)
+    monkeypatch.setattr(buffer, "_gql", lambda q, i: calls.append(i) or {"post": {"id": "p1"}})
+    assert buffer.create([("uno", [(f"{n}.png", b"") for n in range(6)]), ("dos", [])]) == "p1"
+    i = calls[0]
+    assert i["text"] == "uno" and i["mode"] == "shareNow" and len(i["assets"]) == 4  # X deja 4 imágenes
+    assert [t["text"] for t in i["metadata"]["twitter"]["thread"]] == ["uno", "dos"]
+
+
+def test_links_fit_in_a_tweet():
+    assert all(discord.tweet_len(t) <= discord.TWEET_MAX for t in (buffer.TELEGRAM, buffer.WEB))

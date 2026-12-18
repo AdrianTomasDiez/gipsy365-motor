@@ -55,10 +55,10 @@ def _n(x: float) -> str:
     return f"{x:.1f}".replace(".", ",")
 
 
-def _fit(t: str) -> str:
+def _fit(t: str, tail: str = HOOK) -> str:
     """El gancho solo si cabe en 280 (como lo cuenta X)."""
-    if discord.tweet_len(t + HOOK) <= discord.TWEET_MAX:
-        t += HOOK
+    if discord.tweet_len(t + tail) <= discord.TWEET_MAX:
+        t += tail
     return t[: discord.TWEET_MAX]  # shortcut: corta a lo bruto si un nombre absurdo no cabe; no pasa con nombres reales
 
 
@@ -115,7 +115,7 @@ def send(now: datetime | None = None) -> int:
             body = (f"💬 Para responder a cuentas de NBA (p. ej. cuando anuncien la baja de {mate['name']})\n"
                     f"```\n{text(name, mate['name'], a, b, n)}\n```")  # fmt: skip
             png = _card(s, pid, name, mate["name"], a, b, n)
-            if not discord.send_tweet(url, body, [("baja.png", png)] if png else []):
+            if not discord.send_tweet(url, body, [("baja.png", png)] if png else [], mate["name"]):
                 continue  # se reintenta en la siguiente pasada
             alerts._store(s, CHANNEL, [key])
             sent += 1
@@ -136,10 +136,10 @@ def streak(points: list[float]) -> tuple[bool, float, float] | None:
     return None
 
 
-def streak_text(name: str, hot: bool, last: float, season: float, rival: str) -> str:
+def streak_text(name: str, hot: bool, last: float, season: float, rival: str, tail: str = HOOK) -> str:
     lead = f"🔥 {name} está on fire" if hot else f"🥶 {name} no anda fino"
     return _fit(f"{lead}: {_n(last)} pts de media en sus últimos {STREAK_LAST} partidos ({_n(season)} en la temporada)."
-                f" Esta noche, contra {rival} 👀")  # fmt: skip
+                f" Esta noche, contra {rival} 👀", tail)  # fmt: skip
 
 
 def _streak_rows(s, teams: list[int], now: datetime) -> dict[int, list[float]]:
@@ -168,6 +168,25 @@ def _streak_card(s, pid: int, name: str, hot: bool, last: float, season: float, 
         return None
 
 
+def streaks_today(s, now: datetime, recent: set[int]) -> list[tuple[Player, str, tuple[bool, float, float]]]:
+    """(jugador, rival, racha) de los que juegan en las próximas 24 h, sin los de `recent`; primero la más grande."""
+    games = s.scalars(select(Game).where(Game.sport == "nba", Game.status == "scheduled", Game.start_time > _naive(now),
+                                         Game.start_time <= _naive(now + WITHIN)))  # fmt: skip
+    rivals = {}
+    for g in games:
+        rivals.setdefault(g.home_team_id, g.away_team_id)
+        rivals.setdefault(g.away_team_id, g.home_team_id)
+    if not rivals:
+        return []
+    found = [(pid, st) for pid, pts in _streak_rows(s, list(rivals), now).items()
+             if pid not in recent and (st := streak(pts))]  # fmt: skip
+    out = []
+    for pid, st in sorted(found, key=lambda f: -abs(f[1][1] - f[1][2])):
+        player = s.get(Player, pid)
+        out.append((player, s.get(Team, rivals[player.team_id]).name, st))
+    return out
+
+
 def send_streaks(now: datetime | None = None) -> int:
     """Rachas de jugadores que juegan en las próximas 24 h: las de más diferencia, como mucho MAX_STREAKS_PER_DAY al día
     y sin repetir jugador en STREAK_REPEAT_DAYS días. Devuelve cuántos mensajes se mandaron."""
@@ -180,29 +199,17 @@ def send_streaks(now: datetime | None = None) -> int:
         recent = {int(k.split(":")[1]) for k in keys}
         if left <= 0:
             return 0
-        games = s.scalars(select(Game).where(Game.sport == "nba", Game.status == "scheduled", Game.start_time > _naive(now),
-                                             Game.start_time <= _naive(now + WITHIN)))  # fmt: skip
-        rivals = {}
-        for g in games:
-            rivals.setdefault(g.home_team_id, g.away_team_id)
-            rivals.setdefault(g.away_team_id, g.home_team_id)
-        if not rivals:
-            return 0
-        found = [(pid, st) for pid, pts in _streak_rows(s, list(rivals), now).items()
-                 if pid not in recent and (st := streak(pts))]  # fmt: skip
-        if not found or not (url := alerts._webhook(CHANNEL)):
+        if not (found := streaks_today(s, now, recent)) or not (url := alerts._webhook(CHANNEL)):
             return 0
         sent = 0
-        for pid, (hot, last, season) in sorted(found, key=lambda f: -abs(f[1][1] - f[1][2])):
+        for player, rival, (hot, last, season) in found:
             if sent >= left:
                 break
-            player = s.get(Player, pid)
-            rival = s.get(Team, rivals[player.team_id]).name
             body = f"💬 Para responder a cuentas de NBA (racha de {player.name})\n```\n{streak_text(player.name, hot, last, season, rival)}\n```"
-            png = _streak_card(s, pid, player.name, hot, last, season, rival)
-            if not discord.send_tweet(url, body, [("racha.png", png)] if png else []):
+            png = _streak_card(s, player.id, player.name, hot, last, season, rival)
+            if not discord.send_tweet(url, body, [("racha.png", png)] if png else [], player.name):
                 continue  # se reintenta en la siguiente pasada
-            alerts._store(s, CHANNEL, [f"xstreak:{pid}:{days[0]}"])
+            alerts._store(s, CHANNEL, [f"xstreak:{player.id}:{days[0]}"])
             sent += 1
         if sent:
             log.info("X streaks sent: %d", sent)
@@ -218,7 +225,7 @@ def send_second(session, channel: str, pick: dict, sport: str, day) -> bool:
     t = discord.human_pick_tweet([pick])
     body = f"💬 Para responder a cuentas de {label} (pick nº2 de la jornada)\n```\n{t[: discord.TWEET_MAX]}\n```"
     png = alerts._image(session, channel, pick)
-    if not discord.send_tweet(url, body, [("pick.png", png)] if png else []):
+    if not discord.send_tweet(url, body, [("pick.png", png)] if png else [], (pick.get("player") or {}).get("name")):
         return False
     alerts._store(session, CHANNEL, [key])
     return True

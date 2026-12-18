@@ -465,8 +465,11 @@ def _open_tweet(session, sport: str, url: str) -> tuple[str | None, list[dict]]:
     """El último mensaje de #tweets que sigue en el canal (sin "Ya tuiteado"): su id y sus picks, para juntarle los
     nuevos. (None, []) si no hay o no se puede rehacer (uno de antes de juntar, o falla Discord)."""
     key = session.scalar(select(AlertSent.key).where(AlertSent.key.like(f"tweet:{sport}:%")).order_by(AlertSent.id.desc()))
-    if not key:
-        return None, []
+    return read_tweet(session, key, url) if key else (None, [])
+
+
+def read_tweet(session, key: str, url: str) -> tuple[str | None, list[dict]]:
+    """El mensaje de #tweets de esa clave (tweet:deporte:id:picks): su id y sus picks, o (None, [])."""
     mid, ids = key.split(":", 3)[2:]
     ids = [int(i) for i in ids.split(",") if i]
     if not ids or session.scalar(select(AlertSent.id).where(AlertSent.key == f"tweet-deleted:{mid}")):
@@ -492,6 +495,28 @@ def _open_tweet(session, sport: str, url: str) -> tuple[str | None, list[dict]]:
     return mid, entries
 
 
+def tweet_title(label: str, group: list[dict]) -> str:
+    """El día en que se juegan (el de la tarjeta), no la jornada: la NBA de las 00:30 es del día siguiente."""
+    days = sorted({e["day"] for e in group})
+    return f"PICKS {label} ({days[0]:%d/%m}" + (f"–{days[-1]:%d/%m}" if len(days) > 1 else "") + ")"
+
+
+def tweet_files(session, title: str, group: list[dict]) -> list[tuple[str, bytes]]:
+    """Las imágenes de un tweet de picks: el resumen (solo si hay 2 o más: con uno repite su tarjeta) y las tarjetas."""
+    files = []
+    if len(group) > 1:
+        try:
+            rows = []
+            for e in group:
+                ph = images.for_pick(session, e["pick"])  # foto de jugador = no es uno de los escudos (misma caché, mismo objeto)
+                rows.append({"photo": ph["photo"], "face": all(ph["photo"] is not x for x in (None, ph["home_logo"], ph["away_logo"])),
+                             "bet": e["bet"], "price": e["price"], "bookmaker": e["bookmaker"], "units": e["units"]})  # fmt: skip
+            files.append(("resumen.png", card.render_pick_list(title, rows)))
+        except Exception:  # sin resumen, el tweet sale igual
+            log.exception("Pick list image failed")
+    return files + [(f"pick{e['id']}.png", e["card"]) for e in group if e["card"]]  # por id: para rehacerlo después
+
+
 def post_tweets(session, sent: list[tuple[str, dict]]) -> None:
     """#tweets-nba y #tweets-futbol (solo el dueño): un mensaje por tweet con el texto para copiar, la imagen resumen
     (solo si hay 2 picks o más) y la tarjeta de cada pick. Los picks nuevos se juntan con el último mensaje aún sin
@@ -505,14 +530,10 @@ def post_tweets(session, sent: list[tuple[str, dict]]) -> None:
                 "day": _madrid_day(p["game"]["start_time"]), "bet": discord.bet_text(p), "price": p["price"],
                 "bookmaker": p["bookmaker"], "units": p.get("units")} for c, p in items]  # fmt: skip
 
-        def title(group, label=label):  # el día en que se juegan (el de la tarjeta), no la jornada: la NBA de las 00:30 es del día siguiente
-            days = sorted({e["day"] for e in group})
-            return f"PICKS {label} ({days[0]:%d/%m}" + (f"–{days[-1]:%d/%m}" if len(days) > 1 else "") + ")"
-
         groups = [old]
         for e in new:
             g = groups[-1] + [e]
-            full = len(g) > discord.TWEET_CARDS or discord.tweet_len(discord.pick_tweet(title(g), [x["line"] for x in g])) > discord.TWEET_MAX
+            full = len(g) > discord.TWEET_CARDS or discord.tweet_len(discord.pick_tweet(tweet_title(label, g), [x["line"] for x in g])) > discord.TWEET_MAX
             if groups[-1] and full:
                 groups.append([e])
             else:
@@ -520,23 +541,13 @@ def post_tweets(session, sent: list[tuple[str, dict]]) -> None:
         for n, group in enumerate(groups):
             if n == 0 and len(group) == len(old):
                 continue  # el mensaje abierto ya estaba lleno (o no hay): se queda como está
-            files = []
-            if len(group) > 1:  # con un solo pick, el resumen repite su tarjeta
-                try:
-                    rows = []
-                    for e in group:
-                        ph = images.for_pick(session, e["pick"])  # foto de jugador = no es uno de los escudos (misma caché, mismo objeto)
-                        rows.append({"photo": ph["photo"], "face": all(ph["photo"] is not x for x in (None, ph["home_logo"], ph["away_logo"])),
-                                     "bet": e["bet"], "price": e["price"], "bookmaker": e["bookmaker"], "units": e["units"]})  # fmt: skip
-                    files.append(("resumen.png", card.render_pick_list(title(group), rows)))
-                except Exception:  # sin resumen, el tweet sale igual
-                    log.exception("Pick list image failed")
-            files += [(f"pick{e['id']}.png", e["card"]) for e in group if e["card"]]  # por id: para rehacerlo después
-            text = discord.pick_tweet(title(group), [e["line"] for e in group])
-            mid = discord.send_tweet(url, f"```\n{text}\n```", files)
+            title = tweet_title(label, group)
+            text = discord.pick_tweet(title, [e["line"] for e in group])
+            mid = discord.send_tweet(url, f"```\n{text}\n```", tweet_files(session, title, group))
             if isinstance(mid, str):  # para juntarle picks y borrarlo cuando acaben todos (clean_tweets)
-                if human := discord.human_pick_tweet([e["pick"] for e in group]):
-                    discord.send_one(url, {"content": f"💬 **Texto humano para X:**\n```\n{human}\n```"})
+                human = discord.human_pick_tweet([e["pick"] for e in group])
+                if human and not (sport == "nba" and os.environ.get("BUFFER_API_KEY")):  # los de NBA los publica Buffer solo (buffer.py)
+                    discord.send_one(url, {"content": f"💬 **Texto humano para X:**\n```\n{discord.with_tags(human, sport)}\n```"})
                 keys = [f"tweet:{sport}:{mid}:{','.join(str(e['id']) for e in group if e['id'])}"]
                 if n == 0 and old_mid and discord.delete_tweet(url, old_mid):  # el de antes, rehecho en este
                     keys.append(f"tweet-deleted:{old_mid}")
@@ -611,14 +622,9 @@ def _drop_star(session, lg: PickLog) -> None:
             session.commit()
 
 
-def post_history(session, done: list, now: datetime | None = None) -> bool:
-    """Canal de historial: texto listo para X (copiable) con la imagen del resumen y el calendario del mes.
-
-    Cada pick cuenta para el día en que acabó su partido.
-    """
-    if not done or not (url := _webhook("HISTORY")):
-        return False
-    now = (now or datetime.now(UTC)).astimezone(MADRID)
+def history_tweet(session, done: list, now: datetime) -> tuple[str, str, list[tuple[str, bytes]]]:
+    """Resumen de unos picks liquidados: el día («18/12»), el texto para X y sus imágenes (resumen y calendario del mes)."""
+    now = now.astimezone(MADRID)
     first = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     month = tracking.record(session, first)
     starts = dict(session.execute(select(Game.id, Game.start_time).where(Game.id.in_({lg.game_id for lg in done}))).all())
@@ -634,6 +640,17 @@ def post_history(session, done: list, now: datetime | None = None) -> bool:
         images.append(("calendario.png", card.render_calendar(now.year, now.month, days, month["units"], "Historial Gipsy365")))
     except Exception:  # sin imágenes el texto sigue valiendo
         log.exception("History images failed")
+    return label, tweet, images
+
+
+def post_history(session, done: list, now: datetime | None = None) -> bool:
+    """Canal de historial: texto listo para X (copiable) con la imagen del resumen y el calendario del mes.
+
+    Cada pick cuenta para el día en que acabó su partido.
+    """
+    if not done or not (url := _webhook("HISTORY")):
+        return False
+    label, tweet, images = history_tweet(session, done, now or datetime.now(UTC))
     if not (mid := discord.send_files(url, f"```\n{tweet}\n```", images)):
         return False
     # un mensaje por día: el resumen de ese mismo día que ya estaba (con los números de antes) se borra

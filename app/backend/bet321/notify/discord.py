@@ -3,7 +3,7 @@ import logging
 import os
 import time
 from datetime import UTC, datetime
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -235,6 +235,7 @@ def _ue(x: float) -> str:
 
 
 TWEET_MAX = 280
+TWEET_TAGS = {"nba": "#NBA #apuestas", "football": "#futbol #apuestas"}  # solo dos: cada uno quita sitio a los picks
 TWEET_STAT = {  # abreviaturas de los tweets de picks, como los publica el usuario
     "player_points": "pts", "player_rebounds": "reb", "player_assists": "ast", "player_threes": "triples",
     "player_points_rebounds_assists": "PRA", "player_steals": "robos", "player_blocks": "tapones",
@@ -256,8 +257,14 @@ def tweet_pick_line(pick: dict) -> str:
 
 
 def pick_tweet(title: str, lines: list[str]) -> str:
-    """Un tweet de picks: "🚨 PICKS NBA (01/12) 🚨 👇" y una línea por pick (tweet_pick_line)."""
-    return f"🚨 {title} 🚨 👇\n\n" + "\n".join(lines)
+    """Un tweet de picks: "🚨 PICKS NBA (01/12) 🚨 👇", una línea por pick (tweet_pick_line) y los hashtags."""
+    return f"🚨 {title} 🚨 👇\n\n" + "\n".join(lines) + "\n\n" + TWEET_TAGS["nba" if "NBA" in title else "football"]
+
+
+def with_tags(text: str, sport: str) -> str:
+    """El texto con los hashtags de su deporte, si caben."""
+    tagged = f"{text}\n\n{TWEET_TAGS[sport]}"
+    return tagged if tweet_len(tagged) <= TWEET_MAX else text
 
 
 def human_pick_tweet(picks: list[dict]) -> str:
@@ -444,9 +451,12 @@ def channel_of(url: str) -> str | None:
     """Canal al que apunta un webhook (GET al propio webhook; la URL no se registra nunca)."""
     try:
         r = httpx.get(url, timeout=15)
-        return str(r.json()["channel_id"]) if r.is_success else None
-    except (httpx.HTTPError, KeyError, ValueError):
-        return None
+        if r.is_success:
+            return str(r.json()["channel_id"])
+        log.warning("Webhook lookup HTTP %s", r.status_code)
+    except (httpx.HTTPError, httpx.InvalidURL, KeyError, ValueError) as e:
+        log.warning("Webhook lookup failed: %s", type(e).__name__)  # una URL mal guardada callaba #x-respuestas (18/12)
+    return None
 
 
 def _bot(method: str, path: str, body: dict | None = None, files: dict | None = None) -> httpx.Response | None:
@@ -506,12 +516,17 @@ def delete_message(url: str, message_id: str, thread_id: str | None = None) -> b
 TWEETED = {"type": 1, "components": [{"type": 2, "style": 3, "label": "Ya tuiteado", "emoji": {"name": "✅"}, "custom_id": "tweeted"}]}
 
 
-def send_tweet(url: str, content: str, images: list[tuple[str, bytes]]) -> str | None:
+def send_tweet(url: str, content: str, images: list[tuple[str, bytes]], search: str | None = None) -> str | None:
     """Como send_files, pero con el bot y el botón "Ya tuiteado" (un webhook no puede llevar botones): al pulsarlo, el
-    Worker de Cloudflare borra el mensaje y en el canal solo queda lo que falta por tuitear. Devuelve el id o None."""
+    Worker de Cloudflare borra el mensaje y en el canal solo queda lo que falta por tuitear. Devuelve el id o None.
+    search: un jugador; añade un botón que abre en X lo último que se ha escrito de él en español."""
     if not (channel := channel_of(url)):
         return None
-    body = {"content": content, "components": [TWEETED]} | ({"flags": SILENT} if quiet() else {})
+    buttons = list(TWEETED["components"])
+    if search:
+        query = urlencode({"q": f"{search} lang:es", "f": "live"})
+        buttons.append({"type": 2, "style": 5, "label": "Buscar a quién responder", "emoji": {"name": "🔎"}, "url": f"https://x.com/search?{query}"})
+    body = {"content": content, "components": [{"type": 1, "components": buttons}]} | ({"flags": SILENT} if quiet() else {})
     files = {f"files[{i}]": (name, data, "image/png") for i, (name, data) in enumerate(images)}
     r = _bot("POST", f"/channels/{channel}/messages", body, files or None)
     return str(r.json()["id"]) if r is not None and r.is_success else None

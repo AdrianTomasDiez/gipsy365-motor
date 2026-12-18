@@ -51,6 +51,7 @@ jobs:
       TELEGRAM_PUBLIC_CHAT_ID: ${{ secrets.TELEGRAM_PUBLIC_CHAT_ID }}
       TELEGRAM_PRIVATE_CHAT_ID: ${{ secrets.TELEGRAM_PRIVATE_CHAT_ID }}
       WHOP_URL: ${{ secrets.WHOP_URL }}
+      BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}  # publicar en X (buffer.py); sin él no se publica nada
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}  # solo para desplegar la web (Worker gipsy365-web)
     steps:
       - uses: actions/checkout@v4

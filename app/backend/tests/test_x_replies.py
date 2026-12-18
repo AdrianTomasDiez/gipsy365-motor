@@ -33,7 +33,7 @@ def test_send_once_per_absence_and_day(monkeypatch):
     monkeypatch.setattr(x_replies, "_card", lambda *a: b"png")
     monkeypatch.setenv("DISCORD_WEBHOOK_X_REPLIES", "https://example.invalid/hook")
     sent = []
-    monkeypatch.setattr(discord, "send_tweet", lambda url, content, images: sent.append((content, images)) or "m1")
+    monkeypatch.setattr(discord, "send_tweet", lambda url, content, images, search: sent.append((content, images)) or "m1")
     now = datetime(2026, 12, 13, 18, tzinfo=UTC)
     assert x_replies.send(now) == 3  # tope diario
     assert x_replies.send(now) == 0  # no repite
@@ -81,7 +81,7 @@ def test_send_streaks_biggest_two_and_no_repeat(monkeypatch):
     monkeypatch.setenv("DISCORD_WEBHOOK_X_REPLIES", "https://example.invalid/hook")
     monkeypatch.setattr(x_replies, "_streak_card", lambda *a: b"png")
     sent = []
-    monkeypatch.setattr(discord, "send_tweet", lambda url, content, images: sent.append((content, images)) or "m1")
+    monkeypatch.setattr(discord, "send_tweet", lambda url, content, images, search: sent.append((content, images)) or "m1")
     now = datetime(2026, 12, 13, 18, tzinfo=UTC)
     assert x_replies.send_streaks(now) == 2  # Hot (+17,6) y Cold (-12): Warm (+6,7) se queda fuera por el tope
     assert "🔥 Hot está on fire" in sent[0][0] and "contra Lakers" in sent[0][0] and sent[0][1] == [("racha.png", b"png")]
@@ -99,7 +99,7 @@ def _star_mocks(monkeypatch, sent):
     monkeypatch.setattr(alerts.discord, "bet_text", lambda p: p["bet"])
     monkeypatch.setattr(alerts, "_image", lambda *a: b"PNG")
     monkeypatch.setattr(alerts.discord, "send_one", lambda url, embed, image=None: ("c", "m1"))
-    monkeypatch.setattr(discord, "send_tweet", lambda url, content, images: sent.append((url, content, images)) or "m2")
+    monkeypatch.setattr(discord, "send_tweet", lambda url, content, images, search: sent.append((url, content, images)) or "m2")
 
 
 def _pick(edge, bet):
