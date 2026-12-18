@@ -329,7 +329,7 @@ def public_day_text(sport: str, day, rows: list) -> str:
         line = f"{at:%H:%M} · {_esc(match)} · <b>{_esc(lg.bet or lg.title)}</b> · {_num(lg.price)} {_esc(lg.bookmaker)} · " \
                f"{_esc(units_text(lg.units))}"
         if lg.withdrawn_at and not lg.result:  # 14/12: sin tachar; quien quiera la apuesta igual (el usuario)
-            line += " · 📉 ha bajado la cuota"
+            line += " · 📉 ya no está a esta cuota"
         if lg.result:
             line = f"{RESULT_ICON[lg.result]} {line}"
         lines.append(line)

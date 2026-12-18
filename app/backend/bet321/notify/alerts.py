@@ -822,17 +822,18 @@ def _post_name(lg: PickLog) -> str:
 
 
 def withdraw_lost(now: datetime | None = None) -> int:
-    """Retira los picks cuya cuota ha bajado de la mínima con valor, o cuya casa ya no ofrece la apuesta: se tachan y
-    dejan hueco para otro pick."""
+    """Marca los picks cuya cuota ha bajado de la mínima con valor, o cuya casa ya no ofrece la apuesta: siguen
+    publicados, sin tachar y con el aviso (18/12), y dejan hueco para otro pick."""
     now = now or datetime.now(UTC)
     done = []
     with SessionLocal() as s:
         for lg, price in tracking.lost_value(s, now):
             if not lg.message_id:
                 continue
-            reason = (f"❌ **Sin valor: no lo apuestes.** {lg.bookmaker} paga {_c(price)} y por debajo de "
-                      f"{_c(lg.min_price)} no compensa. Si ya lo apostaste, márcalo con ✅ y seguirá contando.")
-            if discord.note_pick(lg.channel_id, lg.message_id, "❌ " + discord.strike(_post_name(lg)), reason):
+            reason = (f"📉 **Ha bajado la cuota: ya no compensa.** Salió a {_c(lg.price)} y {lg.bookmaker} paga ahora "
+                      f"{_c(price)}; por debajo de {_c(lg.min_price)} no sale a cuenta. Se queda aquí por si la quieres igual. "
+                      "Si ya la apostaste, márcala con ✅ y seguirá contando.")
+            if discord.note_pick(lg.channel_id, lg.message_id, f"📉 {_post_name(lg)}", reason):
                 lg.withdrawn_at = now
                 s.commit()
                 _drop_star(s, lg)
@@ -840,9 +841,9 @@ def withdraw_lost(now: datetime | None = None) -> int:
         for lg in tracking.gone_lines(s, now):
             if not lg.message_id:
                 continue
-            reason = (f"❌ **No disponible: {lg.bookmaker} ya no ofrece esta apuesta** (la ha quitado o ha cambiado la línea). "
-                      "Si ya lo apostaste, márcalo con ✅ y seguirá contando.")
-            if discord.note_pick(lg.channel_id, lg.message_id, "❌ " + discord.strike(_post_name(lg)), reason):
+            reason = (f"📉 **{lg.bookmaker} ya no ofrece esta apuesta** (la ha quitado o ha cambiado la línea). Salió a "
+                      f"{_c(lg.price)} y se queda aquí por si vuelve. Si ya la apostaste, márcala con ✅ y seguirá contando.")
+            if discord.note_pick(lg.channel_id, lg.message_id, f"📉 {_post_name(lg)}", reason):
                 lg.withdrawn_at = now
                 s.commit()
                 _drop_star(s, lg)
@@ -855,8 +856,8 @@ def withdraw_lost(now: datetime | None = None) -> int:
 
 
 def restore_back(now: datetime | None = None) -> int:
-    """Quita el tachado a los picks retirados que vuelven a valer (la casa los ofrece otra vez o la cuota ha subido).
-    shortcut: la ⭐ que se borró al retirarlo no vuelve; si la cuota baila en el límite, se tacha y destacha cada pasada."""
+    """Quita el aviso a los picks retirados que vuelven a valer (la casa los ofrece otra vez o la cuota ha subido).
+    shortcut: la ⭐ que se borró al retirarlo no vuelve; si la cuota baila en el límite, se pone y se quita cada pasada."""
     now = now or datetime.now(UTC)
     done = []
     with SessionLocal() as s:

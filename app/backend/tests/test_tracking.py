@@ -303,7 +303,7 @@ def test_bet_keeps_the_price_seen_when_marked_and_can_be_fixed(session):
     assert bet.price == 1.85 and bet.locked and "1.85" in line
 
 
-def test_pick_that_loses_value_is_struck_and_counts_only_if_placed(session, monkeypatch):
+def test_pick_that_loses_value_is_marked_and_counts_only_if_placed(session, monkeypatch):
     calls = []
     monkeypatch.setattr(discord, "_bot", lambda method, path, body=None: calls.append((method, path, body)) or
                         type("R", (), {"is_success": True})())
@@ -320,7 +320,7 @@ def test_pick_that_loses_value_is_struck_and_counts_only_if_placed(session, monk
     assert alerts.withdraw_lost(datetime.now(UTC) + timedelta(minutes=1)) == 1
     (_, _, msg), (method, path, rename) = calls
     assert "1,75" in msg["content"] and "1,85" in msg["content"] and (method, path) == ("PATCH", "/channels/t1")
-    assert rename["name"].startswith("❌ +̶8̶,̶5̶")
+    assert rename["name"].startswith("📉 +8,5 puntos P")  # sin tachar (18/12)
     session.expire_all()
     assert alerts._units_by_matchday(session)[day] == 0.0  # retirado sin ✅: deja hueco en el tope
     session.scalar(select(PickLog)).placed = True
@@ -791,7 +791,7 @@ def test_withdrawn_pick_comes_back_when_line_returns_with_value(session, monkeyp
     session.commit()
     assert alerts.restore_back(now + timedelta(seconds=1)) == 1
     (_, _, msg), (_, _, rename) = calls
-    assert "Vuelve a valer" in msg["content"] and "1,95" in msg["content"] and not rename["name"].startswith("❌")
+    assert "Vuelve a valer" in msg["content"] and "1,95" in msg["content"] and not rename["name"].startswith("📉")
     session.expire_all()
     assert session.scalar(select(PickLog)).withdrawn_at is None
     assert alerts.restore_back(now + timedelta(seconds=2)) == 0  # una sola vez

@@ -149,7 +149,7 @@ def _sent_row(session, lg: PickLog, rows: list[dict]) -> dict:
         return a
     player = lg.player_id and session.get(Player, lg.player_id)
     return {"player": player and {"id": player.id, "name": player.name}, "market": lg.market, "title": None if player else lg.title,
-            "label": lg.bet or lg.title, "stat": lg.stat or "v", "side": lg.side, "line": lg.line, "bet_side": lg.side,
+            "label": (player and lg.title.partition(" · ")[2]) or lg.bet or lg.title, "stat": lg.stat or "v", "side": lg.side, "line": lg.line, "bet_side": lg.side,
             "bet_line": lg.line, "implied": 1 / lg.price, "prob": lg.prob, "prudent_prob": lg.prudent_prob,
             "edge": lg.prob - 1 / lg.price, "rates": {}, "insights": [], "alternatives": [], "strip": None,
             "pros": [], "cons": []}  # fmt: skip
@@ -157,12 +157,12 @@ def _sent_row(session, lg: PickLog, rows: list[dict]) -> dict:
 
 @router.get("/picks")
 def todays_picks(session: SessionDep):
-    """Los picks enviados a Discord que aún se pueden apostar (partido sin empezar y no retirados), con la cuota y la
-    hora a la que se publicaron (`sent`) y la cuota de ahora en cada casa con la hora en que se comprobó (`books`)."""
+    """Los picks enviados a Discord de partidos sin empezar, con la cuota y la hora a la que se publicaron (`sent`) y la
+    cuota de ahora en cada casa con la hora en que se comprobó (`books`). Los que han perdido valor o línea no se quitan
+    (18/12): llevan `withdrawn` con lo que paga ahora su casa (`price` None: ya no tiene la línea)."""
     now = datetime.now(UTC)
     found = session.execute(odds_api._games_query().join(PickLog, PickLog.game_id == Game.id).add_columns(PickLog)
-                            .where(PickLog.result.is_(None), PickLog.withdrawn_at.is_(None),
-                                   Game.start_time > tracking._naive(now))).all()  # fmt: skip
+                            .where(PickLog.result.is_(None), Game.start_time > tracking._naive(now))).all()  # fmt: skip
     out = []
     # picks de equipo que ya no pasan los filtros (la cuota se movió): su análisis aparte, para que la ficha no salga vacía
     team_rows = _rows(session, "team")
@@ -174,6 +174,8 @@ def todays_picks(session: SessionDep):
         a = _sent_row(session, lg, _rows(session, lg.sport) if lg.player_id else team_rows)
         bet = {"game": game, "player": a["player"], "market": lg.market, "side": lg.side, "line": lg.line,
                "bookmaker": lg.bookmaker}  # la apuesta tal cual se envió, para buscar sus cuotas de ahora
+        withdrawn = {"price": tracking.price_now(session, lg, now)} if lg.withdrawn_at else None
+        gone = withdrawn and withdrawn["price"] is None  # su última cuota en esa casa ya no existe: ni cuota ni enlace
         out.append({
             "game": _game(game), "player": a["player"], "title": a.get("title"), "market": lg.market,
             "label": a["label"], "bookmaker": lg.bookmaker, "price": lg.price, "implied": a["implied"],
@@ -186,8 +188,9 @@ def todays_picks(session: SessionDep):
             "key": lg.player_id and a.get("key"), "units": lg.units, "stat": a["stat"], "side": a["side"],
             "stake": tracking.euros_for(session, tracking.OWNER, lg.units, now) or 0.0,  # lo que serían tus euros
             "sent": {"bookmaker": lg.bookmaker, "price": lg.price, "at": lg.sent_at.replace(tzinfo=UTC).isoformat()},
-            "url": links.pick_url(session, bet), "line": a.get("line"), "espn": _espn(session, a | {"game": game}),
-            "books": links.pick_books(session, bet, SPANISH_BOOKS),
+            "url": None if gone else links.pick_url(session, bet), "line": a.get("line"), "espn": _espn(session, a | {"game": game}),
+            "books": links.pick_books(session, bet, [b for b in SPANISH_BOOKS if not (gone and b == lg.bookmaker)]),
+            "withdrawn": withdrawn,
             "vip": bool(lg.vip),
         })  # fmt: skip
     return out

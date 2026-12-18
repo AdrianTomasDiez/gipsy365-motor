@@ -61,6 +61,7 @@ def _censor_vip_pick(p: dict, idx: int) -> dict:
         "line": None,
         "sent": None,
         "stake": None,
+        "withdrawn": p.get("withdrawn") and {"price": None},  # que ya no está a esa cuota, sin decir la de ahora
         "game": {
             "id": -(idx + 1),
             "sport": g["sport"],

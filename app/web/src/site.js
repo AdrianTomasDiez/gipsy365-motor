@@ -109,7 +109,7 @@ const when = (g) => (g?.start_time ? ` · <time datetime="${escapeHtml(g.start_t
 const match = (g) => `${escapeHtml(g?.away?.name)} @ ${escapeHtml(g?.home?.name)}`;
 const price = (p) => (typeof p.price === "number" ? `<p>Cuota ${p.price.toFixed(2)} en ${escapeHtml(p.bookmaker)}</p>` : "");
 const ROW = {
-  picks: (p) => `<h2>${escapeHtml(p.player?.name || p.title)}: ${escapeHtml(p.label)}</h2><p>${escapeHtml(MARKETS[p.market] || p.market)} · ${match(p.game)}${when(p.game)}</p>${price(p)}`,
+  picks: (p) => `<h2>${escapeHtml(p.player?.name || p.title)}: ${escapeHtml(p.label)}</h2><p>${escapeHtml(MARKETS[p.market] || p.market)} · ${match(p.game)}${when(p.game)}</p>${price(p)}${p.withdrawn ? "<p>Ya no está a esta cuota</p>" : ""}`,
   props: (p) => `<h2>${escapeHtml(p.player?.name)}: ${escapeHtml(p.label)} ${escapeHtml(MARKETS[p.market] || p.market)}</h2><p>${match(p.game)}${when(p.game)}</p>${price(p)}`,
   insights: (i) => `<h2>${escapeHtml(i.player?.name || match(i.game))}</h2><p>${escapeHtml(i.text)}</p><p>${escapeHtml(i.label)} ${escapeHtml(MARKETS[i.market] || i.market)}${when(i.game)}</p>`,
   games: (g) => `<h2><a href="/?view=game&amp;game=${Number(g.id)}">${match(g)}</a></h2><p>${g.sport === "nba" ? "NBA" : "Fútbol"}${when(g)}</p>`,

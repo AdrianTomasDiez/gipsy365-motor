@@ -469,11 +469,6 @@ def _bot(method: str, path: str, body: dict | None = None, files: dict | None = 
     return r
 
 
-def strike(text: str) -> str:
-    """Texto tachado que se ve también donde Discord no usa Markdown (títulos de las publicaciones del foro)."""
-    return "".join(c + "̶" if not c.isspace() else c for c in text)
-
-
 def post_in_thread(channel_id: str, text: str) -> bool:
     """Un mensaje del bot dentro de la publicación de un pick (sin cambiar su título)."""
     r = _bot("POST", f"/channels/{channel_id}/messages", {"content": text[:2000]})

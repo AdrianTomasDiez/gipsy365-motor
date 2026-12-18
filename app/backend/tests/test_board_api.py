@@ -89,13 +89,25 @@ def test_picks_are_the_sent_ones_with_sent_and_current_prices(client, session, m
     session.add_all([PickLog(key="pick:1:1", market="player_points", player_id=1, title="t", bet="+8,5 puntos", **log),
                      PickLog(key="pick:1:2", market="player_rebounds", player_id=2, title="t", bet="+8,5 rebotes", **log),
                      PickLog(key="pick:1:3", market="player_assists", player_id=2, title="t", withdrawn_at=sent, **log),
+                     PickLog(key="pick:1:4", market="player_threes", player_id=2, title="Jugador 2 · Más de 8.5", bet="+8,5 triples Jugador 2",
+                             withdrawn_at=sent, **log),
                      PickLog(key="team:1", market="team_totals", player_id=None, title="Thunder +110,5", **log),
                      Odds(game_id=1, market="player_points", side="over", player_id=1, line=8.5, bookmaker="Winamax",
-                          price=1.8, fetched_at=seen)])  # fmt: skip
+                          price=1.8, fetched_at=seen),
+                     Odds(game_id=1, market="player_assists", side="over", player_id=2, line=8.5, bookmaker="Winamax",
+                          price=1.6, fetched_at=seen),
+                     Odds(game_id=1, market="player_threes", side="over", player_id=2, line=8.5, bookmaker="Winamax",
+                          price=1.9, fetched_at=seen - timedelta(hours=1)),  # ya no sale en la última descarga
+                     Odds(game_id=1, market="player_threes", side="over", player_id=2, line=8.5, bookmaker="Paf",
+                          price=1.7, fetched_at=seen)])  # fmt: skip
     session.commit()
-    picks = client.get("/api/picks").json()
-    assert [p["market"] for p in picks] == ["player_points", "player_rebounds", "team_totals"]  # el retirado no sale
-    full, bare, team = picks
+    picks = {p["market"]: p for p in client.get("/api/picks").json()}
+    full, bare, low, gone, team = (picks[m] for m in ("player_points", "player_rebounds", "player_assists", "player_threes", "team_totals"))
+    assert len(picks) == 5 and full["withdrawn"] is None  # 18/12: los retirados también salen, con su cuota de salida
+    assert low["withdrawn"] == {"price": 1.6} and low["price"] == 1.92 and low["books"][0]["price"] == 1.6
+    assert gone["withdrawn"] == {"price": None} and gone["price"] == 1.92 and gone["url"] is None
+    assert gone["label"] == "Más de 8.5"  # sin repetir el nombre del jugador
+    assert [b["bookmaker"] for b in gone["books"]] == ["Paf"]  # la cuota vieja de la casa que la quitó, fuera
     assert team["espn"]["bet"] == {"market": "team_totals", "side": "over", "line": 8.5}  # sin fila en caché (13/12)
     assert full["sent"] == {"bookmaker": "Winamax", "price": 1.92, "at": "2026-12-10T13:02:00+00:00"}
     assert full["price"] == 1.92 and full["key"] and full["rates"]["L10"] == [9, 10]  # análisis de la caché

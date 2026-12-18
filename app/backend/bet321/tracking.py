@@ -251,6 +251,14 @@ def gone_lines(session: Session, now: datetime) -> list[PickLog]:
     return out
 
 
+def price_now(session: Session, lg: PickLog, now: datetime) -> float | None:
+    """Lo que paga ahora la casa del pick, o None si la línea no sale en su última descarga del partido."""
+    o = _last_odds(session, lg, now)
+    latest = o and session.scalar(select(func.max(Odds.fetched_at)).where(
+        Odds.game_id == lg.game_id, Odds.bookmaker == lg.bookmaker, Odds.fetched_at <= _naive(now)))  # fmt: skip
+    return o.price if o and latest - o.fetched_at < FRESH else None
+
+
 def back_in_value(session: Session, now: datetime) -> list[tuple[PickLog, float]]:
     """Picks retirados y aún no empezados que vuelven a valer: su casa ofrece otra vez la línea en la última descarga
     (reciente) y a min_price o más. [(pick, cuota de ahora)]. Es justo lo contrario de lost_value y gone_lines."""
