@@ -1,0 +1,320 @@
+// Las escenas a pantalla completa (sin la ficha crema de la predicción) y los decorados. Mismo estilo siempre: colores
+// planos, trazo gordo y Anton. Cada tipo de vídeo combina un decorado, unas escenas y una forma de cortar.
+import React from 'react'
+import { interpolate, random, spring } from 'remotion'
+import { Doll, Shirt } from './Doll'
+import type { Set, Viz } from './types'
+
+void React
+const INK = '#141b34'
+const CREAM = '#fbf3e2'
+const RED = '#e5263e'
+const GREEN = '#159a63'
+const YELLOW = '#ffd23f'
+const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const
+const pop = (f: number, damping = 11) => spring({ frame: f, fps: 30, config: { damping, mass: 0.6 } })
+const fit = (text: string, max: number, width: number) => Math.min(max, width / (text.length * 0.46))
+const big = (size: number, color = CREAM): React.CSSProperties => ({ fontFamily: 'Anton', fontSize: size, lineHeight: 1.1, color, whiteSpace: 'nowrap', textShadow: `0 ${Math.round(size / 18)}px 0 ${INK}` })
+const tag = (size: number, back = INK, color = CREAM): React.CSSProperties => ({ fontFamily: 'Anton', fontSize: size, lineHeight: 1.2, color, background: back, borderRadius: size / 3.4, padding: `${size / 14}px ${size / 2.6}px`, whiteSpace: 'nowrap' })
+const row = (top: number, height: number): React.CSSProperties => ({ position: 'absolute', top, left: 50, right: 50, height, display: 'flex', alignItems: 'center', justifyContent: 'center' })
+const last = (name: string) => name.split(' ').at(-1)!.toUpperCase()
+
+export const Decor = ({ set, f, ticker }: { set: Set; f: number; ticker?: string }) => {
+  if (set === 'court')
+    return (
+      <svg width={1080} height={1920} style={{ position: 'absolute' }}>
+        {Array.from({ length: 48 }, (_, i) => {
+          const r = Math.floor(i / 12)
+          return <circle key={i} cx={(i % 12) * 98 + (r % 2) * 49} cy={640 + r * 130 + Math.abs(Math.sin(f / 7 + random(`c${i}`) * 6)) * -18} r={50} fill={INK} opacity={0.16 + 0.05 * r} />
+        })}
+        <path d="M-20 1120H1100V1940H-20Z" fill="#e0a052" stroke={INK} strokeWidth={10} />
+        {Array.from({ length: 9 }, (_, i) => (
+          <path key={i} d={`M${540 + (i - 4) * 120} 1120L${540 + (i - 4) * 330} 1920`} stroke="#c9873d" strokeWidth={5} />
+        ))}
+        <ellipse cx={540} cy={1250} rx={470} ry={100} fill="none" stroke={CREAM} strokeWidth={12} />
+      </svg>
+    )
+  if (set === 'news')
+    return (
+      <>
+        <svg width={1080} height={1920} style={{ position: 'absolute' }}>
+          {Array.from({ length: 16 }, (_, i) => {
+            const x = ((i * 100 + f * 1.5) % 1600) - 100
+            return <path key={i} d={`M${x} 0L${x - 400} 1920`} stroke="#fff" strokeWidth={34} opacity={0.05} />
+          })}
+        </svg>
+        <div style={{ position: 'absolute', top: 196, left: 0, right: 0, height: 72, background: YELLOW, borderTop: `8px solid ${INK}`, borderBottom: `8px solid ${INK}`, overflow: 'hidden' }}>
+          <div style={{ fontFamily: 'Anton', fontSize: 44, lineHeight: '56px', color: INK, whiteSpace: 'nowrap', transform: `translateX(${-f * 5}px)` }}>{`${ticker ?? ''}  ·  `.repeat(12)}</div>
+        </div>
+      </>
+    )
+  if (set === 'dark')
+    return (
+      <svg width={1080} height={1920} style={{ position: 'absolute' }}>
+        <rect width={1080} height={1920} fill="#10152e" />
+        <path d={`M${540 + Math.sin(f / 40) * 60} -60L${-160 + Math.sin(f / 40) * 90} 1920H${1240 + Math.sin(f / 40) * 90}Z`} fill="#ffe9a8" opacity={0.13} />
+        {Array.from({ length: 22 }, (_, i) => (
+          <circle key={i} cx={random(`x${i}`) * 1080} cy={(random(`y${i}`) * 1920 - f * (0.4 + random(`v${i}`)) + 3840) % 1920} r={4 + 5 * random(`r${i}`)} fill="#ffe9a8" opacity={0.3} />
+        ))}
+      </svg>
+    )
+  if (set === 'quiz')
+    return (
+      <svg width={1080} height={1920} style={{ position: 'absolute' }}>
+        {Array.from({ length: 160 }, (_, i) => (
+          <circle key={i} cx={(i % 10) * 120 + (Math.floor(i / 10) % 2) * 60} cy={Math.floor(i / 10) * 135 + ((f * 1.2) % 270) - 270} r={20} fill="#fff" opacity={0.08} />
+        ))}
+        {Array.from({ length: 46 }, (_, i) => {
+          const [x, y] = i < 15 ? [34, 200 + i * 100] : i < 30 ? [1046, 200 + (i - 15) * 100] : [34 + (i - 30) * 67.5, 200]
+          return <circle key={`b${i}`} cx={x} cy={y} r={17} fill={(i + Math.floor(f / 8)) % 2 ? YELLOW : CREAM} stroke={INK} strokeWidth={6} />
+        })}
+      </svg>
+    )
+  return null
+}
+
+type V<K extends Viz['kind']> = Extract<Viz, { kind: K }>
+
+// Uno, dos o tres jugadores de pie, cada uno con su cifra.
+const Dolls = ({ viz, t, talk }: { viz: V<'dolls'>; t: number; talk: number }) => {
+  const n = viz.who.length
+  const w = [540, 350, 290][n - 1]
+  const seen = viz.still ? 99 : 0
+  return (
+    <>
+      {viz.title && (
+        <div style={row(295, 130)}>
+          <div style={{ ...tag(fit(viz.title, 84, 820), YELLOW, INK), transform: `scale(${pop(t + seen, 10)}) rotate(-2deg)` }}>{viz.title}</div>
+        </div>
+      )}
+      {viz.who.map((p, i) => {
+        const one = n === 1 && p.value !== undefined
+        const x = one ? 370 : 540 + (i - (n - 1) / 2) * (n === 2 ? 480 : 335)
+        const top = 1285 - w * 1.56
+        const value = String(p.value ?? '')
+        return (
+          <React.Fragment key={p.name + i}>
+            <div style={{ position: 'absolute', left: x - w / 2, top, transform: `translateY(${(1 - pop(t + seen - i * 5, 12)) * 900}px)` }}>
+              <Doll who={p} width={w} t={t + i * 9} talk={n === 1 ? talk : 0} />
+              {p.out && (
+                <svg viewBox="0 0 100 100" width={w} height={w} style={{ position: 'absolute', left: 0, top: w * 0.3, transform: `scale(${pop(t - 10 - i * 8, 7)})` }}>
+                  <path d="M12 12L88 88M88 12L12 88" stroke={INK} strokeWidth={24} strokeLinecap="round" />
+                  <path d="M12 12L88 88M88 12L12 88" stroke={RED} strokeWidth={14} strokeLinecap="round" />
+                </svg>
+              )}
+              {p.hidden && <div style={{ ...big(w * 0.55, YELLOW), position: 'absolute', left: 0, right: 0, top: w * 0.42, textAlign: 'center', transform: `scale(${1 + 0.07 * Math.sin(t / 4)})` }}>?</div>}
+            </div>
+            {value && (
+              <div style={{ position: 'absolute', textAlign: 'center', ...(one ? { left: 590, width: 420, top: 620 } : { left: x - 220, width: 440, top: top - 200 }), transform: `scale(${pop(t + seen - 8 - i * 6, 8)})` }}>
+                <div style={{ ...big(fit(value, one ? 330 : 190, 370), YELLOW), lineHeight: 1 }}>{value}</div>
+                {p.label && <div style={{ ...big(fit(p.label, 74, 370)), marginTop: value.includes(',') ? 26 : 0 }}>{p.label}</div>}
+              </div>
+            )}
+            {!p.hidden && (
+              <div style={{ position: 'absolute', left: x - 260, width: 520, top: 1258, textAlign: 'center' }}>
+                <span style={tag(fit(last(p.name), n === 3 ? 48 : 60, n === 3 ? 270 : 420))}>{last(p.name)}</span>
+              </div>
+            )}
+          </React.Fragment>
+        )
+      })}
+    </>
+  )
+}
+
+// El favorito, enorme, y el pequeño. Con `fall`, el grande se cae de espaldas.
+const Upset = ({ viz, t }: { viz: V<'upset'>; t: number }) => {
+  const seen = viz.fall ? 99 : 0
+  const down = viz.fall ? interpolate(t, [3, 12], [0, 1], clamp) : 0
+  const thud = viz.fall && t > 12 ? Math.sin(t * 2.4) * 16 * Math.exp(-(t - 12) / 5) : 0
+  const sides = [viz.big, viz.small]
+  return (
+    <div style={{ position: 'absolute', inset: 0, transform: `translateY(${thud - 70}px)` }}>
+      {sides.map((s, i) => {
+        const size = i ? 300 + 220 * down : 520
+        const move = i ? `translateX(${(1 - pop(t + seen, 12)) * 600}px)` : `translateX(${(1 - pop(t + seen, 12)) * -700}px) rotate(${down * -80}deg)`
+        return (
+          <div key={s.team} style={{ position: 'absolute', left: i ? 800 - size / 2 : 30 + down * 410, top: 900 - size, transform: move, transformOrigin: '20% 95%' }}>
+            <Shirt team={s.team} width={size} />
+          </div>
+        )
+      })}
+      {sides.map((s, i) => (
+        <div key={s.team} style={{ position: 'absolute', top: 930, left: i ? 560 : 40, width: 480, textAlign: 'center' }}>
+          {viz.fall ? (
+            <div style={{ ...big(230, i ? YELLOW : CREAM), transform: `scale(${pop(t - 7 - i * 4, 8)})` }}>{s.pts}</div>
+          ) : (
+            <div style={{ transform: `scale(${pop(t - 6 - i * 5, 9)})` }}>
+              <div style={big(150)}>{s.rec}</div>
+              <div style={big(46)}>GANADOS - PERDIDOS</div>
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+const Count = ({ viz, t }: { viz: V<'count'>; t: number }) => {
+  const now = Math.round(interpolate(t, [2, 24], [viz.from, viz.to], clamp))
+  const done = now === viz.to
+  const dots = (n: number) => String(n).replace(/\B(?=(\d{3})+$)/g, '.')
+  return (
+    <>
+      <div style={{ ...row(430, 620), transform: `scale(${done ? 1 + 0.35 * (1 - pop(t - 24, 7)) : 0.9}) rotate(${done ? -3 : 0}deg)` }}>
+        <div style={big(fit(dots(viz.to), 580, 880), YELLOW)}>{dots(now)}</div>
+      </div>
+      <div style={row(1060, 150)}>
+        <div style={{ ...tag(fit(viz.label, 92, 780)), transform: `scale(${pop(t - 18, 9)})` }}>{viz.label}</div>
+      </div>
+    </>
+  )
+}
+
+// Balones que no paran de entrar, con su contador.
+const Rain = ({ viz, t }: { viz: V<'rain'>; t: number }) => {
+  const every = 62 / viz.n
+  const inside = Math.min(viz.n, Math.max(0, Math.floor((t - 9.6) / every) + 1)) // 9,6: lo que tarda un balón en llegar al aro
+  return (
+    <>
+      <svg width={1080} height={1920} style={{ position: 'absolute' }}>
+        <rect x={320} y={320} width={440} height={300} rx={22} fill={CREAM} stroke={INK} strokeWidth={14} />
+        <rect x={450} y={430} width={180} height={140} fill="none" stroke={RED} strokeWidth={12} />
+        {Array.from({ length: 7 }, (_, i) => (
+          <path key={i} d={`M${420 + i * 40} 650Q${450 + i * 29 + Math.sin(t) * 12} 740 ${470 + i * 23} 830`} stroke="#fff" strokeWidth={8} fill="none" />
+        ))}
+        {Array.from({ length: viz.n }, (_, i) => {
+          const q = (t - i * every) / 16
+          if (q < 0 || q > 1.6) return null
+          const x = q < 0.6 ? 540 + (i % 2 ? 620 : -620) * (1 - q / 0.6) : 540
+          const y = q < 0.6 ? 900 - 1500 * (q / 0.6) + 1240 * (q / 0.6) ** 2 : 640 + (q - 0.6) * 700
+          return (
+            <g key={i} transform={`translate(${x} ${y}) rotate(${t * 22})`}>
+              <circle r={58} fill="#f5942a" stroke={INK} strokeWidth={8} />
+              <path d="M0 -58V58M-58 0H58" stroke={INK} strokeWidth={5} />
+            </g>
+          )
+        })}
+        <rect x={400} y={632} width={280} height={26} rx={13} fill={RED} stroke={INK} strokeWidth={8} />
+      </svg>
+      <div style={row(850, 330)}>
+        <div style={{ ...big(330, YELLOW), transform: `scale(${inside < viz.n ? 1 + 0.08 * Math.abs(Math.sin(t * 1.2)) : 1})` }}>{viz.total ? Math.round((inside / viz.n) * viz.total) : inside}</div>
+      </div>
+      <div style={row(1170, 120)}>
+        <div style={tag(fit(viz.label, 84, 860))}>{viz.label}</div>
+      </div>
+    </>
+  )
+}
+
+const Clue = ({ viz, t }: { viz: V<'clue'>; t: number }) => (
+  <>
+    <div style={row(330, 170)}>
+      {Array.from({ length: viz.total }, (_, i) => (
+        <div key={i} style={{ ...tag(90, i < viz.n ? YELLOW : 'rgba(20,27,52,.45)', i < viz.n ? INK : CREAM), margin: '0 14px', transform: `scale(${i === viz.n - 1 ? 0.6 + 0.6 * pop(t, 8) : 1})` }}>{i + 1}</div>
+      ))}
+    </div>
+    <div style={{ position: 'absolute', top: 560, left: 90, right: 90, height: 470, perspective: 1600 }}>
+      <div style={{ height: '100%', background: CREAM, border: `12px solid ${INK}`, borderRadius: 48, boxShadow: `0 20px 0 ${INK}`, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', transform: `rotateY(${(1 - pop(t - 3, 12)) * -90}deg) rotate(${viz.n % 2 ? -2 : 2}deg)` }}>
+        {viz.lines.map((l, i) => (
+          <div key={l} style={{ ...big(fit(l, 190, 780), i ? INK : RED), textShadow: 'none' }}>{l}</div>
+        ))}
+      </div>
+    </div>
+  </>
+)
+
+// El tablón del detective: fichas clavadas con chincheta y, al final, los hilos que unen lo que se repite.
+const Board = ({ viz, t }: { viz: V<'board'>; t: number }) => {
+  const string = viz.link ? interpolate(t, [4, 22], [0, 1], clamp) : 0
+  const same = [{ from: [705, 530], to: [930, 1010], string: [789, 530, 930, 948] }, { from: [695, 650], to: [922, 1132], string: [695, 712, 838, 1132] }]
+  return (
+    <>
+      {viz.cards.map((c, i) => {
+        const newest = i === viz.cards.length - 1
+        const fresh = newest && !viz.link && viz.fresh === undefined
+        return (
+          <div key={c.day} style={{ position: 'absolute', top: 330 + i * 480, left: i ? 300 : 80, width: 700, height: 410, background: CREAM, border: `10px solid ${INK}`, borderRadius: 18, boxShadow: `0 16px 0 ${INK}`, opacity: fresh ? Math.min(1, t / 4) : 1, transform: `scale(${fresh ? 0.4 + 0.6 * pop(t, 10) : 1}) rotate(${i ? 2 : -3}deg)` }}>
+            <div style={{ position: 'absolute', left: 325, top: -28, width: 44, height: 44, borderRadius: 30, background: RED, border: `8px solid ${INK}` }} />
+            <div style={{ ...tag(58), position: 'absolute', left: 30, top: 34 }}>{c.day}</div>
+            {c.rows.map(([name, v], k) => (
+              <div key={name} style={{ position: 'absolute', left: 36, right: 40, top: 140 + k * 122, display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontFamily: 'Anton', fontSize: 94, lineHeight: 1.2, color: INK }}>
+                <span>{name}</span>
+                <span style={{ color: v === null ? '#b9ad92' : RED, transform: v !== null && newest && viz.fresh !== undefined && k >= viz.fresh ? `scale(${pop(t - 4 - (k - viz.fresh) * 20, 7)})` : undefined }}>{v ?? '?'}</span>
+              </div>
+            ))}
+          </div>
+        )
+      })}
+      {viz.link && (
+        <svg width={1080} height={1920} style={{ position: 'absolute' }}>
+          {same.map(({ from, to, string: [a, b, c, d] }, i) => (
+            <g key={i} strokeLinecap="round" fill="none">
+              <path d={`M${a} ${b}L${a + (c - a) * string} ${b + (d - b) * string}`} stroke={INK} strokeWidth={22} />
+              <path d={`M${a} ${b}L${a + (c - a) * string} ${b + (d - b) * string}`} stroke={i ? YELLOW : RED} strokeWidth={12} />
+              <ellipse cx={from[0]} cy={from[1]} rx={84} ry={62} stroke={RED} strokeWidth={11} />
+              {string === 1 && <ellipse cx={to[0]} cy={to[1]} rx={84} ry={62} stroke={RED} strokeWidth={11} />}
+            </g>
+          ))}
+        </svg>
+      )}
+    </>
+  )
+}
+
+// Pantalla partida: el mismo jugador en dos situaciones. `on`: qué mitades se enseñan; la otra queda en sombra.
+const Split = ({ viz, t }: { viz: V<'split'>; t: number }) => (
+  <>
+    {[viz.left, viz.right].map((s, i) => {
+      const on = viz.on.includes(i ? 'right' : 'left')
+      return (
+        <div key={s.title} style={{ position: 'absolute', top: -60, bottom: -60, left: i ? 540 : -60, width: 600, background: i ? '#e2792b' : '#1b2550', overflow: 'hidden' }}>
+          <div style={{ position: 'absolute', left: i ? 85 : 145, top: 715, filter: on ? undefined : 'brightness(0)', opacity: on ? 1 : 0.35 }}>
+            <Doll who={{ ...viz.who, pose: i ? 'cheer' : 'sad' }} width={370} t={t} />
+          </div>
+          <div style={{ position: 'absolute', top: 350, left: i ? 0 : 60, width: 540, textAlign: 'center', opacity: on ? 1 : 0.35 }}>
+            <span style={tag(fit(s.title, 66, 400), CREAM, INK)}>{s.title}</span>
+          </div>
+          {on && s.value && <div style={{ position: 'absolute', top: 440, left: i ? 0 : 60, width: 540, textAlign: 'center', ...big(200, YELLOW), lineHeight: 1, transform: `scale(${pop(t - 5, 8)})` }}>{s.value}</div>}
+        </div>
+      )
+    })}
+    <div style={{ position: 'absolute', top: -60, bottom: -60, left: 530, width: 20, background: INK }} />
+    {viz.note && (
+      <div style={row(1245, 90)}>
+        <div style={tag(fit(viz.note, 56, 860))}>{viz.note}</div>
+      </div>
+    )}
+  </>
+)
+
+// La web, dibujada: cómo se llama y qué hay dentro.
+const Web = ({ viz, t }: { viz: V<'web'>; t: number }) => (
+  <div style={{ position: 'absolute', top: 330, left: 120, right: 120, height: 860, background: '#10152e', border: `12px solid ${INK}`, borderRadius: 60, boxShadow: `0 22px 0 ${INK}`, overflow: 'hidden', transform: `translateY(${(1 - pop(t, 12)) * 1300}px) rotate(-2deg)` }}>
+    <div style={{ margin: 34, height: 100, borderRadius: 50, background: CREAM, fontFamily: 'Anton', fontSize: 52, lineHeight: '96px', color: INK, textAlign: 'center' }}>{viz.url.slice(0, Math.max(0, Math.floor((t - 4) * 1.6)))}</div>
+    {viz.rows.map((r, i) => (
+      <div key={r} style={{ margin: '0 34px 26px', height: 190, borderRadius: 30, background: '#2a3770', display: 'flex', alignItems: 'center', padding: '0 36px', transform: `translateX(${(1 - pop(t - 14 - i * 5, 11)) * 900}px)` }}>
+        <div style={{ width: 92, height: 92, flexShrink: 0, borderRadius: 60, background: [GREEN, YELLOW, RED][i % 3], border: `8px solid ${INK}`, marginRight: 34 }} />
+        <div style={{ ...big(fit(r, 74, 540)), textShadow: 'none' }}>{r}</div>
+      </div>
+    ))}
+  </div>
+)
+
+const FULL = ['dolls', 'upset', 'count', 'rain', 'clue', 'board', 'split', 'web']
+export const isFull = (v: Viz) => FULL.includes(v.kind)
+// dónde se pone el balón narrador (mide 210) para no tapar nada: izquierda y arriba
+export const seat = (v: Viz): [number, number] =>
+  v.kind === 'upset' ? [435, 1105] : v.kind === 'clue' ? [435, 1100] : v.kind === 'rain' ? [70, 900] : v.kind === 'count' ? [435, 250]
+  : v.kind === 'split' || (v.kind === 'dolls' && v.who.length === 2) ? [435, 1025] : v.kind === 'dolls' && v.who.length > 2 ? [435, v.title ? 500 : 290] : [28, 1085]
+export const Full = ({ viz, t, talk }: { viz: Viz; t: number; talk: number }) => {
+  if (viz.kind === 'dolls') return <Dolls viz={viz} t={t} talk={talk} />
+  if (viz.kind === 'upset') return <Upset viz={viz} t={t} />
+  if (viz.kind === 'count') return <Count viz={viz} t={t} />
+  if (viz.kind === 'rain') return <Rain viz={viz} t={t} />
+  if (viz.kind === 'clue') return <Clue viz={viz} t={t} />
+  if (viz.kind === 'board') return <Board viz={viz} t={t} />
+  if (viz.kind === 'split') return <Split viz={viz} t={t} />
+  if (viz.kind === 'web') return <Web viz={viz} t={t} />
+  return null
+}

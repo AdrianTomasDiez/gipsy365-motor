@@ -1,0 +1,171 @@
+"""Los formatos de vídeo, con una liga pequeña inventada: lo que dicen tiene que salir de los datos."""
+
+import json
+import re
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from PIL import Image
+
+from bet321.models import Game, Player, PlayerGameStats, Team
+from bet321.notify import clips, images
+
+TODAY = datetime(2026, 12, 19, 14, tzinfo=UTC)
+ZERO = dict.fromkeys(("pts", "reb", "ast", "stl", "blk", "tov", "pf", "oreb", "dreb", "fgm", "fga", "fg3m", "fg3a", "ftm", "fta"), 0)
+TEAMS = {1: ("San Antonio Spurs", "SAS"), 2: ("Chicago Bulls", "CHI"), 3: ("New York Knicks", "NYK"), 4: ("Washington Wizards", "WAS"), 5: ("Philadelphia 76ers", "PHI"), 6: ("Miami Heat", "MIA")}
+
+
+class League:
+    def __init__(self, s):
+        self.s, self.game = s, 0
+        s.add_all([Team(id=i, sport="nba", league="nba", name=n, short_name=a) for i, (n, a) in TEAMS.items()])
+        s.flush()
+
+    def player(self, pid, name, team):
+        self.s.add(Player(id=pid, team_id=team, name=name, external_ids={"espn": str(pid)}))
+        self.s.flush()
+
+    def play(self, days_ago, home, away, score, **lines):
+        """Un partido de hace tantas noches (1 = anoche). lines: p10={"pts": 20, "min": 30}, del equipo de cada jugador."""
+        self.game += 1
+        start = datetime(2026, 12, 20, 1) - timedelta(days=days_ago)
+        self.s.add(Game(id=self.game, sport="nba", league="nba", start_time=start, home_team_id=home, away_team_id=away, status="final", home_score=score[0], away_score=score[1], external_ids={"espn": str(self.game)}))
+        self.s.flush()
+        for key, line in lines.items():
+            pid = int(key[1:])
+            stats = {**ZERO, **line}
+            self.s.add(PlayerGameStats(player_id=pid, game_id=self.game, team_id=self.s.get(Player, pid).team_id, minutes=stats.pop("min", 30), stats=stats))
+        self.s.commit()
+        return self.game
+
+
+@pytest.fixture
+def league(session, monkeypatch):
+    monkeypatch.setattr(clips.espn_nba, "_get", lambda path, **kw: {"athletes": [{"id": "10", "displayName": "Jalen Suggs", "jersey": "4"}]} if "roster" in path else {})
+    monkeypatch.setattr(images, "_fetch", lambda url: None)
+    return League(session)
+
+
+def _texts(g):
+    return [b["options"][0][0] if b.get("options") else b["text"] for b in g["beats"]]
+
+
+def _night(league, skip=frozenset()):
+    return clips.Night(league.s, TODAY, skip)
+
+
+def _season(league, pid, team, rival, points, first=2, **more):
+    """Un partido cada dos noches, del más nuevo al más viejo."""
+    for i, pts in enumerate(points):
+        league.play(first + 2 * i, team, rival, (100, 90), **{f"p{pid}": {"pts": pts, **more}})
+
+
+def test_last_night_is_by_american_day(league):
+    league.player(10, "Jalen Suggs", 2)
+    late, old = league.play(1, 1, 2, (107, 111), p10={"pts": 45}), league.play(2, 1, 2, (100, 90), p10={"pts": 9})
+    n = _night(league)
+    assert [g.id for g in n.last] == [late] and old in {g.id for g in n.games}
+    assert n.day.isoformat() == "2026-12-19" and n.who(10) == {"name": "Jalen Suggs", "team": "CHI", "num": "4"}
+
+
+def test_burst_tells_the_real_average_and_total(league):
+    league.player(10, "Jalen Suggs", 2)
+    league.play(1, 1, 2, (107, 111), p10={"pts": 45, "fg3m": 5})
+    _season(league, 10, 2, 1, [10, 11, 9, 12, 8, 10, 10, 14, 10])
+    g = clips.burst(_night(league))
+    assert _texts(g)[0] == "Este tío mete unos 10 puntos por partido." and "¡Y acaba con 45 puntos!" in _texts(g) and "Clava 5 triples." in _texts(g)
+    assert g["beats"][0]["viz"]["who"][0] | {"num": ""} == {"name": "Jalen Suggs", "team": "CHI", "num": "", "value": "10,4", "label": "PUNTOS DE MEDIA"}
+    assert g["players"] == [10] and clips.burst(_night(league, {10})) is None  # ha salido hace poco: otro
+
+
+def test_streaks_and_records_count_only_this_season(league):
+    for d, score in ((1, (90, 100)), (3, (100, 90)), (5, (100, 90)), (7, (100, 90)), (9, (80, 90)), (200, (100, 90))):
+        league.play(d, 1, 2, score)
+    n = _night(league)
+    assert n.streak(1) == -1 and n.streak(2) == 1
+    assert n.streak(1, n.last[0]) == 3  # con lo que llegaba a anoche
+    assert n.record(n.last[0], 1) == (3, 1)
+
+
+def test_recap_explains_the_upset(league, monkeypatch):
+    for pid, name, team in ((10, "Jalen Suggs", 6), (11, "Josh Giddey", 2), (12, "Norman Powell", 2), (13, "Kyshawn George", 4)):
+        league.player(pid, name, team)
+    for d in range(3, 15):  # los Spurs lo ganan todo y los Bulls lo pierden todo
+        league.play(d, 1, 5, (100, 90))
+        league.play(d, 2, 3, (90, 100))
+    league.play(1, 1, 2, (107, 111), p11={"pts": 13, "reb": 10, "ast": 10}, p12={"pts": 24})
+    league.play(1, 4, 3, (108, 105), p13={"pts": 18})
+    league.play(1, 6, 5, (130, 99), p10={"pts": 45, "fgm": 15, "fga": 25})
+    g = clips.recap(_night(league))
+    said = " ".join(_texts(g))
+    assert "Los Spurs venían de ganar 12 seguidos… y los tumban los Bulls, con triple doble de Josh Giddey." in said
+    assert "Paliza de los Heat. Ganan de 31 a los Sixers." in said and "¿El jugador de la noche? Jalen Suggs, con 45 puntos." in said
+    assert g["ticker"].count("·") == 2 and "BULLS 111-107 SPURS" in g["ticker"] and g["set"] == "news"
+
+
+def test_a_player_is_back_only_if_he_missed_games(league):
+    league.player(10, "Jalen Suggs", 2)
+    league.play(1, 2, 1, (100, 90), p10={"pts": 25, "min": 28})
+    for d in range(3, 15, 2):
+        league.play(d, 2, 1, (100, 90))
+    _season(league, 10, 2, 1, [20, 22, 18, 20, 20], first=16)
+    assert _texts(clips.back(_night(league)))[0] == "6 partidos. 6 partidos sin ver a Jalen Suggs."
+    assert "lesi" not in json.dumps(clips.back(_night(league)), ensure_ascii=False).lower()  # el motivo no lo sabemos
+
+
+def test_carbon_copy_needs_the_same_points_and_something_else(league):
+    league.player(10, "Jalen Suggs", 2)
+    league.play(1, 2, 1, (100, 90), p10={"pts": 24, "reb": 8, "ast": 3})
+    league.play(3, 2, 3, (100, 90), p10={"pts": 24, "reb": 8, "ast": 5})
+    _season(league, 10, 2, 1, [10, 11, 12], first=5)
+    g = clips.carbon(_night(league))
+    assert _texts(g)[1:7] == ["Miércoles. Jalen Suggs, contra los Knicks.", "Mete 24 puntos.", "Coge 8 rebotes.", "Viernes. Otro partido, otro rival.", "24 puntos.", "Y… 8 rebotes."]
+    assert [c["day"] for c in g["beats"][7]["viz"]["cards"]] == ["MIÉRCOLES", "VIERNES"] and g["beats"][7]["viz"]["link"] is True
+
+
+def test_always_is_really_always(league):
+    league.player(10, "Jalen Suggs", 2)
+    for i, (pts, won) in enumerate([(31, 1), (12, 0), (33, 1), (10, 0), (30, 1), (14, 0), (35, 1), (12, 0), (32, 1), (11, 0), (30, 1), (12, 0)]):
+        league.play(1 + i, 2, 1, (100, 90) if won else (90, 100), p10={"pts": pts})
+    g = clips.always(_night(league))
+    assert "Este año ha metido 30 puntos o más en 6 partidos." in _texts(g) and "Cero. Los han ganado todos." in _texts(g)
+    league.play(40, 2, 1, (90, 100), p10={"pts": 30})  # una derrota con 30: ya no es siempre
+    again = clips.always(_night(league))
+    assert again is None or "30 puntos o más en 7" not in " ".join(_texts(again))
+
+
+def test_year_change_uses_last_season(league):
+    league.player(10, "Jalen Suggs", 2)
+    _season(league, 10, 2, 1, [28, 30, 26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28], first=1)
+    for d in range(250, 285):
+        league.play(d, 2, 1, (100, 90), p10={"pts": 18})
+    n = _night(league)
+    assert clips.drop(n) is None
+    assert _texts(clips.leap(n))[1:3] == ["El año pasado, Jalen Suggs metía unos 18 puntos.", "¿Este año? ¡28!"]
+
+
+def test_final_is_told_with_the_basket_that_put_them_ahead(league, monkeypatch):
+    league.player(10, "Jalen Suggs", 2)
+    league.play(1, 1, 2, (107, 110), p10={"pts": 20})
+    play = lambda home, away, clock, kind="Jump Shot", pts=2: {"type": {"text": kind}, "text": "", "scoringPlay": True, "scoreValue": pts, "homeScore": home, "awayScore": away,
+                                                               "period": {"number": 4}, "clock": {"displayValue": clock}, "participants": [{"athlete": {"id": "10"}}]}  # fmt: skip
+    plays = [play(105, 103, "2:00"), play(107, 105, "40.0"), play(107, 108, "12.4", pts=3), play(107, 110, "3.0", "Free Throw - 1 of 2", 1)]
+    monkeypatch.setattr(clips.espn_nba, "_get", lambda path, **kw: {"athletes": []} if "roster" in path else {"plays": plays})
+    g = clips.thriller(_night(league))
+    assert _texts(g)[1:5] == ["Bulls contra Spurs. Los Bulls pierden de 2.", "Quedan 12 segundos…", "se la juega Jalen Suggs… ¡y va dentro!", "¡Ganan los Bulls, 110 a 107!"]
+    plays[2]["type"]["text"] = "Free Throw - 2 of 2"  # si se decide en un tiro libre no hay canasta que contar
+    assert clips.thriller(_night(league)) is None
+
+
+def test_every_format_survives_an_empty_night(league):
+    n = _night(league)
+    from bet321.notify import tiktok
+
+    assert [f.__name__ for _, _, formats in list(tiktok.SLOTS.values())[:3] for f in formats if f(n)] == []
+
+
+def test_skin_is_the_closest_tone_of_the_palette():
+    photo = Image.new("RGBA", (600, 436), (0, 0, 0, 0))
+    photo.paste((120, 72, 50, 255), (200, 40, 400, 436))
+    assert clips.skin(photo) in clips.SKINS[2:] and clips.skin(None) is None and clips.skin(Image.new("RGBA", (10, 10))) is None
+    assert all(re.fullmatch(r"#[0-9a-f]{6}", c) for c in clips.SKINS)

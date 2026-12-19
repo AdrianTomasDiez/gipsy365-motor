@@ -4,6 +4,7 @@ import React from 'react'
 import { AbsoluteFill, Html5Audio, Sequence, interpolate, random, spring, staticFile, useCurrentFrame } from 'remotion'
 import actual from './actual.json'
 import { Ball } from './Ball'
+import { Decor, Full, isFull, seat } from './Escenas'
 import type { Beat, Partido as P, Viz } from './types'
 
 void React
@@ -13,7 +14,7 @@ const CREAM = '#fbf3e2'
 const RED = '#e5263e'
 const GREEN = '#159a63'
 const YELLOW = '#ffd23f'
-const BG = { red: RED, green: GREEN, navy: '#1b2550', blue: '#2f62c9' }
+const BG = { red: RED, green: GREEN, navy: '#1b2550', blue: '#2f62c9', purple: '#6a35a8', orange: '#e2792b' }
 const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const
 const pop = (f: number, damping = 11) => spring({ frame: f, fps: 30, config: { damping, mass: 0.6 } })
 const anton = (size: number, color = CREAM): React.CSSProperties => ({ fontFamily: 'Anton', fontSize: size, lineHeight: 1.12, color, whiteSpace: 'nowrap' })
@@ -90,7 +91,7 @@ const Games = ({ viz, t }: { viz: Extract<Viz, { kind: 'games' }>; t: number }) 
           return (
             <div key={i} style={{ width: w, textAlign: 'center' }}>
               <div style={{ ...anton(Math.min(60, w * 0.95), over ? RED : INK), position: 'relative', zIndex: 1, display: 'inline-block', background: CREAM, padding: '0 4px', opacity: Math.min(1, p) }}>{v}</div>
-              <div style={{ height: Math.max(6, v * unit * p), background: over ? RED : GREEN, borderRadius: '8px 8px 0 0' }} />
+              <div style={{ height: Math.max(6, v * unit * p), background: over ? RED : viz.hot && i === n - 1 ? YELLOW : GREEN, borderRadius: '8px 8px 0 0' }} />
             </div>
           )
         })}
@@ -105,7 +106,7 @@ const Clock = ({ viz, t }: { viz: Extract<Viz, { kind: 'clock' }>; t: number }) 
   const s = interpolate(t, [0, 24], [viz.from, viz.to], clamp)
   return (
     <>
-      <div style={raj(60)}>ÚLTIMO CUARTO</div>
+      <div style={raj(60)}>{viz.label ?? 'ÚLTIMO CUARTO'}</div>
       <div style={{ ...anton(330, s <= viz.to ? RED : INK), lineHeight: 1 }}>
         {Math.floor(s / 60)}:{String(Math.floor(s % 60)).padStart(2, '0')}
       </div>
@@ -117,7 +118,7 @@ const Clock = ({ viz, t }: { viz: Extract<Viz, { kind: 'clock' }>; t: number }) 
 }
 
 // El triple: el balón sube, cae por el aro y la red se sacude.
-const Shot = ({ t }: { t: number }) => {
+const Shot = ({ t, label }: { t: number; label: string }) => {
   const p = interpolate(t, [2, 27], [0, 1], clamp)
   const x = p < 1 ? -60 + 840 * p : 780
   const y = p < 1 ? 1250 - 1750 * p + 1180 * p * p : 680 + (t - 27) * 34
@@ -136,7 +137,7 @@ const Shot = ({ t }: { t: number }) => {
         <path d="M100 8V192M8 100H192M34 36C76 72 76 128 34 164M166 36C124 72 124 128 166 164" fill="none" stroke={INK} strokeWidth={6} />
       </svg>
       <div style={{ position: 'absolute', left: 640, top: 672, width: 280, height: 26, borderRadius: 13, background: RED, border: `8px solid ${INK}` }} />
-      <div style={{ ...anton(260), position: 'absolute', top: 960, left: 0, right: 0, textAlign: 'center', textShadow: `0 12px 0 ${INK}`, transform: `scale(${pop(t - 26, 8)}) rotate(-6deg)` }}>TRIPLE</div>
+      <div style={{ ...anton(260), position: 'absolute', top: 960, left: 0, right: 0, textAlign: 'center', textShadow: `0 12px 0 ${INK}`, transform: `scale(${pop(t - 26, 8)}) rotate(-6deg)` }}>{label}</div>
     </>
   )
 }
@@ -147,7 +148,7 @@ const Shout = ({ viz, t, k, talk, rage, top }: { viz: Extract<Viz, { kind: 'shou
       const p = k ? pop(t - i * (viz.gap ?? 3), 13) : 1 // la portada sale ya colocada
       const tilt = rage ? (i % 2 ? 2 : -2) : 0
       const max = viz.lines.length > 2 ? 185 : 260
-      return <div key={l} style={{ ...anton(fit(l, max, 900), i % 2 ? YELLOW : CREAM), lineHeight: 1.16, transform: `translateX(${(1 - p) * (i % 2 ? 1080 : -1080)}px) scale(${1 + (rage ? 0.05 : 0) * talk}) rotate(${tilt}deg)`, textShadow: `0 12px 0 ${INK}` }}>{l}</div>
+      return <div key={l} style={{ ...anton(fit(l, max, partido.set === 'quiz' ? 800 : 900), i % 2 ? YELLOW : CREAM), lineHeight: 1.16, transform: `translateX(${(1 - p) * (i % 2 ? 1080 : -1080)}px) scale(${1 + (rage ? 0.05 : 0) * talk}) rotate(${tilt}deg)`, textShadow: `0 12px 0 ${INK}` }}>{l}</div>
     })}
   </div>
 )
@@ -188,7 +189,14 @@ const Scene = ({ b, k, t, f }: { b: Beat; k: number; t: number; f: number }) => 
   const rage = raging(b)
   const loud = b.mood === 'scream' || (b.mood === 'shocked' && viz.kind === 'shout') // los únicos planos que tiemblan
   const talk = Math.max(talkAt(f), b.mood === 'scream' ? 0.55 : 0)
-  const enter = prev && prev.bg !== b.bg ? (1 - interpolate(t, [0, 7], [0, 1], clamp)) ** 3 : 0 // empuja solo al cambiar de tema
+  const full = isFull(viz)
+  const cut = partido.cut ?? 'push'
+  const moved = prev && (prev.bg !== b.bg || (cut !== 'push' && prev.viz.kind !== viz.kind)) // corta solo al cambiar de tema
+  const left = moved ? (1 - interpolate(t, [0, 7], [0, 1], clamp)) ** 3 : 0
+  const enter = cut === 'push' ? left : 0
+  const zoom = cut === 'zoom' ? left : 0
+  const edge = (1 - left) * 250
+  const clip = !left ? undefined : cut === 'iris' ? `circle(${(1 - left) * 115}% at 50% 45%)` : cut === 'slice' ? `polygon(0 0, ${edge}% 0, ${edge - 150}% 100%, 0 100%)` : undefined
   const [dx, dy] = [[0, 1], [1, 0], [0, -1], [-1, 0]][k % 4]
   const heat = b.mood === 'boil' ? interpolate(t, [20, 62], [0, 1], clamp) : 0
   const jolt = loud ? Math.sin(t * 3.1) * Math.max(2, 20 - t * 1.2) : heat * 7 * Math.sin(t * 2.7)
@@ -196,23 +204,27 @@ const Scene = ({ b, k, t, f }: { b: Beat; k: number; t: number; f: number }) => 
   const hop = Math.abs(Math.sin(t / 9)) * 22 // bote suave del balón
   const shout = viz.kind === 'shout'
   const ballOnTop = shout && k % 3 === 1 && !rage // el balón arriba y el texto abajo
-  const size = !shout ? 320 : rage ? 760 + (loud ? 300 * Math.exp(-t / 4) : 0) : 520
-  const ballY = !shout ? 275 - hop : ballOnTop ? 260 - hop : rage ? 860 : 850 - hop
+  const hat = partido.wear === 'hat' ? 60 : 0 // sitio para el sombrero
+  const size = full ? 210 : !shout ? 320 : rage ? 760 + (loud ? 300 * Math.exp(-t / 4) : 0) : ballOnTop && partido.wear ? 430 : 520
+  const ballY = !shout ? 275 - hop : ballOnTop ? 285 + hat / 2 - hop : rage ? 860 : 850 + hat - hop
+  const [ballLeft, ballTop] = full ? seat(viz) : [540 - size / 2, ballY]
   return (
-    <AbsoluteFill style={{ background: BG[b.bg], transform: `translate(${dx * enter * 1080}px, ${dy * enter * 1920}px)`, overflow: 'hidden' }}>
-      <Back f={f} rage={loud} />
+    <AbsoluteFill style={{ background: BG[b.bg], transform: `translate(${dx * enter * 1080}px, ${dy * enter * 1920}px) scale(${1 + zoom * 0.5})`, opacity: 1 - zoom, clipPath: clip, overflow: 'hidden' }}>
+      {partido.set && partido.set !== 'rays' && !loud ? <Decor set={partido.set} f={f} ticker={partido.ticker} /> : <Back f={f} rage={loud} />}
       {heat > 0 && <AbsoluteFill style={{ background: RED, opacity: heat }} />}
       <AbsoluteFill style={{ transform: cam }}>
         {shout && viz.fx === 'confetti' && t > (viz.gap ?? 0) && <Confetti t={t - (viz.gap ?? 0)} />}
+        {full && <Full viz={viz} t={t} talk={talk} />}
+        {viz.kind === 'count' && viz.fx && t > 24 && <Confetti t={t - 24} />}
         {viz.kind === 'shot' ? (
-          <Shot t={t} />
+          <Shot t={t} label={viz.label ?? 'TRIPLE'} />
         ) : (
-          <div style={{ position: 'absolute', top: ballY, left: 540 - size / 2 }}>
-            <Ball mood={b.mood} size={size} t={t} talk={talk} heat={heat} />
+          <div style={{ position: 'absolute', left: ballLeft, top: full ? ballTop - hop / 2 : ballTop }}>
+            <Ball mood={b.mood} size={size} t={t} talk={talk} heat={heat} wear={partido.wear} />
           </div>
         )}
         {shout && <Shout viz={viz} t={t} k={k} talk={talk} rage={rage} top={ballOnTop ? 760 : 270} />}
-        {!shout && viz.kind !== 'shot' && <Panel b={b} t={t} still={viz.kind === 'pick' && prev?.viz.kind === 'pick' && prev.viz.name === viz.name} />}
+        {!shout && !full && viz.kind !== 'shot' && <Panel b={b} t={t} still={viz.kind === 'pick' && prev?.viz.kind === 'pick' && prev.viz.name === viz.name} />}
       </AbsoluteFill>
       {loud && k > 1 && <AbsoluteFill style={{ background: '#fff', opacity: interpolate(t, [0, 5], [0.45, 0], clamp) }} />}
     </AbsoluteFill>
@@ -245,15 +257,20 @@ export const Partido = () => {
       {i > 0 && t < 7 && <Scene b={beats[i - 1]} k={i - 1} t={f - beats[i - 1].from} f={f} />}
       {/* la primera escena ya sale empezada: su primer fotograma es la portada */}
       <Scene b={beats[i]} k={i} t={i ? t : t + 6} f={f} />
-      <div style={{ position: 'absolute', top: 120, left: 0, right: 0, textAlign: 'center', ...raj(40, CREAM), letterSpacing: 4 }}>GIPSY365 · PREDICCIONES NBA</div>
+      <div style={{ position: 'absolute', top: 120, left: 0, right: 0, textAlign: 'center', ...raj(40, CREAM), letterSpacing: 4 }}>GIPSY365 · {partido.title ?? 'PREDICCIONES NBA'}</div>
       <Subtitles f={f} b={beats[i]} />
       <Html5Audio src={staticFile('voz.wav')} />
-      <Html5Audio src={staticFile('music.mp3')} loop volume={(x) => interpolate(x, [0, 8, total - 12, total], [0.02, 0.1, 0.1, 0.02], clamp)} />
-      {beats.map((b, n) => (n > 0 && b.bg === beats[n - 1].bg && !raging(b)) ? null : (
-        <Sequence key={n} from={b.from} durationInFrames={40} layout="none">
-          <Html5Audio src={staticFile(`sfx/${raging(b) ? 'impact' : b.viz.kind === 'shout' && b.viz.fx ? 'ding' : 'whoosh'}.wav`)} volume={b.mood === 'shocked' ? 0.45 : 0.2} />
-        </Sequence>
-      ))}
+      <Html5Audio src={staticFile('music.mp3')} loop playbackRate={partido.tempo ?? 1} volume={(x) => interpolate(x, [0, 8, total - 12, total], [0.02, 0.1, 0.1, 0.02], clamp)} />
+      {beats.map((b, n) => {
+        const own = b.viz.kind === 'board' ? 'tap' : b.viz.kind === 'clue' ? 'pop' : undefined // fichas y pistas suenan siempre, aunque no cambie el fondo
+        const same = n > 0 && b.bg === beats[n - 1].bg && (!partido.cut || b.viz.kind === beats[n - 1].viz.kind)
+        if (same && !raging(b) && !own) return null
+        return (
+          <Sequence key={n} from={b.from} durationInFrames={40} layout="none">
+            <Html5Audio src={staticFile(`sfx/${raging(b) ? 'impact' : own ?? (b.viz.kind === 'shout' && b.viz.fx ? 'ding' : 'whoosh')}.wav`)} volume={b.mood === 'shocked' ? 0.45 : own ? 0.4 : 0.2} />
+          </Sequence>
+        )
+      })}
     </AbsoluteFill>
   )
 }

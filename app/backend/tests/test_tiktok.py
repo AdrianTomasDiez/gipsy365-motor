@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from bet321.models import AlertSent, Game, PickLog, Player, Team
-from bet321.notify import tiktok, x_replies
+from bet321.notify import clips, tiktok, x_replies
 
 NOW = datetime(2026, 12, 19, 13, tzinfo=UTC)
 
@@ -107,25 +107,98 @@ def test_the_story_is_the_last_video_or_the_closest_free_miss(s):
     assert vip.id and far.id
 
 
-def test_sent_once_a_day_and_only_in_the_cloud(s, monkeypatch):
-    lg, calls = _pick(s, game=2, player=11, side="over", line=9.5), []
-    monkeypatch.setattr(x_replies, "best_picks", lambda s, now: [(s.get(PickLog, lg.id), s.get(Game, 2), _games([12] * 10), 10)])
-    monkeypatch.setattr(tiktok, "told", lambda now: "")
+def _guion_of(n, name, players=()):
+    return {"slug": name, "title": name, "about": name, "caption": "x", "players": list(players), "names": [], "beats": []}
+
+
+@pytest.fixture
+def cloud(s, monkeypatch):
+    """La nube, con formatos de mentira: cada uno apunta que le han preguntado."""
+    asked, calls = [], []
 
     class Ok:
         raise_for_status = staticmethod(lambda: None)
 
+    def fake(name, result=True, players=()):
+        def f(n):
+            asked.append(name)
+            if result == "boom":
+                raise RuntimeError("roto")
+            return _guion_of(n, name, players) if result is True else result
+        f.__name__ = name
+        return f
+
     monkeypatch.setattr(tiktok.httpx, "post", lambda url, **kw: calls.append((url, kw["json"])) or Ok)
-    monkeypatch.setenv("BUFFER_API_KEY", "k")
-    monkeypatch.setenv("GH_TOKEN", "t")
-    monkeypatch.delenv("GITHUB_REPOSITORY", raising=False)
-    assert tiktok.send(NOW) == 0  # en el PC, nunca
+    for k, v in (("BUFFER_API_KEY", "k"), ("GH_TOKEN", "t"), ("GITHUB_REPOSITORY", "a/b")):
+        monkeypatch.setenv(k, v)
+    slots = {k: (a, b, {fake(f"{k}1"): 7, fake(f"{k}2", players=[10]): 7}) for k, (a, b, _) in tiktok.SLOTS.items()}
+    monkeypatch.setattr(tiktok, "SLOTS", slots)
+    return s, slots, fake, asked, calls
+
+
+def _at(hour, minute=0, day=19):
+    return datetime(2026, 12, day, hour - 1, minute, tzinfo=UTC)  # hora de Madrid
+
+
+def test_one_video_per_slot_and_only_in_the_cloud(cloud, monkeypatch):
+    s, _, _, _, calls = cloud
+    monkeypatch.delenv("GITHUB_REPOSITORY")
+    assert tiktok.send(_at(10)) == 0  # en el PC, nunca
     monkeypatch.setenv("GITHUB_REPOSITORY", "a/b")
-    assert tiktok.send(NOW - timedelta(hours=4)) == 0  # a las 10 todavía no
-    assert (tiktok.send(NOW), tiktok.send(NOW + timedelta(hours=1))) == (1, 0)
-    (url, body), = calls
-    guion = json.loads(body["inputs"]["guion"])
-    assert url.endswith("/a/b/actions/workflows/tiktok.yml/dispatches") and body["inputs"]["action"] == "make"
-    assert guion["slug"] == "2026-12-19-murphy" and guion["start"] == 1797724800 and guion["names"] == ["Trey Murphy"]
-    assert s.scalars(select(AlertSent.key)).all() == [f"tiktok:2026-12-19:11:{lg.id}"]
-    assert tiktok.send(NOW + timedelta(days=1)) == 0  # el mismo jugador no se repite
+    assert tiktok.send(_at(9)) == 0  # antes de las 9:30, nada
+    assert [tiktok.send(_at(h, 31)) for h in (9, 10, 14, 18, 21, 22)] == [1, 0, 1, 1, 1, 0]
+    assert [json.loads(b["inputs"]["guion"])["format"] for _, b in calls] == ["noche1", "jugador1", "dato1", "previa1"]
+    assert calls[0][0].endswith("/a/b/actions/workflows/tiktok.yml/dispatches") and calls[0][1]["inputs"]["action"] == "make"
+    assert "tiktok:2026-12-19:noche:noche1:" in s.scalars(select(AlertSent.key)).all()
+
+
+def test_the_night_waits_for_every_result(cloud):
+    s = cloud[0]
+    s.get(Game, 1).home_score = None
+    s.commit()
+    assert tiktok.send(_at(10)) == 0
+    assert tiktok.send(_at(13, 30)) == 1  # a la una y media ya no se espera más
+
+
+def test_formats_take_turns_and_rest(cloud):
+    s, slots, fake, asked, calls = cloud
+    slots["dato"][2].update({fake("dato3"): 7})
+    for day in (19, 20, 21, 22, 23):
+        assert tiktok.send(_at(19, day=day)) == 1
+    # a la cuarta, todos han salido hace menos de 7 días: se acorta el descanso a la mitad y vuelve el que más lleva sin salir
+    assert [json.loads(b["inputs"]["guion"])["format"] for _, b in calls] == ["dato1", "dato2", "dato3", "dato1", "dato2"]
+
+
+def test_a_broken_or_forbidden_format_gives_way_to_the_next(cloud, monkeypatch):
+    s, slots, fake, asked, calls = cloud
+    bad = _guion_of(None, "malo") | {"caption": "mi pick de hoy"}
+    slots["jugador"] = (*slots["jugador"][:2], {fake("roto", "boom"): 7, fake("malo", bad): 7, fake("nada", None): 7, fake("bueno"): 7})
+    assert tiktok.send(_at(15)) == 1
+    assert asked == ["roto", "malo", "nada", "bueno"] and json.loads(calls[0][1]["inputs"]["guion"])["format"] == "bueno"
+
+
+def test_an_empty_slot_is_not_tried_again_except_predictions(cloud):
+    s, slots, fake, asked, _ = cloud
+    for k in ("dato", "previa"):
+        slots[k] = (*slots[k][:2], {fake(k, None): 1})
+    assert [tiktok.send(_at(h)) for h in (19, 20, 22, 23)] == [0, 0, 0, 0]
+    assert asked.count("dato") == 2 and asked.count("previa") == 4  # una vez con cada descanso; la previa, en cada pasada
+
+
+def test_recent_players_are_skipped_old_keys_too(cloud, monkeypatch):
+    s, *_ = cloud
+    seen = []
+    monkeypatch.setattr(tiktok, "choose", lambda n, slot, used: seen.append((n.skip, used)))
+    s.add_all([AlertSent(key=k, channel="TIKTOK", sent_at=NOW) for k in ("tiktok:2026-12-18:11:900", "tiktok:2026-12-10:jugador:burst:10-12", "tiktok:2026-12-17:noche:recap:")])
+    s.commit()
+    tiktok.send(_at(15))
+    tiktok.send(_at(22))
+    assert seen[0] == ({10, 11, 12}, {"burst": "2026-12-10", "recap": "2026-12-17"})
+    assert seen[1][0] == {11}  # en las predicciones descansan menos
+
+
+def test_real_formats_never_say_what_tiktok_forbids():
+    for _, _, formats in tiktok.SLOTS.values():
+        assert all(f.__doc__ and rest >= 1 for f, rest in formats.items() if f is not clips.recap and f not in (clips.awards, clips.top_five))
+    for line in [*tiktok.WEB_LINES, tiktok.WEB_TEXT, *tiktok.WEB["rows"], *(w for a in clips.AWARDS for w in a[2:5])]:
+        assert not tiktok.BANNED.search(line)

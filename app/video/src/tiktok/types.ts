@@ -3,14 +3,29 @@ export type Mood = 'scream' | 'angry' | 'hopeful' | 'shocked' | 'calm' | 'worrie
 export type Viz =
   | { kind: 'shout'; lines: string[]; gap?: number; fx?: 'confetti' } // texto gigante; gap: fotogramas entre líneas
   | { kind: 'pick'; name: string; info: string; claim?: string } // de quién hablamos y qué decimos que hará
-  | { kind: 'clock'; from: number; to: number } // segundos que quedan
-  | { kind: 'shot' } // un triple que entra
+  | { kind: 'clock'; from: number; to: number; label?: string } // segundos que quedan
+  | { kind: 'shot'; label?: string } // un tiro que entra
   | { kind: 'meter'; from: number; value: number; limit: number; goal?: boolean; clock: string; score: string; parts: string } // goal: el límite es una meta, no un tope
   | { kind: 'score'; rows: [string, number][]; note: string }
-  | { kind: 'games'; title: string; values: number[]; limit?: number; goal?: boolean; note: string } // una barra por partido y el tope
+  | { kind: 'games'; title: string; values: number[]; limit?: number; goal?: boolean; hot?: boolean; note: string } // una barra por partido y el tope; hot: la última destaca
+  // a pantalla completa (Escenas.tsx)
+  | { kind: 'dolls'; who: Who[]; title?: string; still?: boolean } // still: ya estaban en el plano anterior
+  | { kind: 'upset'; big: Side; small: Side; fall?: boolean } // favorito y tapado; fall: el favorito se cae y sale el marcador
+  | { kind: 'count'; from: number; to: number; label: string; fx?: 'confetti' }
+  | { kind: 'rain'; n: number; label: string; total?: number } // n balones entrando; total: hasta dónde cuenta, si son demasiados para pintarlos
+  | { kind: 'clue'; n: number; total: number; lines: string[] }
+  | { kind: 'board'; cards: { day: string; rows: [string, number | null][] }[]; link?: boolean; fresh?: number } // fresh: la ficha ya estaba; las cifras nuevas son desde esa fila
+  | { kind: 'split'; who: Who; left: { title: string; value?: string }; right: { title: string; value?: string }; on: ('left' | 'right')[]; note?: string }
+  | { kind: 'web'; url: string; rows: string[] }
+export type Side = { team: string; pts: number; rec: string }
+// team: abreviatura (colores en Doll.tsx); skin: tono de piel, para quien no está en LOOK; out: tachado, no juega; hidden: en sombra, con un interrogante
+export type Who = { name: string; team: string; num: number | string; pose?: 'stand' | 'cheer' | 'shoot' | 'shrug' | 'sad'; value?: number | string; label?: string; out?: boolean; hidden?: boolean; skin?: string }
+export type Set = 'rays' | 'court' | 'news' | 'dark' | 'quiz'
 // style: cómo lo dice la voz desde esa escena en adelante
-export type Beat = { text: string; style?: string; bg: 'red' | 'green' | 'navy' | 'blue'; mood: Mood; viz: Viz }
-export type Guion = { slug: string; caption: string; say?: Record<string, string>; beats: Beat[] }
+export type Beat = { text: string; style?: string; bg: 'red' | 'green' | 'navy' | 'blue' | 'purple' | 'orange'; mood: Mood; viz: Viz }
+// lo que distingue un tipo de vídeo de otro: rótulo, decorado, forma de cortar, lo que lleva puesto el balón y velocidad de la música
+export type Look = { title?: string; set?: Set; cut?: 'push' | 'iris' | 'slice' | 'zoom'; wear?: 'tie' | 'band' | 'hat' | 'bow'; ticker?: string; tempo?: number }
+export type Guion = Look & { slug: string; caption: string; say?: Record<string, string>; beats: Beat[] }
 export type Cue = { from: number; to: number; words: { from: number; text: string }[] }
 // amp: volumen de la voz en cada fotograma, del 0 al 9
 export type Partido = Omit<Guion, 'beats'> & { total: number; amp: string; beats: (Beat & { from: number })[]; cues: Cue[] }

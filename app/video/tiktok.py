@@ -73,8 +73,26 @@ def polish(pcm: array.array, rate: int) -> array.array:
     return out
 
 
+SMALL = ("cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciseis diecisiete dieciocho diecinueve "
+         "veinte veintiuno veintidos veintitres veinticuatro veinticinco veintiseis veintisiete veintiocho veintinueve").split()
+TENS = "treinta cuarenta cincuenta sesenta setenta ochenta noventa".split()
+HUNDREDS = "ciento doscientos trescientos cuatrocientos quinientos seiscientos setecientos ochocientos novecientos".split()
+
+
+def spell(n: int) -> str:
+    """El número en letra y sin espacios, hasta 999.999: Whisper escribe «42» aunque el guion diga «cuarenta y dos»."""
+    if n < 30:
+        return SMALL[n]
+    if n < 100:
+        return TENS[n // 10 - 3] + ("y" + SMALL[n % 10] if n % 10 else "")
+    if n < 1000:
+        return "cien" if n == 100 else HUNDREDS[n // 100 - 1] + (spell(n % 100) if n % 100 else "")
+    return (spell(n // 1000) if n >= 2000 else "") + "mil" + (spell(n % 1000) if n % 1000 else "")
+
+
 def norm(s: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFD", s.lower()))
+    plain = re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFD", s.lower()))
+    return re.sub(r"\d{1,6}", lambda m: spell(int(m[0])), plain)
 
 
 def align(words: list[str], heard: list[tuple[str, float, float]]) -> list[float]:
@@ -147,4 +165,5 @@ if __name__ == "__main__":
     # comprobación rápida del reparto de tiempos, con un nombre mal oído
     heard = [("Hoy", 0, 0.3), ("seguro", 0.3, 0.5), ("Vitatse", 0.5, 1.2), ("no", 2, 2.2), ("pasa", 2.5, 3), ("de", 3, 3.1), ("10", 3.2, 3.5)]
     assert align("Hoy seguro Bitadze, no pasa de 10.".split(), heard)[3:] == [2, 2.5, 3, 3.2]
+    assert [norm(x) for x in ("42", "26.959", "100", "Giddey,")] == ["cuarentaydos", "veintiseismilnovecientoscincuentaynueve", "cien", "giddey"]
     main(sys.argv[1], "--voz" in sys.argv)

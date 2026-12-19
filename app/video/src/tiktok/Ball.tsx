@@ -1,6 +1,6 @@
 // El balón con cara: el narrador de los vídeos. El gesto cambia con lo que cuenta y la boca se mueve con la voz.
 import React from 'react'
-import type { Mood } from './types'
+import type { Look, Mood } from './types'
 
 void React
 const INK = '#141b34'
@@ -17,7 +17,7 @@ const FACE: Record<Mood, { brow: number; browY: number; pupil: number; look: [nu
 }
 
 // talk: cuánto abre la boca (0-1); heat: lo rojo que está (0-1)
-export const Ball = ({ mood, size, t, talk, heat = 0 }: { mood: Mood; size: number; t: number; talk: number; heat?: number }) => {
+export const Ball = ({ mood, size, t, talk, heat = 0, wear }: { mood: Mood; size: number; t: number; talk: number; heat?: number; wear?: Look['wear'] }) => {
   const f = FACE[mood]
   const rage = mood === 'scream' || mood === 'angry'
   const red = rage ? 1 : heat
@@ -52,6 +52,12 @@ export const Ball = ({ mood, size, t, talk, heat = 0 }: { mood: Mood; size: numb
       ) : (
         <path d={f.mouth} fill="none" stroke={INK} strokeWidth={8} strokeLinecap="round" />
       )}
+      <g stroke={INK} strokeWidth={6} strokeLinejoin="round">
+        {wear === 'tie' && <path d="M84 178L100 190L116 178L110 200L122 246L100 262L78 246L90 200Z" fill="#e5263e" />}
+        {wear === 'bow' && <path d="M100 192L58 172V218L100 198L142 218V172Z" fill="#ffd23f" />}
+        {wear === 'band' && <path d="M14 66Q100 34 186 66L178 40Q100 6 22 40Z" fill="#fff" />}
+        {wear === 'hat' && <path d="M-6 44Q100 8 206 44Q196 24 160 20Q156 -42 100 -40T40 20Q4 24 -6 44Z" fill="#8a6238" />}
+      </g>
       {mood === 'worried' && <path d="M166 34q-12 22 0 28q12-6 0-28Z" fill="#7cc7ff" stroke={INK} strokeWidth={4} transform={`translate(0 ${(t * 1.6) % 30})`} />}
       {(rage || heat > 0.5) &&
         [0, 1, 2, 3].map((i) => {
