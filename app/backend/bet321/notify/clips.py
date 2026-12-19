@@ -191,10 +191,17 @@ class Night:
             self._rosters[team.id] = {k: p for p in people for k in (p["id"], espn_nba._key(p["displayName"]))}
         return self._rosters[team.id]
 
+    def _team(self, pid: int) -> Team:
+        return self.teams[self.logs[pid][0]["team"] if pid in self.logs else self.player(pid).team_id]
+
+    def card(self, pid: int) -> dict:
+        """Su ficha de ESPN: dorsal, altura, dónde nació… Vacía si no lo encuentra."""
+        p, roster = self.player(pid), self.roster(self._team(pid))
+        return roster.get((p.external_ids or {}).get("espn")) or roster.get(espn_nba._key(p.name)) or {}
+
     def who(self, pid: int, **kw) -> dict:
         """Su muñeco: camiseta, dorsal y tono de piel."""
-        p, team = self.player(pid), self.teams[self.logs[pid][0]["team"] if pid in self.logs else self.player(pid).team_id]
-        found = self.roster(team).get((p.external_ids or {}).get("espn")) or self.roster(team).get(espn_nba._key(p.name)) or {}
+        p, team, found = self.player(pid), self._team(pid), self.card(pid)
         if pid not in self._skins:
             self._skins[pid] = skin(images._fetch(images.nba_photo_url(found["id"]))) if found else None
         return {"name": plain_name(p.name), "team": team.short_name, "num": found.get("jersey", "")} | ({"skin": self._skins[pid]} if self._skins[pid] else {}) | kw
@@ -762,39 +769,58 @@ def always(n: Night) -> dict | None:
                   set="dark", cut="iris", wear="hat", tempo=0.85)  # fmt: skip
 
 
+# dónde nació, para las pistas (ESPN lo da en inglés); los de Estados Unidos no lo llevan: no ayuda nada
+COUNTRIES = {"France": "Francia", "Canada": "Canadá", "Australia": "Australia", "Germany": "Alemania", "Spain": "España", "Nigeria": "Nigeria", "Senegal": "Senegal", "England": "Inglaterra",
+             "Bahamas": "Bahamas", "Bosnia & Herzegovina": "Bosnia", "Switzerland": "Suiza", "Cameroon": "Camerún", "Russia": "Rusia", "Serbia": "Serbia", "Dominican Republic": "República Dominicana",
+             "Netherlands": "Países Bajos", "Georgia": "Georgia", "Italy": "Italia", "Lithuania": "Lituania", "Belgium": "Bélgica", "Israel": "Israel", "Portugal": "Portugal", "Croatia": "Croacia",
+             "Japan": "Japón", "Latvia": "Letonia", "Brazil": "Brasil", "Türkiye": "Turquía", "Slovenia": "Eslovenia", "Mexico": "México", "Greece": "Grecia", "Finland": "Finlandia", "Ukraine": "Ucrania"}  # fmt: skip
+EAST = {"ATL", "BOS", "BKN", "CHA", "CHI", "CLE", "DET", "IND", "MIA", "MIL", "NYK", "ORL", "PHI", "TOR", "WAS"}
+
+
+def _quiz(clues: list[tuple[str, list[str]]]) -> list[dict]:
+    """Las pistas, de la más difícil a la más fácil. Nada de «anoche»: el vídeo tiene que servir también dentro de un mes."""
+    order = ("Primera pista.", "Segunda.", "Tercera.", "Cuarta.", "Y la última.")
+    return [beat(f"{order[i]} {text}", "orange" if i == len(clues) - 1 else "blue", ("calm", "hopeful", "calm", "hopeful", "wink")[i], {"kind": "clue", "n": i + 1, "total": len(clues), "lines": lines}, fixed=True)
+            for i, (text, lines) in enumerate(clues)]  # fmt: skip
+
+
+def _body(card: dict) -> tuple[str, list[str]]:
+    cm, year = whole(card["height"] * 2.54), card["dateOfBirth"][:4]
+    tall = f"{cm // 100} metro{'s' * (cm >= 200)}" + (f" y {cm % 100}" + " centímetros" * (cm % 100 < 10) if cm % 100 else " justos")
+    return f"Mido {tall}, y nací en {year}.", [f"{cm // 100},{cm % 100:02}", f"NACÍ EN {year}"]
+
+
 def who_am_i(n: Night) -> dict | None:
-    """Tres pistas y un muñeco en sombra."""
-    stars = [r for r in n.fresh(n.rows) if mean(n.logs[r["pid"]]) >= 22 and len(n.logs[r["pid"]]) >= 8]
-    if not stars:
+    """Cinco pistas y un muñeco en sombra; el equipo, solo en la última."""
+    stars = sorted((p for p in n.active(8) if mean(n.logs[p]) >= 22), key=lambda p: -mean(n.logs[p]))
+    for i in range(len(stars)):  # cada vez uno, no siempre el que más mete
+        pid = stars[(n.day.toordinal() + i) % len(stars)]
+        info = n.card(pid)
+        if info.get("jersey") and info.get("height") and info.get("dateOfBirth"):
+            break
+    else:
         return None
-    r = stars[0]
-    pid, name, logs = r["pid"], n.name(r["pid"]), n.logs[r["pid"]]
-    halves = _points_by(n, r)
-    first, second = sum(v for k, v in halves.items() if k < 3), sum(v for k, v in halves.items() if k > 2)
-    clues = []
-    if halves and min(first, second) <= 5 and max(first, second) >= 14:
-        low, high = ("antes del descanso", "después") if first < second else ("después del descanso", "antes")
-        clues.append((f"Anoche metí {min(first, second)} puntos {low} y {max(first, second)} {high}.", [f"{min(first, second)} Y {max(first, second)}", "PUNTOS POR MITAD"]))
-    else:
-        clues.append((f"Esta temporada meto unos {whole(mean(logs))} puntos por partido.", [f"{dec(mean(logs))} PUNTOS", "POR PARTIDO"]))
-    best = max(logs[1:], key=lambda x: x["pts"])
-    if min(r["pts"], r["reb"], r["ast"]) >= 10:
-        clues.append(("Anoche hice un triple doble.", [f"{r['pts']}-{r['reb']}-{r['ast']}", "ANOCHE"]))
-    else:
-        clues.append((f"Anoche, contra los {nick(n.teams[r['rival']])}, acabé con {qty(r['pts'], 'pts')}.", [f"{r['pts']} PUNTOS", f"A LOS {nick(n.teams[r['rival']]).upper()}"]))
-    who = n.who(pid)
-    clues.append((f"Llevo el {who['num']} de los {nick(n.teams[r['team']])}.", [f"EL {who['num']}", f"DE LOS {nick(n.teams[r['team']]).upper()}"]) if who["num"] != "" else
-                 (f"Juego en los {nick(n.teams[r['team']])}.", ["JUEGO EN LOS", nick(n.teams[r["team"]]).upper()]))  # fmt: skip
+    name, logs, team = n.name(pid), n.logs[pid], nick(n.teams[n.logs[pid][0]["team"]])
+    pts, reb, ast, best = mean(logs), mean(logs, "reb"), mean(logs, "ast"), max(r["pts"] for r in logs)
+    scorer = (f"Esta temporada meto unos {whole(pts)} puntos por partido.", [f"{dec(pts)} PUNTOS", "POR PARTIDO"])
+    helper = (f"Esta temporada cojo unos {whole(reb)} rebotes y doy unas {whole(ast)} asistencias por partido.", [f"{whole(reb)} REBOTES", f"{whole(ast)} ASISTENCIAS"])
+    top = (f"Mi mejor partido de la temporada: {best} puntos.", [f"{best} PUNTOS", "MI MEJOR PARTIDO"])
+    country, college = COUNTRIES.get((info.get("birthPlace") or {}).get("country")), (info.get("college") or {}).get("name")
+    origin = (f"Nací en {country}.", ["NACÍ EN", country.upper()]) if country else (f"Fui a la universidad de {college}.", ["UNIVERSIDAD:", college.upper()]) if college else None
+    odd = n.day.toordinal() // 7 % 2  # las primeras cambian de un vídeo a otro
+    first = helper if odd and min(reb, ast) >= 3 else scorer
+    second, third = (_body(info), top) if odd or not origin else (top, origin)
+    clues = [first, second, third, (f"Llevo el número {info['jersey']}.", ["LLEVO EL", info["jersey"]]), (f"Juego en los {team}.", ["JUEGO EN LOS", team.upper()])]
     hidden = n.who(pid, hidden=True)
     beats = [
-        either(["¿Quién soy? Tienes tres pistas. Si lo sacas con la primera, eres un crack.", "Adivina el jugador. Tres pistas, y con la primera casi nadie lo saca."], "purple", "wink", dolls(hidden, title="¿QUIÉN SOY?"),
+        either(["¿Quién soy? Cinco pistas. A ver si lo sacas antes de la última.", "Adivina el jugador. Cinco pistas, y cada una es más fácil."], "purple", "wink", dolls(hidden, title="¿QUIÉN SOY?"),
                "presentador de concurso, alegre y con mucha energía"),
-        *[beat(f"Pista {('uno', 'dos', 'tres')[i]}. {t}", "blue", ("calm", "hopeful", "wink")[i], {"kind": "clue", "n": i + 1, "total": 3, "lines": lines}) for i, (t, lines) in enumerate(clues)],
+        *_quiz(clues),
         beat("¿Lo tienes? Tres… dos… uno…", "purple", "wink", dolls(hidden, title="3… 2… 1…", still=True), fixed=True),
-        beat(f"¡{name}! Este año ha llegado a meter {max(best['pts'], r['pts'])} en un partido.", "green", "hopeful", dolls(n.who(pid, pose="cheer", value=max(best["pts"], r["pts"]), label="PUNTOS"), title=f"¡{name.upper()}!")),
-        shout([("¿Con qué pista lo has sacado? Dímelo en los comentarios.", ["¿CON QUÉ PISTA", "LO HAS SACADO?"]), ("¿Lo has sacado con la primera? Sé sincero.", ["¿CON LA", "PRIMERA?"])], "purple", "wink"),
+        beat(f"¡{name}! ¿Lo tenías?", "green", "hopeful", dolls(n.who(pid, pose="cheer", value=dec(pts), label="PUNTOS DE MEDIA"), title=f"¡{name.upper()}!"), fixed=True),
+        shout([("¿Con qué pista lo has sacado? Dímelo en los comentarios.", ["¿CON QUÉ PISTA", "LO HAS SACADO?"]), ("¿Lo has sacado antes de la última? Sé sincero.", ["¿ANTES DE", "LA ÚLTIMA?"])], "purple", "wink"),
     ]  # fmt: skip
-    return _guion(n, "quien-soy", "¿QUIÉN SOY?", name, "¿Adivinas el jugador? 🤔 Tres pistas. Dime con cuál lo has sacado 👇 #NBA #adivinaeljugador #quiz #baloncesto", beats, [pid], set="quiz", cut="push", wear="bow", tempo=1.2)  # fmt: skip
+    return _guion(n, "quien-soy", "¿QUIÉN SOY?", name, "¿Adivinas el jugador? 🤔 Cinco pistas, de difícil a fácil. Dime con cuál lo has sacado 👇 #NBA #adivinaeljugador #quiz #baloncesto", beats, [pid], set="quiz", cut="push", wear="bow", tempo=1.2)  # fmt: skip
 
 
 def more_or_less(n: Night) -> dict | None:
@@ -913,28 +939,29 @@ def team_streak(n: Night) -> dict | None:
 
 
 def guess_team(n: Night) -> dict | None:
-    """Adivina el equipo: tres pistas y, al final, su máximo anotador con la camiseta."""
-    if not n.last:
+    """Adivina el equipo: cinco pistas y, al final, su máximo anotador con la camiseta."""
+    teams = sorted({logs[0]["team"] for logs in n.logs.values()})
+    for i in range(len(teams)):
+        team = n.teams[teams[(n.day.toordinal() + i) % len(teams)]]
+        best = sorted((p for p in n.logs if n.logs[p][0]["team"] == team.id and len(n.logs[p]) >= 8), key=lambda p: -mean(n.logs[p]))[:4]
+        if len(best) == 4 and best[0] not in n.skip:
+            break
+    else:
         return None
-    g = n.last[n.day.toordinal() % len(n.last)]
-    win, lose, a, b = _sides(n, g)
-    mine = [p for p in n.logs if n.logs[p][0]["team"] == win.id and len(n.logs[p]) >= 8 and p not in n.skip]
-    if len(mine) < 3:
-        return None
-    best = sorted(mine, key=lambda p: -mean(n.logs[p]))
-    w, l = n.record(g, win.id)
-    T, star = nick(win), best[0]
+    T, star, side = nick(team), best[0], "Este" if team.short_name in EAST else "Oeste"
+    top = max(g.home_score if g.home_team_id == team.id else g.away_score for g in n.games if team.id in (g.home_team_id, g.away_team_id) and _night(g.start_time) >= n.season)
     who = n.who(star, hidden=True)
-    clues = [(f"He ganado {w + 1} partidos y he perdido {l}.", [f"{w + 1} GANADOS", f"{l} PERDIDOS"]), (f"Anoche gané a los {nick(lose)}, {a} a {b}.", [f"{a} - {b}", f"A LOS {nick(lose).upper()}"]),
-             (f"En mi equipo juegan {n.name(best[1])} y {n.name(best[2])}.", [n.short(best[1]).upper(), n.short(best[2]).upper()])]  # fmt: skip
+    mate = lambda p, text: (text.format(n.name(p)), ["JUEGA AQUÍ", n.short(p).upper()])
+    clues = [(f"Esta temporada he llegado a meter {top} puntos en un partido.", [f"{top} PUNTOS", "EN UN PARTIDO"]), (f"Juego en la Conferencia {side}.", ["CONFERENCIA", side.upper()]),
+             mate(best[3], "Conmigo juega {}."), mate(best[2], "También tengo a {}."), mate(best[1], "Y a {}.")]  # fmt: skip
     beats = [
-        either(["¿Qué equipo soy? Tres pistas. La primera es solo para expertos.", "Adivina el equipo. Tienes tres pistas."], "purple", "wink", dolls(who, title="¿QUÉ EQUIPO SOY?"), "presentador de concurso, alegre y con mucha energía"),
-        *[beat(f"Pista {('uno', 'dos', 'tres')[i]}. {t}", "blue", ("calm", "hopeful", "wink")[i], {"kind": "clue", "n": i + 1, "total": 3, "lines": lines}) for i, (t, lines) in enumerate(clues)],
+        either(["¿Qué equipo soy? Cinco pistas. A ver si lo sacas antes de la última.", "Adivina el equipo. Cinco pistas, y cada una es más fácil."], "purple", "wink", dolls(who, title="¿QUÉ EQUIPO SOY?"), "presentador de concurso, alegre y con mucha energía"),
+        *_quiz(clues),
         beat("¿Lo tienes? Tres… dos… uno…", "purple", "wink", dolls(who, title="3… 2… 1…", still=True), fixed=True),
-        beat(f"¡Los {T}! Y este es {n.name(star)}, su máximo anotador.", "green", "hopeful", dolls(n.who(star, pose="cheer", value=dec(mean(n.logs[star])), label="PUNTOS"), title=f"¡LOS {T.upper()}!")),
-        shout([("¿Con qué pista lo has sacado?", ["¿CON QUÉ PISTA", "LO HAS SACADO?"]), ("¿Lo tenías a la primera?", ["¿A LA", "PRIMERA?"])], "purple", "wink"),
+        beat(f"¡Los {T}! Los de {n.name(star)}.", "green", "hopeful", dolls(n.who(star, pose="cheer", value=dec(mean(n.logs[star])), label="PUNTOS DE MEDIA"), title=f"¡LOS {T.upper()}!"), fixed=True),
+        shout([("¿Con qué pista lo has sacado?", ["¿CON QUÉ PISTA", "LO HAS SACADO?"]), ("¿Lo has sacado antes de la última?", ["¿ANTES DE", "LA ÚLTIMA?"])], "purple", "wink"),
     ]  # fmt: skip
-    return _guion(n, "que-equipo", "¿QUÉ EQUIPO SOY?", T, "¿Adivinas el equipo? 🤔 Tres pistas. Dime con cuál lo has sacado 👇 #NBA #adivinaelequipo #quiz #baloncesto", beats, [star, *best[1:3]], set="quiz", cut="push", wear="bow", tempo=1.2)  # fmt: skip
+    return _guion(n, "que-equipo", "¿QUÉ EQUIPO SOY?", T, "¿Adivinas el equipo? 🤔 Cinco pistas, de difícil a fácil. Dime con cuál lo has sacado 👇 #NBA #adivinaelequipo #quiz #baloncesto", beats, best, set="quiz", cut="push", wear="bow", tempo=1.2)  # fmt: skip
 
 
 def number(n: Night) -> dict | None:
