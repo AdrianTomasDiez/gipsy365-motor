@@ -156,12 +156,12 @@ const Upset = ({ viz, t }: { viz: V<'upset'>; t: number }) => {
 }
 
 const Count = ({ viz, t }: { viz: V<'count'>; t: number }) => {
-  const now = Math.round(interpolate(t, [2, 24], [viz.from, viz.to], clamp))
+  const now = Math.round(interpolate(t, [2, 15], [viz.from, viz.to], clamp))
   const done = now === viz.to
   const dots = (n: number) => String(n).replace(/\B(?=(\d{3})+$)/g, '.')
   return (
     <>
-      <div style={{ ...row(430, 620), transform: `scale(${done ? 1 + 0.35 * (1 - pop(t - 24, 7)) : 0.9}) rotate(${done ? -3 : 0}deg)` }}>
+      <div style={{ ...row(430, 620), transform: `scale(${done ? 1 + 0.35 * (1 - pop(t - 15, 7)) : 0.9}) rotate(${done ? -3 : 0}deg)` }}>
         <div style={big(fit(dots(viz.to), 580, 880), YELLOW)}>{dots(now)}</div>
       </div>
       <div style={row(1060, 150)}>

@@ -215,7 +215,7 @@ const Scene = ({ b, k, t, f }: { b: Beat; k: number; t: number; f: number }) => 
       <AbsoluteFill style={{ transform: cam }}>
         {shout && viz.fx === 'confetti' && t > (viz.gap ?? 0) && <Confetti t={t - (viz.gap ?? 0)} />}
         {full && <Full viz={viz} t={t} talk={talk} />}
-        {viz.kind === 'count' && viz.fx && t > 24 && <Confetti t={t - 24} />}
+        {viz.kind === 'count' && viz.fx && t > 15 && <Confetti t={t - 15} />}
         {viz.kind === 'shot' ? (
           <Shot t={t} label={viz.label ?? 'TRIPLE'} />
         ) : (
