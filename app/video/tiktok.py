@@ -1,0 +1,150 @@
+"""Vídeo diario de la predicción NBA: Gemini pone la voz y Remotion pinta y monta.
+
+Uso, desde app/video:  python tiktok.py guiones/<slug>.json [--voz]   →  out/tiktok-<slug>.mp4
+1. Gemini (plan gratis, GEMINI_API_KEY en app/backend/.env) lee el guion entero en UNA sola toma → out/voz-<slug>.wav.
+   El plan gratis da 3 audios por minuto y 10 al día por modelo; si uno se acaba, se prueba con el otro.
+   Si ya existe no se repite; para otra toma, bórrala. Con --voz se queda aquí, para escucharla antes de montar.
+2. Whisper, en el PC, dice cuándo suena cada palabra; con eso se colocan escenas y subtítulos (src/tiktok/actual.json).
+3. Remotion pinta el vídeo con la voz, la música y los golpes.
+En el guion, `style` es el tono desde esa escena: en español, corto y con pocos cambios, que si no suena forzado. Dentro de
+`text` valen etiquetas de voz como <scream> o <exhales>, que no salen escritas. `say`: los nombres que la voz lee mal.
+"""
+import array, base64, difflib, json, math, os, re, subprocess, sys, unicodedata, urllib.error, urllib.request, wave
+from pathlib import Path
+
+from publicar import secret
+
+VOICE, MODELS, FPS = "es-es-training-9", ("gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"), 30
+ON_PC = os.name == "nt"
+WHISPER = "C:/MoneyPrinterTurbo/.venv/Scripts/python.exe" if ON_PC else sys.executable  # ese programa ya trae faster-whisper
+LISTEN = """import json, sys
+from faster_whisper import WhisperModel
+m = WhisperModel("Systran/faster-whisper-small", device="cpu", compute_type="int8")
+print(json.dumps([[w.word, w.start, w.end] for s in m.transcribe(sys.argv[1], language="es", word_timestamps=True)[0] for w in s.words]))"""
+
+
+def record(guion: dict, out: Path) -> None:
+    turns: list[list[str]] = []  # [tono, texto]: un turno por cada cambio de tono, todos en la misma petición
+    for b in guion["beats"]:
+        text = b["text"]
+        for name, sound in guion.get("say", {}).items():
+            text = text.replace(name, sound)
+        if b.get("style") or not turns:
+            turns.append([b.get("style", ""), text])
+        else:
+            turns[-1][1] += " " + text
+    body = {"response_format": {"type": "audio"}, "generation_config": {"speech_config": [{"voice": VOICE}]},
+            "input": [{"type": "user_input", "content": [
+                {"type": "text", "text": t, "annotations": [{"type": "speech_metadata", "style": s}]} for s, t in turns]}]}
+    for model in MODELS:  # cada uno tiene su tope gratis de audios al día
+        req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions", json.dumps({"model": model} | body).encode(),
+                                     {"x-goog-api-key": secret("GEMINI_API_KEY"), "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=180) as r:
+                steps = json.load(r)["steps"]
+            break
+        except urllib.error.HTTPError as e:
+            print(f"{model}: {e.code} {e.read().decode()[:200]}")
+            if model == MODELS[-1]:
+                raise
+    audio = [c["data"] for s in steps if s["type"] == "model_output" for c in s["content"] if c["type"] == "audio"]
+    assert len(audio) == 1, "la voz no ha venido en una sola toma"
+    out.write_bytes(base64.b64decode(audio[0]))
+
+
+def polish(pcm: array.array, rate: int) -> array.array:
+    """Acorta las pausas largas y acerca el volumen entre tramos (ventana de 2 s, para no aplanar la entonación)."""
+    n = rate // 50
+    level = [math.sqrt(sum(v * v for v in pcm[i:i + n]) / n) for i in range(0, len(pcm) - n, n)]
+    keep, i = [], 0
+    while i < len(level):
+        j = i
+        while j < len(level) and level[j] < 350:
+            j += 1
+        keep += range(i, j) if j - i <= 24 else [*range(i, i + 12), *range(j - 12, j)]  # pausas de 0,48 s como mucho
+        keep += [j] if j < len(level) else []
+        i = j + 1
+    out, gain = array.array("h"), 1.0
+    for k in keep:
+        near = [level[x] for x in range(max(0, k - 50), min(len(level), k + 51)) if level[x] >= 350] or [4000]
+        goal = min(3.0, (4000 / (sum(near) / len(near))) ** 0.5)
+        out.extend(max(-32000, min(32000, round(v * (gain + (goal - gain) * x / n)))) for x, v in enumerate(pcm[k * n:(k + 1) * n]))
+        gain = goal
+    return out
+
+
+def norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFD", s.lower()))
+
+
+def align(words: list[str], heard: list[tuple[str, float, float]]) -> list[float]:
+    """Segundo en que empieza cada palabra del guion, emparejando letra a letra con lo que se oye."""
+    script = "".join(map(norm, words))
+    at = [(c, a + (b - a) * i / len(norm(w))) for w, a, b in heard for i, c in enumerate(norm(w))]
+    blocks = difflib.SequenceMatcher(None, "".join(c for c, _ in at), script, autojunk=False).get_matching_blocks()
+    known = [(m.b + i, at[m.a + i][1]) for m in blocks for i in range(m.size)]
+    assert len(known) > 0.85 * len(script), f"la voz no dice el guion: solo cuadra el {len(known) / len(script):.0%}"
+    out, pos = [], 0
+    for w in words:
+        before = max((k for k in known if k[0] <= pos), default=known[0])
+        after = min((k for k in known if k[0] >= pos), default=known[-1])
+        gap = after[0] - before[0]
+        out.append(before[1] + (after[1] - before[1]) * (pos - before[0]) / gap if gap else before[1])
+        pos += len(norm(w))
+    return out
+
+
+def main(path: str, only_voice: bool = False) -> None:
+    guion = json.loads(Path(path).read_text(encoding="utf-8"))
+    take = Path(f"out/voz-{guion['slug']}.wav")
+    take.parent.mkdir(exist_ok=True)
+    if not take.exists():
+        record(guion, take)
+    if only_voice:
+        return print(take)
+    with wave.open(str(take)) as w:
+        assert w.getnchannels() == 1 and w.getsampwidth() == 2
+        rate, pcm = w.getframerate(), array.array("h", w.readframes(w.getnframes()))
+    pcm = polish(pcm, rate)
+    with wave.open("public/voz.wav", "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(pcm.tobytes())
+    r = subprocess.run([WHISPER, "-c", LISTEN, "public/voz.wav"], capture_output=True, text=True, env={**os.environ} | ({"HF_HUB_OFFLINE": "1"} if ON_PC else {}))
+    if r.returncode:
+        sys.exit(r.stderr[-2000:])
+    words = [(w, i) for i, b in enumerate(guion["beats"]) for w in re.sub(r"<[^>]+>", "", b["text"]).split()]
+    at = align([w for w, _ in words], json.loads(r.stdout))
+    frame = [max(0, round(s * FPS) - 1) for s in at]
+
+    step = rate // FPS
+    loud = [math.sqrt(sum(v * v for v in pcm[i:i + step:4]) / (step / 4)) for i in range(0, len(pcm), step)]
+    top = sorted(loud)[int(len(loud) * 0.95)] + 1
+    amp = "".join(str(min(9, int(10 * v / top))) for v in loud)
+
+    cues: list[dict] = []
+    for i, (w, beat) in enumerate(words):
+        shown = w.rstrip(".,:")
+        last = cues[-1]["words"] if cues else []
+        if not last or words[i - 1][1] != beat or words[i - 1][0][-1] in ".,:?!" or len(last) == 3 or len(" ".join(x["text"] for x in last) + shown) > 17:
+            last = []
+            cues.append({"from": frame[i], "to": 0, "words": last})
+        last.append({"from": frame[i], "text": shown})
+    for c, n in zip(cues, [*cues[1:], {"from": len(loud)}]):
+        c["to"] = min(n["from"], c["words"][-1]["from"] + 30)
+    beats = [{**b, "from": next(f for f, (_, j) in zip(frame, words) if j == i) if i else 0} for i, b in enumerate(guion["beats"])]
+    assert all(a["from"] < b["from"] for a, b in zip(beats, beats[1:])), "dos escenas caen en el mismo instante"
+    partido = {**guion, "total": len(loud), "amp": amp, "beats": beats, "cues": cues}
+    Path("src/tiktok/actual.json").write_text(json.dumps(partido, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+    out = f"out/tiktok-{guion['slug']}.mp4"
+    subprocess.run(["npx", "remotion", "render", "src/index.ts", "Partido", out, "--crf=18", "--color-space=bt709", "--log=error"], check=True, shell=ON_PC)
+    print(f"{out}: {len(loud) / FPS:.1f} s")
+
+
+if __name__ == "__main__":
+    # comprobación rápida del reparto de tiempos, con un nombre mal oído
+    heard = [("Hoy", 0, 0.3), ("seguro", 0.3, 0.5), ("Vitatse", 0.5, 1.2), ("no", 2, 2.2), ("pasa", 2.5, 3), ("de", 3, 3.1), ("10", 3.2, 3.5)]
+    assert align("Hoy seguro Bitadze, no pasa de 10.".split(), heard)[3:] == [2, 2.5, 3, 3.2]
+    main(sys.argv[1], "--voz" in sys.argv)

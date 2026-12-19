@@ -1,0 +1,191 @@
+"""El vídeo diario de TikTok, en la nube (.github/workflows/tiktok.yml). Desde app/video:
+
+  python diario.py make      el guion que manda el motor (variable GUION) → vídeo, borrador en Buffer y mensaje en Discord
+  python diario.py again     otro vídeo con los mismos datos (botón «Otro»)
+  python diario.py publish   publica el borrador (botón «Publicar»; variables POST y MESSAGE)
+  python diario.py failed    avisa en Discord de que el vídeo no ha salido
+
+El guion llega con los datos ya puestos (app/backend/bet321/notify/tiktok.py). Aquí una IA gratuita le da otra forma a las
+frases, y la que cambie un número, un nombre o lleve algo prohibido se queda como estaba. Lo del día (guion, borrador y
+mensaje) se guarda en tiktok.json, en la release "db", para poder hacer otro o borrar el que no se usó.
+"""
+import json, os, random, re, subprocess, sys, time, unicodedata
+from collections import Counter
+from pathlib import Path
+
+import httpx
+
+import publicar
+import tiktok
+
+STATE, SLUG = Path("out/tiktok.json"), Path("guiones/auto.json")
+WRITERS = ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")  # si uno no va o llega a su tope gratis, el siguiente
+MAX_MB = 9  # Discord deja 10 MB por archivo a un bot
+FORBIDDEN = re.compile(publicar.BANNED.pattern + r"|gilipollas|cabr[oó]n|put[ao]|mierda|imb[eé]cil|idiota|subnormal|desgraciad|muerto|matar|racis", re.I)
+COUNTS = re.compile(r"\b(?:un[oa]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|veinte|treinta|cien|doble|triple|mitad)\b", re.I)
+PROMPT = """Eres el guionista de un TikTok de NBA en español de España. Lo cuenta un aficionado joven, cabreado pero gracioso, como se
+lo contaría a un amigo en un bar: frases cortas, habladas, con chispa. Nada de locutor, nada de «brutal» ni «increíble».
+
+Te paso las frases del vídeo, en orden. Las que llevan [FIJA] no se tocan: están para que sepas qué viene antes y después.
+Reescribe las demás para que suenen más naturales y distintas cada día, sin cambiar lo que dicen:
+- Los mismos números, con cifras, ni uno más ni uno menos, y los nombres de jugadores y equipos tal cual.
+- No añadas ningún dato, causa ni opinión sobre el jugador que no esté en la frase.
+- Igual de largas o más cortas. Que enlacen entre ellas.
+- Sin insultos, sin tacos y sin nada de apuestas, cuotas, dinero ni casas.
+Devuelve todas las frases, también las fijas, en el mismo orden. En `say`, cómo se lee en español de España cada nombre propio
+extranjero que aparezca, si un español lo leería mal (por ejemplo Giannis → Yánis, Goga Bitadze → Goga Bitádze).
+
+"""
+
+
+def plain(text: str) -> str:
+    return unicodedata.normalize("NFD", text.lower()).encode("ascii", "ignore").decode()
+
+
+def keeps(old: str, new: str, names: list[str]) -> bool:
+    """¿La frase nueva dice lo mismo que la de los datos? Mismos números y nombres, parecida de larga y sin nada prohibido."""
+    counts = lambda t: Counter(re.findall(r"\d+", t))
+    parts = {w for n in names for w in plain(n).split()}
+    used = lambda t: {w for w in re.findall(r"[a-z'-]+", plain(t)) if w in parts}
+    said = lambda t: {w.lower() for w in COUNTS.findall(t)} - {"un", "una", "uno"}
+    return bool(counts(old) == counts(new) and used(old) == used(new) and said(new) <= said(old) and 2 <= len(new.split())
+                and len(new) <= len(old) * 1.4 + 12 and not FORBIDDEN.search(new) and not re.search(r"[<>\[\]#*_\n]", new))  # fmt: skip
+
+
+def ask(lines: list[str]) -> dict:
+    schema = {"type": "OBJECT", "required": ["frases", "say"], "properties": {
+        "frases": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "say": {"type": "ARRAY", "items": {"type": "OBJECT", "required": ["nombre", "lectura"],
+                                           "properties": {"nombre": {"type": "STRING"}, "lectura": {"type": "STRING"}}}}}}  # fmt: skip
+    body = {"contents": [{"parts": [{"text": PROMPT + "\n".join(f"{i}. {t}" for i, t in enumerate(lines, 1))}]}],
+            "generationConfig": {"temperature": 1.1, "responseMimeType": "application/json", "responseSchema": schema}}  # fmt: skip
+    for model in WRITERS:
+        try:
+            r = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", json=body, timeout=90,
+                           headers={"x-goog-api-key": publicar.secret("GEMINI_API_KEY")}).raise_for_status()  # fmt: skip
+            out = json.loads(r.json()["candidates"][0]["content"]["parts"][-1]["text"])
+            if len(out["frases"]) == len(lines):
+                return out
+            print(model, "ha devuelto otro número de frases")
+        except (httpx.HTTPError, KeyError, IndexError, ValueError) as e:
+            print(model, type(e).__name__, getattr(getattr(e, "response", None), "status_code", ""))
+    return {"frases": lines, "say": []}  # sin IA sale con las frases de los datos
+
+
+def write(guion: dict) -> dict:
+    """El guion listo para grabar: elige el gancho y demás frases con opciones, y reescribe las otras."""
+    beats = json.loads(json.dumps(guion["beats"]))
+    for b in beats:
+        if options := b.pop("options", None):
+            b["text"], b["viz"]["lines"] = random.choice(options)
+            b["fixed"] = True
+        b["fixed"] = b.pop("fixed", False) or b["viz"]["kind"] == "shout"  # lo que sale en gigante tiene que ser lo que se oye
+    out = ask([f"[FIJA] {b['text']}" if b["fixed"] else b["text"] for b in beats])
+    for b, new in zip(beats, out["frases"]):
+        new = new.strip()
+        if not b.pop("fixed"):
+            good = keeps(b["text"], new, guion["names"])
+            print("✔" if good else "✘", b["text"], "→", new)
+            b["text"] = new if good else b["text"]
+    everything = " ".join(b["text"] for b in beats)
+    say = {p["nombre"]: p["lectura"] for p in out["say"]
+           if p["nombre"] in everything and 2 < len(p["nombre"]) and re.fullmatch(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ' -]{2,40}", p["lectura"])}  # fmt: skip
+    return {"slug": guion["slug"], "caption": guion["caption"], "say": say, "beats": beats}
+
+
+def discord(method: str, path: str, body: dict | None = None, video: Path | None = None) -> dict:
+    files = {"files[0]": (video.name, video.read_bytes(), "video/mp4")} if video else None
+    r = httpx.request(method, "https://discord.com/api/v10" + path, timeout=120, headers={"Authorization": "Bot " + publicar.secret("DISCORD_BOT_TOKEN")},
+                      **({"data": {"payload_json": json.dumps(body)}, "files": files} if files else {"json": body}))  # fmt: skip
+    if r.status_code != 404:
+        r.raise_for_status()
+    return r.json() if r.content else {}
+
+
+def messages() -> str:
+    return f"/channels/{publicar.secret('DISCORD_TIKTOK_CHANNEL')}/messages"
+
+
+def buttons(start: int, post: str = "") -> list[dict]:
+    """Los botones del mensaje; los atiende el Worker de Cloudflare, que no deja publicar con el partido empezado."""
+    ok = {"type": 2, "style": 3, "label": "Publicar", "emoji": {"name": "✅"}, "custom_id": f"tt:ok:{start}:{post}"}
+    new = {"type": 2, "style": 2, "label": "Otro", "emoji": {"name": "🔄"}, "custom_id": f"tt:new:{start}"}
+    return [{"type": 1, "components": [ok, new] if post else [new]}]
+
+
+def gh(*args: str) -> bool:
+    return subprocess.run(["gh", "release", *args], check=False).returncode == 0
+
+
+def load() -> dict:
+    gh("download", "db", "-p", STATE.name, "-O", str(STATE), "--clobber")
+    return json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
+
+
+def save(state: dict) -> None:
+    STATE.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+    gh("upload", "db", str(STATE), "--clobber")
+
+
+def make(state: dict) -> None:
+    """state: {guion, post: el borrador de este guion, old: el de otro día que se quedó sin publicar}."""
+    guion = state["guion"]
+    assert guion["start"] > time.time(), "el partido de hoy ya ha empezado"
+    ready = write(guion)
+    SLUG.write_text(json.dumps(ready, ensure_ascii=False, indent=1), encoding="utf-8")
+    for attempt in range(3):  # a veces la voz se come una frase: se graba otra vez
+        Path(f"out/voz-{ready['slug']}.wav").unlink(missing_ok=True)
+        try:
+            tiktok.main(str(SLUG))
+            break
+        except AssertionError as e:
+            print("toma repetida:", e)
+            if attempt == 2:
+                raise
+            time.sleep(25)  # el plan gratis da 3 audios por minuto
+    video, small = Path(f"out/tiktok-{ready['slug']}.mp4"), Path("out/para-discord.mp4")
+    seconds = json.loads(Path("src/tiktok/actual.json").read_text(encoding="utf-8"))["total"] / tiktok.FPS
+    subprocess.run(["npx", "remotion", "ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-vf", "scale=720:-2", "-c:v", "libx264", "-b:v",
+                    f"{int(MAX_MB * 8000 / seconds) - 160}k", "-maxrate", f"{int(MAX_MB * 8000 / seconds) - 100}k", "-bufsize", "2M", "-c:a", "aac", "-b:a", "96k",
+                    str(small)], check=True, shell=tiktok.ON_PC)  # fmt: skip
+    post = publicar.draft(str(SLUG))
+    discord("POST", messages(), {"content": f"🎬 **TikTok de hoy** · {guion['about']}\n{ready['caption']}\n\n-# Míralo con sonido. «Otro» hace uno distinto con los mismos datos "
+                                                  f"(unos minutos). Se puede publicar hasta que empiece el partido: <t:{guion['start']}:t>", "components": buttons(guion["start"], post)}, small)  # fmt: skip
+    save({"guion": guion, "post": post, "old": ""})
+    if unused := state["post"] or state["old"]:
+        try:
+            publicar.remove(unused)
+        except SystemExit as e:  # si ya lo borraron a mano, el vídeo nuevo vale igual
+            print(e)
+
+
+def publish(post: str, message: str) -> None:
+    assert re.fullmatch(r"[0-9a-f]{24}", post) and message.isdigit(), "botón raro"
+    done = publicar.publish(post)
+    if done["status"] == "sent":
+        discord("PATCH", f"{messages()}/{message}", {"content": f"✅ **Publicado en TikTok:** {done['externalLink'] or 'lo verás en tu perfil'}", "components": []})
+    else:
+        why = (done.get("error") or {}).get("message") or "Buffer sigue en ello, mira tu perfil dentro de un rato"
+        discord("POST", messages(), {"content": f"⚠️ No consta como publicado: {why[:300]}"})
+
+
+if __name__ == "__main__":
+    Path("out").mkdir(exist_ok=True)
+    assert keeps("Y a falta de 7 minutos llevaba 10 justos.", "Quedan 7 minutos y lleva 10 justitos.", [])
+    assert not keeps("Llevaba 10 justos.", "Llevaba 11 justos.", []) and not keeps("Hoy voy con Goga Bitadze.", "Hoy voy con Goga.", ["Goga Bitadze"])
+    assert not keeps("Y encima su equipo ganó.", "Y encima su equipo ganó por tres.", []) and not keeps("No pasa de 10.", "Mi pick: no pasa de 10.", [])
+    action = sys.argv[1]
+    if action in ("make", "again"):
+        state = load()
+        if action == "make":
+            state = {"guion": json.loads(os.environ["GUION"]), "post": "", "old": state.get("post") or state.get("old", "")}
+            save(state)  # ya: si el vídeo falla, «Otro» lo repite con estos datos
+        make(state)
+        if action == "again" and (m := os.environ.get("MESSAGE", "")).isdigit():
+            discord("DELETE", f"{messages()}/{m}")
+    elif action == "publish":
+        publish(os.environ["POST"], os.environ["MESSAGE"])
+    elif action == "failed":
+        state = load()
+        discord("POST", messages(), {"content": "⚠️ El TikTok de hoy ha fallado. Prueba otra vez con el botón; si sigue igual, díselo a Claude.",
+                                     "components": buttons(state["guion"]["start"], state["post"]) if state else []})

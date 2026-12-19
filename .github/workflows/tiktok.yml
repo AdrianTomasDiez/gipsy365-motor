@@ -1,0 +1,66 @@
+name: TikTok
+# El vídeo del día: lo lanza el motor (bet321/notify/tiktok.py) y, desde los botones de Discord, el Worker de Cloudflare.
+# Deja un borrador en Buffer y el vídeo en Discord; solo se publica con action=publish, que es el botón «Publicar».
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "make = vídeo nuevo con el guion; again = otro con los mismos datos; publish = publicar el borrador"
+        type: choice
+        options: [make, again, publish]
+      guion:
+        description: "JSON con los datos del vídeo (solo make)"
+        default: ""
+      post:
+        description: "borrador de Buffer (solo publish)"
+        default: ""
+      message:
+        description: "mensaje de Discord que tiene los botones (again y publish)"
+        default: ""
+concurrency:
+  group: tiktok
+  cancel-in-progress: false
+permissions:
+  contents: write  # guardar tiktok.json en la release "db"
+jobs:
+  tiktok:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app/video
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+      DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+      DISCORD_TIKTOK_CHANNEL: ${{ secrets.DISCORD_TIKTOK_CHANNEL }}
+      ACTION: ${{ inputs.action }}  # por variable y no en el comando: nada de lo que llegue se ejecuta como shell
+      GUION: ${{ inputs.guion }}
+      POST: ${{ inputs.post }}
+      MESSAGE: ${{ inputs.message }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        if: inputs.action != 'publish'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/video/package-lock.json
+      - uses: actions/cache@v4  # el modelo que escucha la voz
+        if: inputs.action != 'publish'
+        with:
+          path: ~/.cache/huggingface
+          key: whisper-small
+      - name: Publicar
+        if: inputs.action == 'publish'
+        run: uv run --no-project --with httpx python diario.py publish
+      - name: Hacer el vídeo
+        if: inputs.action != 'publish'
+        run: |
+          npm ci --omit=dev --no-audit --no-fund
+          uv run --no-project --with httpx --with faster-whisper python diario.py "$ACTION"
+      - name: Avisar si falla
+        if: failure()
+        run: uv run --no-project --with httpx python diario.py failed

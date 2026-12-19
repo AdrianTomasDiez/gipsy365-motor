@@ -25,7 +25,7 @@ from bet321 import scheduler as sch
 from bet321.collectors import daznbet, espn, espn_football, espn_nba, kambi, kirolbet, winamax
 from bet321.db import Base, SessionLocal, add_missing_columns, engine
 from bet321.models import AlertSent, Game, Odds, PickBet, PickLog, ValueLog
-from bet321.notify import alerts, bajas, bet_buttons, buffer, images, own_bets, worker, x_replies
+from bet321.notify import alerts, bajas, bet_buttons, buffer, images, own_bets, tiktok, worker, x_replies
 
 log = logging.getLogger(__name__)
 
@@ -307,6 +307,7 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(x_replies.send_guide)  # 📋 y la guía diaria para responder en X
     sch._step(alerts.safe_send_alerts)  # picks nuevos en cada pasada (los de Bet365, Betway o bwin, confirmados con OddsPapi)
     sch._step(buffer.publish, now)  # tuits con Buffer: resumen y tres picks al día (sin BUFFER_API_KEY, nada)
+    sch._step(tiktok.send, now)  # 🎬 y el vídeo del día para TikTok: lo hace otro workflow y lo publica el dueño
     sch._step(bet_buttons.post_buttons, now)  # botón ✏️ Mi apuesta en los picks nuevos
     sch._step(own_bets.post_button, now)  # botón ➕ Apuesta propia en cada canal de balance (una vez)
     sch._step(alerts.no_vip_notice)  # canal VIP de Telegram: avisa los días sin pick VIP

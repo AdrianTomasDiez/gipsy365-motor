@@ -1,0 +1,22 @@
+{
+  "name": "gipsy365-video",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "shots": "node capture.mjs",
+    "render": "remotion render src/index.ts Promo out/gipsy365-vertical.mp4",
+    "tiktok": "python tiktok.py"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.549",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "remotion": "^4.0.549"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "playwright": "^1.65.2",
+    "typescript": "^7.0.2"
+  }
+}

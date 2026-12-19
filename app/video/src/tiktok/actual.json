@@ -1,0 +1,1354 @@
+{
+ "slug": "2026-12-19-goga",
+ "say": {
+  "Jokić": "Yókich",
+  "Bitadze": "Bitádze"
+ },
+ "beats": [
+  {
+   "text": "¡Jokić! ¡Desgraciado!",
+   "bg": "red",
+   "mood": "scream",
+   "viz": {
+    "kind": "shout",
+    "lines": [
+     "¡JOKIĆ,",
+     "DESGRACIADO!"
+    ]
+   },
+   "style": "gritando, furioso",
+   "from": 0
+  },
+  {
+   "text": "¡Me has jodido la vida!",
+   "bg": "red",
+   "mood": "scream",
+   "viz": {
+    "kind": "shout",
+    "lines": [
+     "ME HAS",
+     "JODIDO",
+     "LA VIDA"
+    ]
+   },
+   "from": 40
+  },
+  {
+   "text": "Que yo dije que no pasaba de 47, ¿vale?",
+   "bg": "navy",
+   "mood": "angry",
+   "viz": {
+    "kind": "pick",
+    "name": "NIKOLA JOKIĆ",
+    "info": "ANOCHE, CONTRA ATLANTA",
+    "claim": "47 O MENOS"
+   },
+   "style": "indignado, contándoselo a un amigo, rápido",
+   "from": 76
+  },
+  {
+   "text": "Entre puntos, rebotes y asistencias.",
+   "bg": "navy",
+   "mood": "angry",
+   "viz": {
+    "kind": "shout",
+    "lines": [
+     "PUNTOS",
+     "+ REBOTES",
+     "+ ASISTENCIAS"
+    ],
+    "gap": 11
+   },
+   "from": 149
+  },
+  {
+   "text": "Y quedan menos de 3 minutos,",
+   "bg": "green",
+   "mood": "hopeful",
+   "viz": {
+    "kind": "clock",
+    "from": 180,
+    "to": 162
+   },
+   "from": 204
+  },
+  {
+   "text": "lleva 47 justos, y encima su equipo pierde de 9.",
+   "bg": "green",
+   "mood": "hopeful",
+   "viz": {
+    "kind": "meter",
+    "from": 43,
+    "value": 47,
+    "limit": 47,
+    "clock": "2:42",
+    "score": "DENVER 107 · ATLANTA 116",
+    "parts": "29 PUNTOS + 10 REB. + 8 ASIS."
+   },
+   "from": 256
+  },
+  {
+   "text": "Y yo: ya está. Clavado.",
+   "bg": "green",
+   "mood": "hopeful",
+   "viz": {
+    "kind": "shout",
+    "lines": [
+     "YA ESTÁ",
+     "CLAVADO"
+    ],
+    "gap": 29,
+    "fx": "confetti"
+   },
+   "from": 348
+  },
+  {
+   "text": "¡Pues no!",
+   "bg": "red",
+   "mood": "shocked",
+   "viz": {
+    "kind": "shout",
+    "lines": [
+     "¡PUES",
+     "NO!"
+    ]
+   },
+   "from": 395
+  },
+  {
+   "text": "Va y da un pase, triple...",
+   "bg": "navy",
+   "mood": "shocked",
+   "viz": {
+    "kind": "shot"
+   },
+   "from": 413
+  },
+  {
+   "text": "¡y 48!",
+   "bg": "red",
+   "mood": "shocked",
+   "viz": {
+    "kind": "meter",
+    "from": 47,
+    "value": 48,
+    "limit": 47,
+    "clock": "1:42",
+    "score": "DENVER 112 · ATLANTA 118",
+    "parts": "29 PUNTOS + 10 REB. + 9 ASIS."
+   },
+   "from": 446
+  },
+  {
+   "text": "¿Y sabes qué es lo peor? ¡Que encima perdieron!",
+   "bg": "red",
+   "mood": "angry",
+   "viz": {
+    "kind": "score",
+    "rows": [
+     [
+      "ATLANTA",
+      122
+     ],
+     [
+      "DENVER",
+      115
+     ]
+    ],
+    "note": "Y JOKIĆ ACABÓ CON 49"
+   },
+   "from": 492
+  },
+  {
+   "text": "<exhales> Bueno. Vale. Respiro.",
+   "bg": "navy",
+   "mood": "calm",
+   "viz": {
+    "kind": "shout",
+    "lines": [
+     "RESPIRO"
+    ]
+   },
+   "style": "más tranquilo, cercano y con chispa",
+   "from": 580
+  },
+  {
+   "text": "Hoy voy con uno que igual ni te suena:",
+   "bg": "blue",
+   "mood": "wink",
+   "viz": {
+    "kind": "shout",
+    "lines": [
+     "UNO QUE",
+     "IGUAL NI",
+     "TE SUENA"
+    ]
+   },
+   "from": 644
+  },
+  {
+   "text": "Goga Bitadze, el pívot de Orlando.",
+   "bg": "blue",
+   "mood": "wink",
+   "viz": {
+    "kind": "pick",
+    "name": "GOGA BITADZE",
+    "info": "ORLANDO · ESTA NOCHE, 01:30"
+   },
+   "from": 709
+  },
+  {
+   "text": "Y digo que no pasa de 10 puntos.",
+   "bg": "blue",
+   "mood": "wink",
+   "viz": {
+    "kind": "pick",
+    "name": "GOGA BITADZE",
+    "info": "ORLANDO · ESTA NOCHE, 01:30",
+    "claim": "10 PUNTOS O MENOS"
+   },
+   "from": 774
+  },
+  {
+   "text": "¿Por qué? Pues porque se ha quedado ahí en 18 de sus últimos 20.",
+   "bg": "blue",
+   "mood": "hopeful",
+   "viz": {
+    "kind": "games",
+    "title": "18 DE SUS ÚLTIMOS 20",
+    "values": [
+     2,
+     0,
+     4,
+     4,
+     2,
+     4,
+     12,
+     10,
+     8,
+     4,
+     1,
+     2,
+     4,
+     4,
+     5,
+     8,
+     6,
+     6,
+     16,
+     9
+    ],
+    "note": "PUNTOS EN CADA PARTIDO · TOPE 10",
+    "limit": 10
+   },
+   "from": 832
+  },
+  {
+   "text": "Y fuera de casa, como hoy, en los 14 de esta temporada. ¡En los 14!",
+   "bg": "blue",
+   "mood": "hopeful",
+   "viz": {
+    "kind": "games",
+    "title": "FUERA DE CASA: 14 DE 14",
+    "values": [
+     6,
+     2,
+     4,
+     4,
+     2,
+     4,
+     10,
+     4,
+     1,
+     4,
+     4,
+     5,
+     8,
+     6
+    ],
+    "note": "PUNTOS EN CADA PARTIDO · TOPE 10",
+    "limit": 10
+   },
+   "from": 952
+  },
+  {
+   "text": "Eso sí, ojo: hace dos partidos metió 16,",
+   "bg": "navy",
+   "mood": "worried",
+   "viz": {
+    "kind": "games",
+    "title": "SUS ÚLTIMOS 5",
+    "values": [
+     8,
+     6,
+     6,
+     16,
+     9
+    ],
+    "note": "PUNTOS EN CADA PARTIDO · TOPE 10",
+    "limit": 10
+   },
+   "from": 1072
+  },
+  {
+   "text": "y cada vez juega más.",
+   "bg": "navy",
+   "mood": "worried",
+   "viz": {
+    "kind": "games",
+    "title": "CADA VEZ JUEGA MÁS",
+    "values": [
+     15,
+     13,
+     33,
+     25,
+     18,
+     29,
+     26,
+     28,
+     28,
+     32
+    ],
+    "note": "MINUTOS EN SUS ÚLTIMOS 10 PARTIDOS"
+   },
+   "from": 1160
+  },
+  {
+   "text": "¿Tú qué dices? ¿Pasa de 10, o no?",
+   "bg": "blue",
+   "mood": "wink",
+   "viz": {
+    "kind": "shout",
+    "lines": [
+     "¿PASA DE 10",
+     "O NO?"
+    ]
+   },
+   "from": 1197
+  },
+  {
+   "text": "Mañana te cuento cómo acaba.",
+   "bg": "blue",
+   "mood": "hopeful",
+   "viz": {
+    "kind": "shout",
+    "lines": [
+     "MAÑANA",
+     "TE CUENTO"
+    ]
+   },
+   "from": 1266
+  },
+  {
+   "text": "Yo ya estoy tranquilo, ¿eh? Tranquilísimo.",
+   "bg": "navy",
+   "mood": "boil",
+   "viz": {
+    "kind": "shout",
+    "lines": [
+     "YA ESTOY",
+     "TRANQUILO"
+    ]
+   },
+   "from": 1310
+  }
+ ],
+ "total": 1364,
+ "amp": "53999208981730000148642996006999584100000059842339439978789835549422000000000001772199933564111021000556774067354546749518987754233156499500003545310035517941476510411100259968404853562232102521001100000000000540884954200000079856538305433665740371110000002869900399765197238406411219972100220110000039811978433278510152055105674435437556886352000000152299300000027933013200000015776991200000000009978961000000000002889449765407964445431000000989616985000016200499566440346369920541000000000000139995641643990545994100000000000015975301986653029983367531332000000000000000001100000000000000241000000000000000693000000000000213311012000000000000007996420004798107455354004542122353433564102212122100000000000000144339993696563014200010000000003530574676333742111100000000000000076896990169400156587500264323424623673000110000001000000007850697200000000000002730065303321551055663584000785563330000246624793000358530115144214217612665412443310100000000001430797859408422451000001212479763200000000048878422035205620253362025116423635532000000002788942045169410000000000000000038578221000002852110000000000000033047397106920059677325520254244201124962000000000000020047376594104873154991100000000000000038299521000000000000000004645846943766300000000016894000000000000000144458793582896393263581044011000000000000005966962195354210111123200000057767510554520113100000",
+ "cues": [
+  {
+   "from": 1,
+   "to": 16,
+   "words": [
+    {
+     "from": 1,
+     "text": "¡Jokić!"
+    }
+   ]
+  },
+  {
+   "from": 16,
+   "to": 40,
+   "words": [
+    {
+     "from": 16,
+     "text": "¡Desgraciado!"
+    }
+   ]
+  },
+  {
+   "from": 40,
+   "to": 54,
+   "words": [
+    {
+     "from": 40,
+     "text": "¡Me"
+    },
+    {
+     "from": 43,
+     "text": "has"
+    },
+    {
+     "from": 46,
+     "text": "jodido"
+    }
+   ]
+  },
+  {
+   "from": 54,
+   "to": 76,
+   "words": [
+    {
+     "from": 54,
+     "text": "la"
+    },
+    {
+     "from": 58,
+     "text": "vida!"
+    }
+   ]
+  },
+  {
+   "from": 76,
+   "to": 94,
+   "words": [
+    {
+     "from": 76,
+     "text": "Que"
+    },
+    {
+     "from": 81,
+     "text": "yo"
+    },
+    {
+     "from": 85,
+     "text": "dije"
+    }
+   ]
+  },
+  {
+   "from": 94,
+   "to": 115,
+   "words": [
+    {
+     "from": 94,
+     "text": "que"
+    },
+    {
+     "from": 101,
+     "text": "no"
+    },
+    {
+     "from": 105,
+     "text": "pasaba"
+    }
+   ]
+  },
+  {
+   "from": 115,
+   "to": 141,
+   "words": [
+    {
+     "from": 115,
+     "text": "de"
+    },
+    {
+     "from": 118,
+     "text": "47"
+    }
+   ]
+  },
+  {
+   "from": 141,
+   "to": 149,
+   "words": [
+    {
+     "from": 141,
+     "text": "¿vale?"
+    }
+   ]
+  },
+  {
+   "from": 149,
+   "to": 170,
+   "words": [
+    {
+     "from": 149,
+     "text": "Entre"
+    },
+    {
+     "from": 154,
+     "text": "puntos"
+    }
+   ]
+  },
+  {
+   "from": 170,
+   "to": 183,
+   "words": [
+    {
+     "from": 170,
+     "text": "rebotes"
+    },
+    {
+     "from": 178,
+     "text": "y"
+    }
+   ]
+  },
+  {
+   "from": 183,
+   "to": 204,
+   "words": [
+    {
+     "from": 183,
+     "text": "asistencias"
+    }
+   ]
+  },
+  {
+   "from": 204,
+   "to": 228,
+   "words": [
+    {
+     "from": 204,
+     "text": "Y"
+    },
+    {
+     "from": 210,
+     "text": "quedan"
+    },
+    {
+     "from": 217,
+     "text": "menos"
+    }
+   ]
+  },
+  {
+   "from": 228,
+   "to": 256,
+   "words": [
+    {
+     "from": 228,
+     "text": "de"
+    },
+    {
+     "from": 233,
+     "text": "3"
+    },
+    {
+     "from": 237,
+     "text": "minutos"
+    }
+   ]
+  },
+  {
+   "from": 256,
+   "to": 298,
+   "words": [
+    {
+     "from": 256,
+     "text": "lleva"
+    },
+    {
+     "from": 259,
+     "text": "47"
+    },
+    {
+     "from": 273,
+     "text": "justos"
+    }
+   ]
+  },
+  {
+   "from": 298,
+   "to": 312,
+   "words": [
+    {
+     "from": 298,
+     "text": "y"
+    },
+    {
+     "from": 301,
+     "text": "encima"
+    },
+    {
+     "from": 307,
+     "text": "su"
+    }
+   ]
+  },
+  {
+   "from": 312,
+   "to": 334,
+   "words": [
+    {
+     "from": 312,
+     "text": "equipo"
+    },
+    {
+     "from": 320,
+     "text": "pierde"
+    },
+    {
+     "from": 331,
+     "text": "de"
+    }
+   ]
+  },
+  {
+   "from": 334,
+   "to": 348,
+   "words": [
+    {
+     "from": 334,
+     "text": "9"
+    }
+   ]
+  },
+  {
+   "from": 348,
+   "to": 361,
+   "words": [
+    {
+     "from": 348,
+     "text": "Y"
+    },
+    {
+     "from": 352,
+     "text": "yo"
+    }
+   ]
+  },
+  {
+   "from": 361,
+   "to": 378,
+   "words": [
+    {
+     "from": 361,
+     "text": "ya"
+    },
+    {
+     "from": 366,
+     "text": "está"
+    }
+   ]
+  },
+  {
+   "from": 378,
+   "to": 395,
+   "words": [
+    {
+     "from": 378,
+     "text": "Clavado"
+    }
+   ]
+  },
+  {
+   "from": 395,
+   "to": 413,
+   "words": [
+    {
+     "from": 395,
+     "text": "¡Pues"
+    },
+    {
+     "from": 399,
+     "text": "no!"
+    }
+   ]
+  },
+  {
+   "from": 413,
+   "to": 421,
+   "words": [
+    {
+     "from": 413,
+     "text": "Va"
+    },
+    {
+     "from": 417,
+     "text": "y"
+    },
+    {
+     "from": 418,
+     "text": "da"
+    }
+   ]
+  },
+  {
+   "from": 421,
+   "to": 442,
+   "words": [
+    {
+     "from": 421,
+     "text": "un"
+    },
+    {
+     "from": 425,
+     "text": "pase"
+    }
+   ]
+  },
+  {
+   "from": 442,
+   "to": 446,
+   "words": [
+    {
+     "from": 442,
+     "text": "triple"
+    }
+   ]
+  },
+  {
+   "from": 446,
+   "to": 488,
+   "words": [
+    {
+     "from": 446,
+     "text": "¡y"
+    },
+    {
+     "from": 458,
+     "text": "48!"
+    }
+   ]
+  },
+  {
+   "from": 492,
+   "to": 502,
+   "words": [
+    {
+     "from": 492,
+     "text": "¿Y"
+    },
+    {
+     "from": 496,
+     "text": "sabes"
+    },
+    {
+     "from": 499,
+     "text": "qué"
+    }
+   ]
+  },
+  {
+   "from": 502,
+   "to": 525,
+   "words": [
+    {
+     "from": 502,
+     "text": "es"
+    },
+    {
+     "from": 505,
+     "text": "lo"
+    },
+    {
+     "from": 507,
+     "text": "peor?"
+    }
+   ]
+  },
+  {
+   "from": 525,
+   "to": 538,
+   "words": [
+    {
+     "from": 525,
+     "text": "¡Que"
+    },
+    {
+     "from": 529,
+     "text": "encima"
+    }
+   ]
+  },
+  {
+   "from": 538,
+   "to": 568,
+   "words": [
+    {
+     "from": 538,
+     "text": "perdieron!"
+    }
+   ]
+  },
+  {
+   "from": 580,
+   "to": 606,
+   "words": [
+    {
+     "from": 580,
+     "text": "Bueno"
+    }
+   ]
+  },
+  {
+   "from": 606,
+   "to": 621,
+   "words": [
+    {
+     "from": 606,
+     "text": "Vale"
+    }
+   ]
+  },
+  {
+   "from": 621,
+   "to": 644,
+   "words": [
+    {
+     "from": 621,
+     "text": "Respiro"
+    }
+   ]
+  },
+  {
+   "from": 644,
+   "to": 662,
+   "words": [
+    {
+     "from": 644,
+     "text": "Hoy"
+    },
+    {
+     "from": 650,
+     "text": "voy"
+    },
+    {
+     "from": 657,
+     "text": "con"
+    }
+   ]
+  },
+  {
+   "from": 662,
+   "to": 679,
+   "words": [
+    {
+     "from": 662,
+     "text": "uno"
+    },
+    {
+     "from": 666,
+     "text": "que"
+    },
+    {
+     "from": 670,
+     "text": "igual"
+    }
+   ]
+  },
+  {
+   "from": 679,
+   "to": 709,
+   "words": [
+    {
+     "from": 679,
+     "text": "ni"
+    },
+    {
+     "from": 685,
+     "text": "te"
+    },
+    {
+     "from": 689,
+     "text": "suena"
+    }
+   ]
+  },
+  {
+   "from": 709,
+   "to": 741,
+   "words": [
+    {
+     "from": 709,
+     "text": "Goga"
+    },
+    {
+     "from": 721,
+     "text": "Bitadze"
+    }
+   ]
+  },
+  {
+   "from": 741,
+   "to": 755,
+   "words": [
+    {
+     "from": 741,
+     "text": "el"
+    },
+    {
+     "from": 744,
+     "text": "pívot"
+    },
+    {
+     "from": 750,
+     "text": "de"
+    }
+   ]
+  },
+  {
+   "from": 755,
+   "to": 774,
+   "words": [
+    {
+     "from": 755,
+     "text": "Orlando"
+    }
+   ]
+  },
+  {
+   "from": 774,
+   "to": 787,
+   "words": [
+    {
+     "from": 774,
+     "text": "Y"
+    },
+    {
+     "from": 778,
+     "text": "digo"
+    },
+    {
+     "from": 782,
+     "text": "que"
+    }
+   ]
+  },
+  {
+   "from": 787,
+   "to": 809,
+   "words": [
+    {
+     "from": 787,
+     "text": "no"
+    },
+    {
+     "from": 796,
+     "text": "pasa"
+    },
+    {
+     "from": 804,
+     "text": "de"
+    }
+   ]
+  },
+  {
+   "from": 809,
+   "to": 832,
+   "words": [
+    {
+     "from": 809,
+     "text": "10"
+    },
+    {
+     "from": 814,
+     "text": "puntos"
+    }
+   ]
+  },
+  {
+   "from": 832,
+   "to": 840,
+   "words": [
+    {
+     "from": 832,
+     "text": "¿Por"
+    },
+    {
+     "from": 836,
+     "text": "qué?"
+    }
+   ]
+  },
+  {
+   "from": 840,
+   "to": 869,
+   "words": [
+    {
+     "from": 840,
+     "text": "Pues"
+    },
+    {
+     "from": 857,
+     "text": "porque"
+    },
+    {
+     "from": 865,
+     "text": "se"
+    }
+   ]
+  },
+  {
+   "from": 869,
+   "to": 889,
+   "words": [
+    {
+     "from": 869,
+     "text": "ha"
+    },
+    {
+     "from": 871,
+     "text": "quedado"
+    },
+    {
+     "from": 880,
+     "text": "ahí"
+    }
+   ]
+  },
+  {
+   "from": 889,
+   "to": 919,
+   "words": [
+    {
+     "from": 889,
+     "text": "en"
+    },
+    {
+     "from": 898,
+     "text": "18"
+    },
+    {
+     "from": 912,
+     "text": "de"
+    }
+   ]
+  },
+  {
+   "from": 919,
+   "to": 952,
+   "words": [
+    {
+     "from": 919,
+     "text": "sus"
+    },
+    {
+     "from": 922,
+     "text": "últimos"
+    },
+    {
+     "from": 930,
+     "text": "20"
+    }
+   ]
+  },
+  {
+   "from": 952,
+   "to": 962,
+   "words": [
+    {
+     "from": 952,
+     "text": "Y"
+    },
+    {
+     "from": 954,
+     "text": "fuera"
+    },
+    {
+     "from": 958,
+     "text": "de"
+    }
+   ]
+  },
+  {
+   "from": 962,
+   "to": 974,
+   "words": [
+    {
+     "from": 962,
+     "text": "casa"
+    }
+   ]
+  },
+  {
+   "from": 974,
+   "to": 994,
+   "words": [
+    {
+     "from": 974,
+     "text": "como"
+    },
+    {
+     "from": 979,
+     "text": "hoy"
+    }
+   ]
+  },
+  {
+   "from": 994,
+   "to": 1012,
+   "words": [
+    {
+     "from": 994,
+     "text": "en"
+    },
+    {
+     "from": 997,
+     "text": "los"
+    },
+    {
+     "from": 1001,
+     "text": "14"
+    }
+   ]
+  },
+  {
+   "from": 1012,
+   "to": 1042,
+   "words": [
+    {
+     "from": 1012,
+     "text": "de"
+    },
+    {
+     "from": 1017,
+     "text": "esta"
+    },
+    {
+     "from": 1020,
+     "text": "temporada"
+    }
+   ]
+  },
+  {
+   "from": 1042,
+   "to": 1072,
+   "words": [
+    {
+     "from": 1042,
+     "text": "¡En"
+    },
+    {
+     "from": 1044,
+     "text": "los"
+    },
+    {
+     "from": 1047,
+     "text": "14!"
+    }
+   ]
+  },
+  {
+   "from": 1072,
+   "to": 1087,
+   "words": [
+    {
+     "from": 1072,
+     "text": "Eso"
+    },
+    {
+     "from": 1077,
+     "text": "sí"
+    }
+   ]
+  },
+  {
+   "from": 1087,
+   "to": 1105,
+   "words": [
+    {
+     "from": 1087,
+     "text": "ojo"
+    }
+   ]
+  },
+  {
+   "from": 1105,
+   "to": 1125,
+   "words": [
+    {
+     "from": 1105,
+     "text": "hace"
+    },
+    {
+     "from": 1110,
+     "text": "dos"
+    },
+    {
+     "from": 1114,
+     "text": "partidos"
+    }
+   ]
+  },
+  {
+   "from": 1125,
+   "to": 1160,
+   "words": [
+    {
+     "from": 1125,
+     "text": "metió"
+    },
+    {
+     "from": 1135,
+     "text": "16"
+    }
+   ]
+  },
+  {
+   "from": 1160,
+   "to": 1171,
+   "words": [
+    {
+     "from": 1160,
+     "text": "y"
+    },
+    {
+     "from": 1162,
+     "text": "cada"
+    },
+    {
+     "from": 1166,
+     "text": "vez"
+    }
+   ]
+  },
+  {
+   "from": 1171,
+   "to": 1197,
+   "words": [
+    {
+     "from": 1171,
+     "text": "juega"
+    },
+    {
+     "from": 1179,
+     "text": "más"
+    }
+   ]
+  },
+  {
+   "from": 1197,
+   "to": 1223,
+   "words": [
+    {
+     "from": 1197,
+     "text": "¿Tú"
+    },
+    {
+     "from": 1201,
+     "text": "qué"
+    },
+    {
+     "from": 1204,
+     "text": "dices?"
+    }
+   ]
+  },
+  {
+   "from": 1223,
+   "to": 1238,
+   "words": [
+    {
+     "from": 1223,
+     "text": "¿Pasa"
+    },
+    {
+     "from": 1228,
+     "text": "de"
+    },
+    {
+     "from": 1232,
+     "text": "10"
+    }
+   ]
+  },
+  {
+   "from": 1238,
+   "to": 1266,
+   "words": [
+    {
+     "from": 1238,
+     "text": "o"
+    },
+    {
+     "from": 1249,
+     "text": "no?"
+    }
+   ]
+  },
+  {
+   "from": 1266,
+   "to": 1284,
+   "words": [
+    {
+     "from": 1266,
+     "text": "Mañana"
+    },
+    {
+     "from": 1274,
+     "text": "te"
+    },
+    {
+     "from": 1278,
+     "text": "cuento"
+    }
+   ]
+  },
+  {
+   "from": 1284,
+   "to": 1310,
+   "words": [
+    {
+     "from": 1284,
+     "text": "cómo"
+    },
+    {
+     "from": 1288,
+     "text": "acaba"
+    }
+   ]
+  },
+  {
+   "from": 1310,
+   "to": 1320,
+   "words": [
+    {
+     "from": 1310,
+     "text": "Yo"
+    },
+    {
+     "from": 1313,
+     "text": "ya"
+    },
+    {
+     "from": 1316,
+     "text": "estoy"
+    }
+   ]
+  },
+  {
+   "from": 1320,
+   "to": 1335,
+   "words": [
+    {
+     "from": 1320,
+     "text": "tranquilo"
+    }
+   ]
+  },
+  {
+   "from": 1335,
+   "to": 1345,
+   "words": [
+    {
+     "from": 1335,
+     "text": "¿eh?"
+    }
+   ]
+  },
+  {
+   "from": 1345,
+   "to": 1364,
+   "words": [
+    {
+     "from": 1345,
+     "text": "Tranquilísimo"
+    }
+   ]
+  }
+ ]
+}
