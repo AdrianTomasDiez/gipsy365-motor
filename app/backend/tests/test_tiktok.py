@@ -108,7 +108,7 @@ def test_the_story_is_the_last_video_or_the_closest_free_miss(s):
 
 
 def _guion_of(n, name, players=()):
-    return {"slug": name, "title": name, "about": name, "caption": "x", "players": list(players), "names": [], "beats": []}
+    return {"slug": name, "title": name, "about": name, "caption": "x", "players": list(players), "names": [], "beats": [{"text": "¿Y tú?", "viz": {"kind": "shout"}}]}
 
 
 @pytest.fixture
@@ -183,6 +183,14 @@ def test_an_empty_slot_is_not_tried_again_except_predictions(cloud):
         slots[k] = (*slots[k][:2], {fake(k, None): 1})
     assert [tiktok.send(_at(h)) for h in (19, 20, 22, 23)] == [0, 0, 0, 0]
     assert asked.count("dato") == 2 and asked.count("previa") == 4  # una vez con cada descanso; la previa, en cada pasada
+
+
+def test_the_web_shows_up_every_other_day_before_the_last_question(cloud):
+    calls = cloud[4]
+    assert [tiktok.send(_at(15, day=d)) for d in (19, 20)] == [1, 1]
+    kinds = [[b["viz"]["kind"] for b in json.loads(c["inputs"]["guion"])["beats"]] for _, c in calls]
+    assert sorted(kinds) == [["shout"], ["web", "shout"]]
+    assert tiktok.with_web(_guion_of(None, "x") | {"caption": "¿Lo tienes? 🏀 #NBA"})["caption"] == "¿Lo tienes? Más datos en gipsy365.pages.dev 🏀 #NBA"
 
 
 def test_recent_players_are_skipped_old_keys_too(cloud, monkeypatch):

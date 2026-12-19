@@ -340,6 +340,12 @@ def choose(n: Night, slot: str, used: dict[str, str]) -> dict | None:
     return None
 
 
+def with_web(guion: dict) -> dict:
+    """La mención a la web, justo antes de la pregunta final."""
+    *beats, last = guion["beats"]
+    return guion | {"beats": [*beats, either(WEB_LINES, "green", "wink", WEB), last], "caption": guion["caption"].replace(" 🏀", f" {WEB_TEXT} 🏀", 1)}
+
+
 def send(now: datetime | None = None) -> int:
     """Lanza el vídeo de la franja que toca, una vez. Solo en la nube (GITHUB_REPOSITORY)."""
     now = now or datetime.now(UTC)
@@ -360,6 +366,8 @@ def send(now: datetime | None = None) -> int:
         guion = choose(n, slot, {k[3] if len(k) == 5 else "rage": k[1] for k in sorted(done)})
         if guion is None and slot == "previa":
             return 0  # puede salir una predicción más tarde
+        if guion and slot == "jugador" and madrid.toordinal() % 2:  # con lo que ya sale en las predicciones, uno de cada cuatro vídeos
+            guion = with_web(guion)
         name, players = (guion["format"], guion["players"]) if guion else ("nada", [])
         if guion:
             httpx.post(f"https://api.github.com/repos/{repo}/actions/workflows/tiktok.yml/dispatches", timeout=30,
