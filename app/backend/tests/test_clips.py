@@ -157,23 +157,38 @@ def test_final_is_told_with_the_basket_that_put_them_ahead(league, monkeypatch):
     assert clips.thriller(_night(league)) is None
 
 
-def test_who_am_i_works_any_day_and_tells_the_team_last(league, monkeypatch):
-    card = {"id": "10", "displayName": "Jalen Suggs", "jersey": "4", "height": 80.0, "dateOfBirth": "1999-02-28T08:00Z", "birthPlace": {"country": "Slovenia"}}
-    monkeypatch.setattr(clips.espn_nba, "_get", lambda path, **kw: {"athletes": [card]})
+def _card(id_, name, num, country="USA", height=78.0, **more):
+    return {"id": str(id_), "displayName": name, "jersey": num, "height": height, "dateOfBirth": "1999-02-28T08:00Z", "birthPlace": {"country": country}, **more}
+
+
+def _clue_lines(g):
+    return [b["text"] for b in g["beats"] if b["viz"]["kind"] == "clue"]
+
+
+def test_who_am_i_goes_from_hard_to_what_only_he_has(league, monkeypatch):
+    me = _card(10, "Jalen Suggs", "77", "Slovenia")
+    people = [me, *(_card(100 + i, f"Otro {i}", "4") for i in range(20))]
+    monkeypatch.setattr(clips.espn_nba, "_get", lambda path, **kw: {"athletes": people})
     league.player(10, "Jalen Suggs", 2)
     _season(league, 10, 2, 1, [30, 28, 26, 31, 29, 46, 30, 28], first=1, reb=8, ast=7)
     seen = set()
-    for week in (0, 3):
-        g = clips.who_am_i(clips.Night(league.s, TODAY + timedelta(days=week)))
-        said = _texts(g)
-        assert not re.search("anoche|ayer|hoy", " ".join(said), re.I) and [b["viz"]["n"] for b in g["beats"] if b["viz"]["kind"] == "clue"] == [1, 2, 3, 4, 5]
-        assert said[4:6] == ["Cuarta. Llevo el número 4.", "Y la última. Juego en los Bulls."] and not any("Bulls" in x or "Suggs" in x for x in said[:5])
-        seen |= set(said)
-    assert "Segunda. Mi mejor partido de la temporada: 46 puntos." in seen or "Tercera. Mi mejor partido de la temporada: 46 puntos." in seen
-    card["jersey"] = ""  # sin dorsal falta una pista: otro jugador, o nada
+    for day in range(4):
+        g = clips.who_am_i(clips.Night(league.s, TODAY + timedelta(days=day)))
+        clues = _clue_lines(g)
+        assert len(clues) == 5 and not re.search("anoche|ayer|hoy", " ".join(_texts(g)), re.I)
+        assert clues[3:] == ["Cuarta. Soy de los poquísimos de la NBA que nacieron en Eslovenia.", "Y la última. Llevo el número 77, que casi nadie lleva."]
+        assert not any("Bulls" in c for c in clues)  # con el 77 y Eslovenia, el equipo sobra
+        seen.add(tuple(clues))
+    assert len(seen) > 1  # no siempre las mismas pistas
+    me |= {"jersey": "4", "birthPlace": {"country": "USA"}}
+    clues = _clue_lines(clips.who_am_i(_night(league)))
+    assert clues[4] == "Y la última. Juego en los Bulls." and "Llevo el número 4." in clues[3]
+    me["jersey"] = ""  # sin dorsal falta una pista: otro jugador, o nada
     assert clips.who_am_i(_night(league)) is None
-    assert clips._body(card)[0] == "Mido 2 metros y 3 centímetros, y nací en 1999."
-    assert clips._body(card | {"height": 77})[0] == "Mido 1 metro y 96, y nací en 1999."
+
+
+def test_height_is_said_as_people_say_it():
+    assert [clips._tall({"height": h}) for h in (80, 77, 78.74)] == ["2 metros y 3 centímetros", "1 metro y 96", "2 metros justos"]
 
 
 def test_every_format_survives_an_empty_night(league):

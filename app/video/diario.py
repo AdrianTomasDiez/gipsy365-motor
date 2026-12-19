@@ -7,7 +7,8 @@
 
 El guion llega con los datos ya puestos (app/backend/bet321/notify/tiktok.py). Aquí una IA gratuita le da otra forma a las
 frases, pero solo puede tocar las palabras de relleno (FILLER): la que cambie algo más se queda como estaba. Cada vídeo guarda su guion
-y su borrador en tiktok-<mensaje de Discord>.json, en la release "db": así se puede hacer otro de cualquiera sin tocar los demás.
+y su borrador en tiktok-<mensaje de Discord>.json, en la release "db". «Otro» no borra nada: las versiones de un vídeo comparten `group`
+(el mensaje de la primera) y, al publicar una, se van las demás.
 """
 import json, os, random, re, subprocess, sys, time, unicodedata
 from pathlib import Path
@@ -18,7 +19,6 @@ import publicar
 import tiktok
 
 SLUG = Path("out/auto.json")
-KEEP = 36 * 3600  # lo que se guarda un vídeo sin publicar; después se borran su borrador y su ficha
 WRITERS = ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")  # si uno no va o llega a su tope gratis, el siguiente
 MAX_MB = 9  # Discord deja 10 MB por archivo a un bot
 FORBIDDEN = re.compile(publicar.BANNED.pattern + r"|gilipollas|cabr[oó]n|put[ao]|mierda|imb[eé]cil|idiota|subnormal|desgraciad|muerto|matar|racis", re.I)
@@ -132,6 +132,7 @@ def card(message: str) -> Path:
 
 
 def load(message: str) -> dict:
+    card(message).unlink(missing_ok=True)
     gh("download", "db", "-p", card(message).name, "-O", str(card(message)), "--clobber")
     return json.loads(card(message).read_text(encoding="utf-8")) if card(message).exists() else {}
 
@@ -151,20 +152,33 @@ def drop(message: str, post: str) -> None:
     gh("delete-asset", "db", card(message).name, "--yes")
 
 
-def born(message: str) -> float:
-    """Cuándo se mandó un mensaje: Discord lo lleva en el número."""
-    return (int(message) >> 22) / 1000 + 1420070400
+def cards() -> dict[str, dict]:
+    """{mensaje: ficha} de todos los vídeos sin publicar."""
+    r = subprocess.run(["gh", "release", "view", "db", "--json", "assets", "-q", ".assets[].name"], capture_output=True, text=True, check=True)
+    return {m: state for m in re.findall(r"^tiktok-(\d+)\.json$", r.stdout, re.MULTILINE) if (state := load(m))}
+
+
+def versions(found: dict[str, dict], message: str) -> list[str]:
+    """Los mensajes de todas las versiones del mismo vídeo, la primera delante."""
+    group = found.get(message, {}).get("group", message)
+    return sorted((m for m, state in found.items() if state.get("group", m) == group), key=int)
 
 
 def tidy() -> None:
-    """Los vídeos que nadie publicó en un día y medio."""
-    r = subprocess.run(["gh", "release", "view", "db", "--json", "assets", "-q", ".assets[].name"], capture_output=True, text=True, check=False)
-    for message in re.findall(r"^tiktok-(\d+)\.json$", r.stdout, re.MULTILINE):
-        if born(message) < time.time() - KEEP:
-            drop(message, load(message).get("post", ""))
+    """Los vídeos que ya han caducado sin publicarse."""
+    for message, state in cards().items():
+        if state["guion"]["start"] < time.time():
+            drop(message, state["post"])
 
 
-def make(guion: dict) -> None:
+def restore(message: str, state: dict) -> None:
+    """Devuelve los botones a un vídeo: el Worker los quita al pulsar y añade «⏳ …» al texto."""
+    text = discord("GET", f"{messages()}/{message}").get("content", "").split("\n\n⏳")[0]
+    if text:
+        discord("PATCH", f"{messages()}/{message}", {"content": text, "components": buttons(state["guion"]["start"], state["post"])})
+
+
+def make(guion: dict, group: str = "", number: int = 1) -> str:
     assert guion["start"] > time.time(), "este vídeo ya ha caducado"
     ready = write(guion)
     SLUG.write_text(json.dumps(ready, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -184,16 +198,23 @@ def make(guion: dict) -> None:
                     f"{int(MAX_MB * 8000 / seconds) - 160}k", "-maxrate", f"{int(MAX_MB * 8000 / seconds) - 100}k", "-bufsize", "2M", "-c:a", "aac", "-b:a", "96k",
                     str(small)], check=True, shell=tiktok.ON_PC)  # fmt: skip
     post = publicar.draft(str(SLUG))
-    sent = discord("POST", messages(), {"content": f"🎬 **{guion.get('title', 'TIKTOK DE HOY')}** · {guion['about']}\n{ready['caption']}\n\n-# Míralo con sonido. «Otro» hace uno distinto con los mismos "
-                                                   f"datos (unos minutos). Se puede publicar hasta <t:{guion['start']}:f>", "components": buttons(guion["start"], post)}, small)  # fmt: skip
-    save(sent["id"], {"guion": guion, "post": post})
+    sent = discord("POST", messages(), {"content": f"🎬 **{guion.get('title', 'TIKTOK DE HOY')}** · {guion['about']}{f' · versión {number}' if number > 1 else ''}\n{ready['caption']}\n\n"
+                                                   f"-# Míralo con sonido. «Otro» hace una versión más y guarda esta; al publicar una, se borran las demás. Se puede publicar hasta <t:{guion['start']}:f>", "components": buttons(guion["start"], post)}, small)  # fmt: skip
+    save(sent["id"], {"guion": guion, "post": post, "group": group or sent["id"], "number": number})
+    return sent["id"]
 
 
 def publish(post: str, message: str) -> None:
     assert re.fullmatch(r"[0-9a-f]{24}", post) and message.isdigit(), "botón raro"
+    found = cards()  # antes de publicar: si esto falla, aún no ha pasado nada
     done = publicar.publish(post)
     if done["status"] == "sent":
+        drop(message, "")  # sin ficha no pueden volver los botones: así no se publica dos veces
         discord("PATCH", f"{messages()}/{message}", {"content": f"✅ **Publicado en TikTok:** {done['externalLink'] or 'lo verás en tu perfil'}", "components": []})
+        for other in versions(found, message):  # publicada una, las demás versiones sobran
+            if other != message:
+                drop(other, found[other]["post"])
+                discord("DELETE", f"{messages()}/{other}")
     else:
         why = (done.get("error") or {}).get("message") or "Buffer sigue en ello, mira tu perfil dentro de un rato"
         discord("POST", messages(), {"content": f"⚠️ No consta como publicado: {why[:300]}"})
@@ -206,7 +227,8 @@ if __name__ == "__main__":
     assert not keeps("Llevaba 10 justos.", "Llevaba 11 justos.", []) and not keeps("Hoy voy con Goga Bitadze.", "Hoy voy con Goga.", ["Goga Bitadze"])
     assert not keeps("Y encima su equipo ganó.", "Y encima su equipo ganó por tres.", []) and not keeps("No pasa de 10.", "Mi pick: no pasa de 10.", [])
     assert not keeps("Acabé con 35 puntos.", "Acabé con 35 puntos, bueno.", [])
-    assert 1797600000 < born("1584000000000000000") < 1799000000
+    three = {"5": {"group": "5"}, "9": {"group": "5"}, "7": {}, "12": {"group": "5"}}
+    assert versions(three, "9") == versions(three, "5") == ["5", "9", "12"] and versions(three, "7") == ["7"]
     action = sys.argv[1]
     message = os.environ.get("MESSAGE", "")
     assert not message or message.isdigit(), "mensaje raro"
@@ -214,17 +236,24 @@ if __name__ == "__main__":
         make(json.loads(os.environ["GUION"]))
         tidy()
     elif action == "again":
-        old = load(message)
-        assert old, "no encuentro los datos de ese vídeo"
-        make(old["guion"])
-        drop(message, old["post"])
-        discord("DELETE", f"{messages()}/{message}")
+        found = cards()
+        assert message in found, "no encuentro los datos de ese vídeo"
+        old, same = found[message], versions(found, message)
+        new = make(old["guion"], same[0] if "group" not in old else old["group"], max(found[m].get("number", 1) for m in same) + 1)
+        if load(message):
+            restore(message, old)
+        else:  # mientras se hacía se ha publicado otra versión: esta ya no pinta nada
+            drop(new, load(new)["post"])
+            discord("DELETE", f"{messages()}/{new}")
     elif action == "publish":
         publish(os.environ["POST"], message)
     elif action == "failed":
-        state = {"guion": json.loads(os.environ["GUION"]), "post": ""} if os.environ.get("GUION") else load(message) if message else {}
+        old = load(message) if message else {}
+        if old:  # el vídeo sigue ahí: se le devuelven los botones para probar otra vez
+            restore(message, old)
+        state = old or ({"guion": json.loads(os.environ["GUION"]), "post": ""} if os.environ.get("GUION") else {})
         about = f" ({state['guion']['about']})" if state else ""
-        sent = discord("POST", messages(), {"content": f"⚠️ Este TikTok ha fallado{about}. Prueba otra vez con el botón; si sigue igual, díselo a Claude.",
-                                            "components": buttons(state["guion"]["start"], state["post"]) if state else []})  # fmt: skip
-        if state:
+        sent = discord("POST", messages(), {"content": f"⚠️ Este TikTok ha fallado{about}. Prueba otra vez con {'su' if old else 'el'} botón; si sigue igual, díselo a Claude.",
+                                            "components": buttons(state["guion"]["start"], "") if state and not old else []})  # fmt: skip
+        if state and not old:
             save(sent["id"], state)  # para que el botón «Otro» de este aviso sepa qué vídeo repetir

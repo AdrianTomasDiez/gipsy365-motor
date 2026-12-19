@@ -6,6 +6,7 @@ Las frases con `options` son formas de decir lo mismo; se elige una al azar al m
 """
 
 import logging
+import random
 import re
 from datetime import UTC, date, datetime, timedelta
 from functools import cached_property
@@ -193,6 +194,11 @@ class Night:
 
     def _team(self, pid: int) -> Team:
         return self.teams[self.logs[pid][0]["team"] if pid in self.logs else self.player(pid).team_id]
+
+    @cached_property
+    def league(self) -> list[dict]:
+        """Las fichas de ESPN de todos los equipos (30 peticiones: solo lo piden los de adivinar)."""
+        return list({c["id"]: c for team in self.teams.values() for c in self.roster(team).values()}.values())
 
     def card(self, pid: int) -> dict:
         """Su ficha de ESPN: dorsal, altura, dónde nació… Vacía si no lo encuentra."""
@@ -784,14 +790,56 @@ def _quiz(clues: list[tuple[str, list[str]]]) -> list[dict]:
             for i, (text, lines) in enumerate(clues)]  # fmt: skip
 
 
-def _body(card: dict) -> tuple[str, list[str]]:
-    cm, year = whole(card["height"] * 2.54), card["dateOfBirth"][:4]
-    tall = f"{cm // 100} metro{'s' * (cm >= 200)}" + (f" y {cm % 100}" + " centímetros" * (cm % 100 < 10) if cm % 100 else " justos")
-    return f"Mido {tall}, y nací en {year}.", [f"{cm // 100},{cm % 100:02}", f"NACÍ EN {year}"]
+def _tall(card: dict) -> str:
+    cm = whole(card["height"] * 2.54)
+    return f"{cm // 100} metro{'s' * (cm >= 200)}" + (f" y {cm % 100}" + " centímetros" * (cm % 100 < 10) if cm % 100 else " justos")
+
+
+LEADS = {"pts": "más puntos meten", "reb": "más rebotes cogen", "ast": "más asistencias dan", "fg3m": "más triples meten", "blk": "más tapones ponen", "stl": "más balones roban"}
+
+
+def _clues(n: Night, pid: int) -> list[tuple[str, list[str]]]:
+    """Cinco pistas a su medida, de la que menos delata a la que más. Delata más lo que comparten menos jugadores de la liga:
+    Eslovenia o el 77 dicen Luka antes que los Lakers. Los números de la estadística casi nadie se los sabe: van delante."""
+    info, logs, league = n.card(pid), n.logs[pid], n.league
+    same = lambda f: sum(f(c) == f(info) for c in league)
+    pts, reb, ast, best = mean(logs), mean(logs, "reb"), mean(logs, "ast"), max(r["pts"] for r in logs)
+    cm, year, num, years = whole(info["height"] * 2.54), info["dateOfBirth"][:4], info["jersey"], (info.get("experience") or {}).get("years")
+    born = lambda c: (c.get("birthPlace") or {}).get("country")
+    height = [f"{cm // 100},{cm % 100:02}", "DE ALTURA"]
+    pool = [(60, f"Nací en {year}.", ["NACÍ EN", year]), (50, f"Esta temporada meto unos {whole(pts)} puntos por partido.", [f"{dec(pts)} PUNTOS", "POR PARTIDO"]),
+            (45, f"Mi mejor partido de la temporada: {best} puntos.", [f"{best} PUNTOS", "MI MEJOR PARTIDO"])]  # fmt: skip
+    if min(reb, ast) >= 3:
+        pool.append((55, f"Cojo unos {whole(reb)} rebotes y doy unas {whole(ast)} asistencias por partido.", [f"{whole(reb)} REBOTES", f"{whole(ast)} ASISTENCIAS"]))
+    if years and years >= 15:
+        pool.append((3 + same(lambda c: (c.get("experience") or {}).get("years")), f"Esta es mi temporada número {years} en la NBA.", [f"{years} TEMPORADAS", "EN LA NBA"]))
+    if (info.get("college") or {}).get("name"):
+        college = info["college"]["name"]
+        pool.append((35, f"Fui a la universidad de {college}.", ["UNIVERSIDAD:", college.upper()]))
+    regular = [p for p in n.logs if len(n.logs[p]) >= 0.7 * max(map(len, n.logs.values()))]
+    dice = random.Random(f"{n.day}{pid}")
+    if lead := [what for key, what in LEADS.items() if pid in sorted(regular, key=lambda p: -mean(n.logs[p], key))[:5]]:
+        what = dice.choice(lead)
+        pool.append((28, f"Soy de los que {what} de toda la liga.", ["DE LOS QUE", what.upper()]))
+    rare = same(lambda c: whole(c["height"] * 2.54) if c.get("height") else 0)
+    pool.append((3 + rare if cm >= 216 and rare <= 5 else 58, f"Mido {_tall(info)}.", height))
+    sure = [(min(40, 6 * (number := same(lambda c: c.get("jersey"))) // 5), f"Llevo el número {num}{', que casi nadie lleva' if number <= 6 else ''}.", ["LLEVO EL", num])]
+    if country := COUNTRIES.get(born(info)):
+        few = same(born)
+        sure.append((6 + few, f"{'Soy de los poquísimos de la NBA que nacieron' if few <= 3 else 'Nací'} en {country}.", ["NACÍ EN", country.upper()]))
+        pool.append((90, "No nací en Estados Unidos.", ["NO NACÍ EN", "ESTADOS UNIDOS"]))
+    giveaway = [c for c in pool if c[0] <= 9]
+    pool = [c for c in pool if c not in giveaway]
+    sure += giveaway
+    if min([*giveaway, *sure[1:]], default=(99,))[0] > 9:  # si ya hay algo que solo puede ser él, el equipo sobra
+        team = nick(n.teams[logs[0]["team"]])
+        sure.append((1, f"Juego en los {team}.", ["JUEGO EN LOS", team.upper()]))
+    sure = sorted(sure)[:4]
+    return [c[1:] for c in sorted(sure + dice.sample(pool, 5 - len(sure)), reverse=True)]
 
 
 def who_am_i(n: Night) -> dict | None:
-    """Cinco pistas y un muñeco en sombra; el equipo, solo en la última."""
+    """Cinco pistas y un muñeco en sombra."""
     stars = sorted((p for p in n.active(8) if mean(n.logs[p]) >= 22), key=lambda p: -mean(n.logs[p]))
     for i in range(len(stars)):  # cada vez uno, no siempre el que más mete
         pid = stars[(n.day.toordinal() + i) % len(stars)]
@@ -800,22 +848,12 @@ def who_am_i(n: Night) -> dict | None:
             break
     else:
         return None
-    name, logs, team = n.name(pid), n.logs[pid], nick(n.teams[n.logs[pid][0]["team"]])
-    pts, reb, ast, best = mean(logs), mean(logs, "reb"), mean(logs, "ast"), max(r["pts"] for r in logs)
-    scorer = (f"Esta temporada meto unos {whole(pts)} puntos por partido.", [f"{dec(pts)} PUNTOS", "POR PARTIDO"])
-    helper = (f"Esta temporada cojo unos {whole(reb)} rebotes y doy unas {whole(ast)} asistencias por partido.", [f"{whole(reb)} REBOTES", f"{whole(ast)} ASISTENCIAS"])
-    top = (f"Mi mejor partido de la temporada: {best} puntos.", [f"{best} PUNTOS", "MI MEJOR PARTIDO"])
-    country, college = COUNTRIES.get((info.get("birthPlace") or {}).get("country")), (info.get("college") or {}).get("name")
-    origin = (f"Nací en {country}.", ["NACÍ EN", country.upper()]) if country else (f"Fui a la universidad de {college}.", ["UNIVERSIDAD:", college.upper()]) if college else None
-    odd = n.day.toordinal() // 7 % 2  # las primeras cambian de un vídeo a otro
-    first = helper if odd and min(reb, ast) >= 3 else scorer
-    second, third = (_body(info), top) if odd or not origin else (top, origin)
-    clues = [first, second, third, (f"Llevo el número {info['jersey']}.", ["LLEVO EL", info["jersey"]]), (f"Juego en los {team}.", ["JUEGO EN LOS", team.upper()])]
+    name, pts = n.name(pid), mean(n.logs[pid])
     hidden = n.who(pid, hidden=True)
     beats = [
         either(["¿Quién soy? Cinco pistas. A ver si lo sacas antes de la última.", "Adivina el jugador. Cinco pistas, y cada una es más fácil."], "purple", "wink", dolls(hidden, title="¿QUIÉN SOY?"),
                "presentador de concurso, alegre y con mucha energía"),
-        *_quiz(clues),
+        *_quiz(_clues(n, pid)),
         beat("¿Lo tienes? Tres… dos… uno…", "purple", "wink", dolls(hidden, title="3… 2… 1…", still=True), fixed=True),
         beat(f"¡{name}! ¿Lo tenías?", "green", "hopeful", dolls(n.who(pid, pose="cheer", value=dec(pts), label="PUNTOS DE MEDIA"), title=f"¡{name.upper()}!"), fixed=True),
         shout([("¿Con qué pista lo has sacado? Dímelo en los comentarios.", ["¿CON QUÉ PISTA", "LO HAS SACADO?"]), ("¿Lo has sacado antes de la última? Sé sincero.", ["¿ANTES DE", "LA ÚLTIMA?"])], "purple", "wink"),
