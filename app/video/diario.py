@@ -6,11 +6,10 @@
   python diario.py failed    avisa en Discord de que el vídeo no ha salido
 
 El guion llega con los datos ya puestos (app/backend/bet321/notify/tiktok.py). Aquí una IA gratuita le da otra forma a las
-frases, y la que cambie un número, un nombre o lleve algo prohibido se queda como estaba. Lo del día (guion, borrador y
+frases, pero solo puede tocar las palabras de relleno (FILLER): la que cambie algo más se queda como estaba. Lo del día (guion, borrador y
 mensaje) se guarda en tiktok.json, en la release "db", para poder hacer otro o borrar el que no se usó.
 """
 import json, os, random, re, subprocess, sys, time, unicodedata
-from collections import Counter
 from pathlib import Path
 
 import httpx
@@ -18,18 +17,21 @@ import httpx
 import publicar
 import tiktok
 
-STATE, SLUG = Path("out/tiktok.json"), Path("guiones/auto.json")
+STATE, SLUG = Path("out/tiktok.json"), Path("out/auto.json")
 WRITERS = ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")  # si uno no va o llega a su tope gratis, el siguiente
 MAX_MB = 9  # Discord deja 10 MB por archivo a un bot
 FORBIDDEN = re.compile(publicar.BANNED.pattern + r"|gilipollas|cabr[oó]n|put[ao]|mierda|imb[eé]cil|idiota|subnormal|desgraciad|muerto|matar|racis", re.I)
-COUNTS = re.compile(r"\b(?:un[oa]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|veinte|treinta|cien|doble|triple|mitad)\b", re.I)
+# lo único que la IA puede poner o quitar. El 19/12/2026 cambió «¡y 11!» por «¡y mete 11!»: el número es el mismo y es mentira.
+# Nunca van aquí «no», «ni», «casi», verbos de jugar ni cantidades.
+FILLER = set("a ah ahora al asi aqui bueno chaval claro claramente con cuidado de digo dije eh el en encima entonces es eso ese este fijo hombre hoy la lo "
+             "me mi mira mirad mismo mucho muy ojito ojo oye para pero por porque pues que sabes si sumando tio toca un va vale vamos ver voy y ya yo".split())
 PROMPT = """Eres el guionista de un TikTok de NBA en español de España. Lo cuenta un aficionado joven, cabreado pero gracioso, como se
 lo contaría a un amigo en un bar: frases cortas, habladas, con chispa. Nada de locutor, nada de «brutal» ni «increíble».
 
 Te paso las frases del vídeo, en orden. Las que llevan [FIJA] no se tocan: están para que sepas qué viene antes y después.
 Reescribe las demás para que suenen más naturales y distintas cada día, sin cambiar lo que dicen:
-- Los mismos números, con cifras, ni uno más ni uno menos, y los nombres de jugadores y equipos tal cual.
-- No añadas ningún dato, causa ni opinión sobre el jugador que no esté en la frase.
+- Los mismos números, con cifras, y los mismos nombres, verbos y negaciones, en el mismo orden.
+- Solo puedes quitar, poner o cambiar coletillas de hablar: pues, mira, ojo, oye, tío, vale, eh, claro, bueno, que yo digo que…
 - Igual de largas o más cortas. Que enlacen entre ellas.
 - Sin insultos, sin tacos y sin nada de apuestas, cuotas, dinero ni casas.
 Devuelve todas las frases, también las fijas, en el mismo orden. En `say`, cómo se lee en español de España cada nombre propio
@@ -43,13 +45,10 @@ def plain(text: str) -> str:
 
 
 def keeps(old: str, new: str, names: list[str]) -> bool:
-    """¿La frase nueva dice lo mismo que la de los datos? Mismos números y nombres, parecida de larga y sin nada prohibido."""
-    counts = lambda t: Counter(re.findall(r"\d+", t))
-    parts = {w for n in names for w in plain(n).split()}
-    used = lambda t: {w for w in re.findall(r"[a-z'-]+", plain(t)) if w in parts}
-    said = lambda t: {w.lower() for w in COUNTS.findall(t)} - {"un", "una", "uno"}
-    return bool(counts(old) == counts(new) and used(old) == used(new) and said(new) <= said(old) and 2 <= len(new.split())
-                and len(new) <= len(old) * 1.4 + 12 and not FORBIDDEN.search(new) and not re.search(r"[<>\[\]#*_\n]", new))  # fmt: skip
+    """¿La frase nueva dice lo mismo que la de los datos? Las palabras que no son de relleno, las mismas y en el mismo orden."""
+    filler = FILLER - {w for n in names for w in plain(n).split()}  # «da» o «de» pueden ser parte de un nombre
+    facts = lambda t: [w for w in re.findall(r"[a-z0-9]+(?:['-][a-z0-9]+)*", plain(t)) if w not in filler]
+    return bool(facts(old) == facts(new) and len(new) <= len(old) * 1.4 + 12 and not FORBIDDEN.search(new) and not re.search(r"[<>\[\]#*_\n]", new))  # fmt: skip
 
 
 def ask(lines: list[str]) -> dict:
@@ -171,7 +170,8 @@ def publish(post: str, message: str) -> None:
 
 if __name__ == "__main__":
     Path("out").mkdir(exist_ok=True)
-    assert keeps("Y a falta de 7 minutos llevaba 10 justos.", "Quedan 7 minutos y lleva 10 justitos.", [])
+    assert keeps("Y a falta de 7 minutos llevaba 10 justos.", "Pues mira, a falta de 7 minutos llevaba 10 justos.", [])
+    assert not keeps("Va, tiro libre... ¡y 11!", "Va, tiro libre... ¡y mete 11!", []) and not keeps("Digo que no pasa de 30.", "Digo que pasa de 30.", [])
     assert not keeps("Llevaba 10 justos.", "Llevaba 11 justos.", []) and not keeps("Hoy voy con Goga Bitadze.", "Hoy voy con Goga.", ["Goga Bitadze"])
     assert not keeps("Y encima su equipo ganó.", "Y encima su equipo ganó por tres.", []) and not keeps("No pasa de 10.", "Mi pick: no pasa de 10.", [])
     action = sys.argv[1]
