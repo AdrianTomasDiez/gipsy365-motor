@@ -2,6 +2,7 @@ import json
 import re
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 from sqlalchemy import select
 
@@ -203,6 +204,22 @@ def test_recent_players_are_skipped_old_keys_too(cloud, monkeypatch):
     tiktok.send(_at(22))
     assert seen[0] == ({10, 11, 12}, {"burst": "2026-12-10", "recap": "2026-12-17", "rage": "2026-12-18"})
     assert seen[1][0] == {11}  # en las predicciones descansan menos
+
+
+def test_channel_keeps_only_what_can_still_be_published(monkeypatch):
+    now = datetime(2026, 12, 20, 12, tzinfo=UTC)
+    ago = lambda **kw: (now - timedelta(**kw)).isoformat()
+    video = lambda mid, ends: {"id": mid, "content": "🎬 x", "timestamp": ago(days=2), "author": {"bot": True},
+                               "components": [{"components": [{"custom_id": f"tt:ok:{int((now + timedelta(hours=ends)).timestamp())}:{'a' * 24}"}]}]}  # fmt: skip
+    text = lambda mid, content, **kw: {"id": mid, "content": content, "timestamp": ago(days=3), "edited_timestamp": ago(**kw), "author": {"bot": True}}
+    messages = [video("vale", 5), video("caducado", -1), text("recien", "✅ **Publicado", minutes=20), text("publicado", "✅ **Publicado", hours=2),
+                text("en marcha", "🎬 x\n\n⏳ Publicando", hours=3), text("aviso", "⚠️ Este TikTok ha fallado", days=2),
+                text("persona", "hola", days=9) | {"author": {}}]  # fmt: skip
+    gone = []
+    monkeypatch.setenv("DISCORD_TIKTOK_CHANNEL", "7")
+    monkeypatch.setattr(tiktok.discord, "_bot", lambda method, path: gone.append(path.split("/")[-1]) or httpx.Response(204) if method == "DELETE"
+                        else httpx.Response(200, json=messages))  # fmt: skip
+    assert tiktok.clean(now) == 3 and gone == ["caducado", "publicado", "aviso"]
 
 
 def test_real_formats_never_say_what_tiktok_forbids():

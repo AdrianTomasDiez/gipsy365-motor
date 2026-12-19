@@ -21,7 +21,7 @@ from sqlalchemy import select
 
 from bet321.db import SessionLocal
 from bet321.models import AlertSent, Game, PickLog, Player, Team
-from bet321.notify import alerts, buffer, card, clips, x_replies
+from bet321.notify import alerts, buffer, card, clips, discord, x_replies
 from bet321.notify.clips import (
     Night,
     beat,
@@ -375,6 +375,24 @@ def send(now: datetime | None = None) -> int:
                        json={"ref": "main", "inputs": {"action": "make", "guion": json.dumps(guion, ensure_ascii=False)}}).raise_for_status()  # fmt: skip
         alerts._store(s, "TIKTOK", [f"tiktok:{madrid.date()}:{slot}:{name}:{'-'.join(map(str, players))}"])
     return int(guion is not None)
+
+
+def _spent(m: dict, now: datetime) -> bool:
+    """Si un mensaje del canal ya no sirve: publicado hace una hora, caducado sin publicar o un aviso de ayer."""
+    if ends := [int(b["custom_id"].split(":")[2]) for row in m.get("components", []) for b in row["components"] if b.get("custom_id", "").startswith("tt:")]:
+        return max(ends) < now.timestamp()  # con el partido empezado, el Worker ya no deja publicarlo
+    age = now - datetime.fromisoformat(m.get("edited_timestamp") or m["timestamp"])
+    return age > (timedelta(hours=1) if m["content"].startswith("✅") else timedelta(days=1))
+
+
+def clean(now: datetime | None = None) -> int:
+    """Deja en 🎬・tiktok solo los vídeos que aún se pueden publicar. Las otras versiones las quita app/video/diario.py al publicar una."""
+    now, channel = now or datetime.now(UTC), os.environ.get("DISCORD_TIKTOK_CHANNEL")
+    r = channel and discord._bot("GET", f"/channels/{channel}/messages?limit=100")
+    if not r or not r.is_success:
+        return 0
+    old = [m["id"] for m in r.json() if m["author"].get("bot") and _spent(m, now)]
+    return sum(bool(d and d.is_success) for d in (discord._bot("DELETE", f"/channels/{channel}/messages/{mid}") for mid in old))
 
 
 def _of_last_night(s, n: Night) -> list[Game]:

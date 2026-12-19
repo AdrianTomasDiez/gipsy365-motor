@@ -139,10 +139,12 @@ def test_guide_once_a_night_and_again_if_a_pick_is_withdrawn(monkeypatch):
     assert x_replies.send_guide(NOW - timedelta(hours=1)) == 0  # 18:00: aún no
     assert x_replies.send_guide(NOW) == 1 and x_replies.send_guide(NOW + timedelta(minutes=2)) == 0  # 19:00, una vez
     body, images, searches = sent[0]
-    assert body.count("```") == 4 and images == [] and len(body) < 2000  # Warm sale una vez aunque tenga dos picks
+    assert body.count("```") == 8 and images == [] and len(body) < 2000  # Warm sale una vez aunque tenga dos picks
     assert "Yo esta noche voy con Mild, más de 19,5 puntos. Ha llegado a 20 en los últimos 10 y está a 1,90 en b" in body
     assert "A mí esta noche me gusta Warm, más de 15,5 puntos" in body
-    assert [label for label, _ in searches] == ["Piden picks", "Bajas de hoy", "GSW–LAL"]
+    assert "Ojo esta noche con Mild, ha llegado a 20 puntos en los últimos 10" in body
+    assert [label for label, _ in searches] == ["Tipsters NBA", "Medios NBA", "Piden picks", "Bajas de hoy", "GSW–LAL"]
+    assert searches[1][1].startswith("(from:NBAspain OR from:") and all(len(discord.x_search(q)) <= 512 for _, q in searches)  # tope de Discord
     with SessionLocal() as s:
         s.get(PickLog, 1).withdrawn_at = datetime(2026, 12, 13, 19)
         s.commit()

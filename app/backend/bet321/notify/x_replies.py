@@ -36,6 +36,11 @@ STREAK_OF, STREAK_MIN = 10, 7  # racha del día: cumple en 7 de sus últimos 10 
 STREAK_REPEAT_DAYS = 3
 GUIDE_FROM, GUIDE_LAST, GUIDE_PICKS, GUIDE_GAMES = 19, 21, 3, 4  # horas de Madrid: a las 21 sale aunque no haya picks
 
+# cuentas a las que responder (Proyecto/Plan de marketing.md, miradas una a una el 17/12/2026); las que ya nos siguen, delante
+TIPSTERS = ("Makarrismo", "NbaGreenBet", "zonatipsterNBA", "danicrack18_", "PelonPickShow", "EVStrategyHub", "EltitoGrama", "DonMiicky",
+            "ElTiteAnalista", "SoyCharlyPicks", "melvonijr", "bucketsbase")  # fmt: skip
+MEDIA = ("NBAspain", "GIGANTESbasket", "nbamaniacs", "hispanosnba", "NBALatam")
+
 # como los llama todo el mundo
 NICKNAMES = {"Giannis Antetokounmpo": "Giannis", "Luka Dončić": "Luka", "LeBron James": "LeBron",
              "Victor Wembanyama": "Wemby", "Shai Gilgeous-Alexander": "Shai"}  # fmt: skip
@@ -277,13 +282,24 @@ def streak_detail(name: str, stat: str, side: str, line: float, season: list[flo
     return f"{plain_name(name).split()[-1]} {' y '.join(why)}." if why else ""
 
 
+def _done(side: str, line: float, hits: int) -> tuple[str, str]:
+    """("ha llegado a", "7 de los últimos 10"), o ("no ha pasado de", "los últimos 10")."""
+    return "no ha pasado de" if side == "under" else "ha llegado a", f"{hits} de los últimos {STREAK_OF}" if hits < STREAK_OF else f"los últimos {STREAK_OF}"
+
+
+def fact_text(name: str, stat: str, side: str, line: float, hits: int, when: str, turn: int) -> str:
+    """Para un tuit que habla de ese partido o de ese jugador: solo el dato, sin cuota."""
+    who, (did, span), much = NICKNAMES.get(name) or plain_name(name), _done(side, line, hits), _amount(stat, side, line)[0]
+    return (f"Ojo {when} con {who}, {did} {much} en {span}", f"{who} {did} {much} en {span}, yo {when} me fijaría en él",
+            f"Yo {when} estaría atento a {who}. En {span} {did} {much}")[turn % 3]  # fmt: skip
+
+
 def asked_text(name: str, stat: str, side: str, line: float, hits: int, when: str, price: str, turn: int) -> str:
     """Para quien pide un pick. turn: para que las frases de la guía no empiecen igual."""
-    span = f"{hits} de los últimos {STREAK_OF}" if hits < STREAK_OF else f"los últimos {STREAK_OF}"
-    did = "No ha pasado de" if side == "under" else "Ha llegado a"
+    did, span = _done(side, line, hits)
     start = (f"Yo {when} voy con", f"A mí {when} me gusta", f"Para {when} yo miraría a")[turn % 3]
     return (f"{start} {NICKNAMES.get(name) or plain_name(name)}, {pick_words(stat, side, line)}. "
-            f"{did} {goal(side, line)} en {span} y está a {price}")  # fmt: skip
+            f"{did.capitalize()} {goal(side, line)} en {span} y está a {price}")  # fmt: skip
 
 
 def send_guide(now: datetime | None = None) -> int:
@@ -311,15 +327,21 @@ def send_guide(now: datetime | None = None) -> int:
         top = list({p[0].player_id: p for p in reversed(best_picks(s, now))}.values())[::-1][:GUIDE_PICKS]
         if not games or (not top and madrid.hour < GUIDE_LAST):
             return 0
-        body = ("📋 **Guía para responder hoy** · 10 minutos, 5 o 6 respuestas\n"
-                "1. **Piden picks:** dales uno de los de abajo.\n"
-                "2. **Bajas de hoy:** di a quién le viene bien. Si encaja con un pick, tienes su mensaje 🚑 en este canal.\n"
-                "3. **Partidos:** opina como aficionado, sin pick. Que sea la mayoría.")  # fmt: skip
+        body = ("📋 **A quién responder hoy** · 10 minutos, 5 respuestas (los botones 🔎 abren sus tuits, lo último primero)\n"
+                f"1. **Tipsters NBA:** de mil a 35 mil seguidores, ahí tu respuesta se ve. Primero los que ya te siguen: {TIPSTERS[0]} y {TIPSTERS[1]}.\n"
+                "2. **Piden picks:** dales uno de los de abajo.\n"
+                "3. **Bajas de hoy:** di a quién le viene bien. Si encaja con un pick, tienes su mensaje 🚑 aquí.\n"
+                "4. **Medios NBA:** solo tuits de hace menos de 30 minutos; después hay cientos de respuestas.\n"
+                "**El tuit bueno:** de hace menos de 2 horas y con pocas respuestas. **La tuya:** una frase, sin enlaces y nunca igual dos veces. "
+                "Si te contestan, sigue tú la charla.")  # fmt: skip
         if top:
-            body += "\n\n**Si te piden un pick** (cambia alguna palabra cada vez):\n" + "\n".join(
-                f"```\n{asked_text(s.get(Player, lg.player_id).name, lg.stat, lg.side, lg.line, hits, when_of(g), price_words(s, lg, now), i)}\n```"
-                for i, (lg, g, _, hits) in enumerate(top))  # fmt: skip
-        searches = [("Piden picks", "(pick OR picks OR apuesta OR apuestas OR pronóstico) nba ? lang:es -filter:links -filter:replies"),
+            names = [(s.get(Player, lg.player_id).name, lg, when_of(g), hits) for lg, g, _, hits in top]
+            block = lambda title, lines: f"\n\n**{title}**\n" + "\n".join(f"```\n{x}\n```" for x in lines)
+            body += block("Si el tuit va de su partido", [fact_text(n, lg.stat, lg.side, lg.line, hits, w, i) for i, (n, lg, w, hits) in enumerate(names)])
+            body += block("Si te piden un pick", [asked_text(n, lg.stat, lg.side, lg.line, hits, w, price_words(s, lg, now), i) for i, (n, lg, w, hits) in enumerate(names)])
+        latest = lambda accounts: f"({' OR '.join(f'from:{a}' for a in accounts)}) -filter:replies"
+        searches = [("Tipsters NBA", latest(TIPSTERS)), ("Medios NBA", latest(MEDIA)),
+                    ("Piden picks", "(pick OR picks OR apuesta OR apuestas OR pronóstico) nba ? lang:es -filter:links -filter:replies"),
                     ("Bajas de hoy", '(baja OR descartado OR lesión OR "no jugará") nba lang:es -filter:replies')]  # fmt: skip
         for g in list({g.id: g for g in [*(p[1] for p in top), *games]}.values())[:GUIDE_GAMES]:  # primero, los de esos picks
             home, away = s.get(Team, g.home_team_id), s.get(Team, g.away_team_id)

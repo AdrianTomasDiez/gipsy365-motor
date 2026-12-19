@@ -516,6 +516,11 @@ def delete_message(url: str, message_id: str, thread_id: str | None = None) -> b
 TWEETED = {"type": 1, "components": [{"type": 2, "style": 3, "label": "Ya tuiteado", "emoji": {"name": "✅"}, "custom_id": "tweeted"}]}
 
 
+def x_search(query: str) -> str:
+    """La búsqueda en X, con lo último primero."""
+    return f"https://x.com/search?{urlencode({'q': query, 'f': 'live'})}"
+
+
 def send_tweet(url: str, content: str, images: list[tuple[str, bytes]], searches: list[tuple[str, str]] = ()) -> str | None:
     """Como send_files, pero con el bot y el botón "Ya tuiteado" (un webhook no puede llevar botones): al pulsarlo, el
     Worker de Cloudflare borra el mensaje y en el canal solo queda lo que falta por tuitear. Devuelve el id o None.
@@ -524,8 +529,7 @@ def send_tweet(url: str, content: str, images: list[tuple[str, bytes]], searches
         return None
     buttons = list(TWEETED["components"])
     for label, query in searches:
-        link = f"https://x.com/search?{urlencode({'q': query, 'f': 'live'})}"
-        buttons.append({"type": 2, "style": 5, "label": label, "emoji": {"name": "🔎"}, "url": link})
+        buttons.append({"type": 2, "style": 5, "label": label, "emoji": {"name": "🔎"}, "url": x_search(query)})
     rows = [{"type": 1, "components": buttons[i : i + 5]} for i in range(0, len(buttons), 5)]  # Discord: 5 por fila
     body = {"content": content, "components": rows} | ({"flags": SILENT} if quiet() else {})
     files = {f"files[{i}]": (name, data, "image/png") for i, (name, data) in enumerate(images)}
