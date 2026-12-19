@@ -348,7 +348,7 @@ def send(now: datetime | None = None) -> int:
     if not slot or not repo or not os.environ.get("BUFFER_API_KEY"):
         return 0
     with SessionLocal() as s:
-        # tiktok:<día>:<franja>:<formato>:<jugadores>; hasta el 19/12/2026, tiktok:<día>:<jugador>:<pick>
+        # tiktok:<día>:<franja>:<formato>:<jugadores>; hasta el 19/12/2026, tiktok:<día>:<jugador>:<pick>, siempre del enfadado (rage)
         done = [k.split(":") for k in s.scalars(select(AlertSent.key).where(AlertSent.key.like("tiktok:%")))]
         if any(k[1:3] == [f"{madrid.date()}", slot] for k in done):
             return 0
@@ -357,7 +357,7 @@ def send(now: datetime | None = None) -> int:
         n = Night(s, now, recent)
         if slot != "previa" and madrid.hour < 13 and any(g.home_score is None for g in _of_last_night(s, n)):
             return 0  # aún falta algún resultado
-        guion = choose(n, slot, {k[3]: k[1] for k in sorted(done) if len(k) == 5})
+        guion = choose(n, slot, {k[3] if len(k) == 5 else "rage": k[1] for k in sorted(done)})
         if guion is None and slot == "previa":
             return 0  # puede salir una predicción más tarde
         name, players = (guion["format"], guion["players"]) if guion else ("nada", [])

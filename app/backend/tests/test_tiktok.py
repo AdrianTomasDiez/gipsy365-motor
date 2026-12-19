@@ -193,7 +193,7 @@ def test_recent_players_are_skipped_old_keys_too(cloud, monkeypatch):
     s.commit()
     tiktok.send(_at(15))
     tiktok.send(_at(22))
-    assert seen[0] == ({10, 11, 12}, {"burst": "2026-12-10", "recap": "2026-12-17"})
+    assert seen[0] == ({10, 11, 12}, {"burst": "2026-12-10", "recap": "2026-12-17", "rage": "2026-12-18"})
     assert seen[1][0] == {11}  # en las predicciones descansan menos
 
 
