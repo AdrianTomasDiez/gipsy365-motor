@@ -60,7 +60,8 @@ jobs:
         if: inputs.action != 'publish'
         run: |
           npm ci --omit=dev --no-audit --no-fund
-          uv run --no-project --with httpx --with faster-whisper python diario.py "$ACTION"
+          # versiones fijas: con av 18 faster-whisper no abre el audio (19/12/2026)
+          uv run --no-project --with httpx --with requests --with faster-whisper==1.1.0 --with av==17.0.0 --with ctranslate2==4.7.1 python diario.py "$ACTION"
       - name: Avisar si falla
         if: failure()
         run: uv run --no-project --with httpx python diario.py failed
