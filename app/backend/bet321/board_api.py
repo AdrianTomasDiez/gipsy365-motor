@@ -196,6 +196,29 @@ def todays_picks(session: SessionDep):
     return out
 
 
+LIVE_WINDOW = timedelta(hours=12)
+
+
+@router.get("/live")
+def live(session: SessionDep):
+    """Página «En directo»: los partidos de las 12 h de antes y las 12 h de después que se pueden seguir en ESPN, y sus picks.
+    /api/picks deja de dar un pick en cuanto empieza su partido; aquí siguen, con su resultado cuando lo tengan. El marcador
+    y las estadísticas no van: los pide el navegador a ESPN."""
+    now = datetime.now(UTC)
+    since, until = tracking._naive(now - LIVE_WINDOW), tracking._naive(now + LIVE_WINDOW)
+    rows = session.execute(odds_api._games_query().where(Game.start_time.between(since, until))).all()
+    games = {g.id: odds_api._game(g, home, away) for g, home, away in rows if (g.external_ids or {}).get("espn")}
+    out = []
+    for lg in session.scalars(select(PickLog).where(PickLog.game_id.in_(games)).order_by(PickLog.sent_at)):
+        game = games[lg.game_id]
+        a = _sent_row(session, lg, [])
+        out.append({"id": lg.id, "game": _game(game), "player": a["player"], "title": a["title"], "market": lg.market,
+                    "label": a["label"], "stat": a["stat"], "side": lg.side, "line": lg.line, "bookmaker": lg.bookmaker,
+                    "price": lg.price, "units": lg.units, "result": lg.result, "vip": bool(lg.vip),
+                    "espn": _espn(session, a | {"game": game})})  # fmt: skip
+    return {"games": list(games.values()), "picks": out}
+
+
 @router.get("/bankroll")
 def bankroll(session: SessionDep):
     """Banca, balance y el historial de picks enviados (los más nuevos primero)."""

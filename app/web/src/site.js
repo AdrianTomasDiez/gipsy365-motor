@@ -47,6 +47,7 @@ export const VIEWS = {
   insights: ["Rachas e insights", "Rachas y datos de jugadores y equipos para los próximos partidos de NBA y fútbol."],
   props: ["Props de jugadores", "Todas las apuestas de jugadores con su cuota y cuántas veces se cumplen."],
   games: ["Partidos y cuotas", "Los partidos de los próximos 3 días y las cuotas de cada casa de apuestas española."],
+  live: ["Partidos en directo", "El marcador, el tiempo y cómo van nuestros picks en los partidos de NBA y fútbol que se están jugando."],
   value: ["Cuotas de valor y surebets", "Cuotas que pagan más de lo que deberían y surebets entre casas de apuestas."],
   players: ["Jugadores", "Busca un jugador: sus partidos, sus líneas y cuántas veces las supera."],
   news: ["Noticias y lesionados", "Últimas noticias y lesionados de NBA y fútbol."],

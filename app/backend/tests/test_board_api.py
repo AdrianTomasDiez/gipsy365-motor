@@ -114,3 +114,32 @@ def test_picks_are_the_sent_ones_with_sent_and_current_prices(client, session, m
     assert full["books"][0] | {"url": None} == {"bookmaker": "Winamax", "price": 1.8, "url": None,
                                                  "at": "2026-12-10T16:00:00+00:00"}  # fmt: skip
     assert bare["label"] == "+8,5 rebotes" and bare["rates"] == {} and bare["books"] == []  # sin fila: lo de PickLog
+
+
+def test_live_keeps_the_picks_of_started_games(client, session):
+    from bet321.models import Game, PickLog, Player, Team
+
+    session.add_all([Team(id=1, sport="nba", league="nba", name="A", short_name="A"),
+                     Team(id=2, sport="nba", league="nba", name="B", short_name="B")])
+    session.flush()
+    now = datetime.now(UTC)
+
+    def game(i, hours, espn="401"):
+        return Game(id=i, sport="nba", league="nba", home_team_id=1, away_team_id=2, start_time=now + timedelta(hours=hours),
+                    status="scheduled", external_ids={"espn": espn} if espn else {})
+
+    session.add_all([game(1, -1), game(2, -1, None), game(3, -13), game(4, 13), game(5, 3),
+                     Player(id=1, name="Luka", team_id=1, external_ids={"espn": "77"})])  # fmt: skip
+    session.flush()
+    log = {"sent_at": now, "game_id": 1, "sport": "nba", "side": "over", "line": 29.5, "bookmaker": "Winamax", "price": 1.9,
+           "prob": 0.6, "units": 1.0, "stake": 1.0}  # fmt: skip
+    session.add_all([PickLog(key="a", market="player_points", stat="pts", player_id=1, title="Luka · Más de 29.5", **log),
+                     PickLog(key="b", market="totals", player_id=None, title="Más de 29.5", result="win", vip=True, **log)])
+    session.commit()
+    assert client.get("/api/picks").json() == []  # ya ha empezado
+    live = client.get("/api/live").json()
+    assert [g["id"] for g in live["games"]] == [1, 5]  # con id de ESPN y a menos de 12 h
+    luka, total = live["picks"]
+    assert luka["espn"] == {"event": "401", "player": "77"} and luka["stat"] == "pts" and luka["label"] == "Más de 29.5"
+    assert luka["result"] is None and total["result"] == "win"
+    assert total["espn"]["bet"] == {"market": "totals", "side": "over", "line": 29.5}

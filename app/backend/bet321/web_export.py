@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
@@ -81,10 +82,21 @@ def vip_payload(picks: list[dict]) -> list[dict]:
     return [{"idx": i, "pick": p | {"stake": None}} for i, p in enumerate(picks) if p.get("vip")]
 
 
+def _vip_pending(p: dict) -> bool:
+    return bool(p.get("vip")) and p.get("result") is None
+
+
+def live_vip_payload(live: dict, now: str) -> list[dict]:
+    """Los VIP con el partido empezado, que ya no están en /api/picks: sin `idx`, porque no tienen sitio en la lista pública."""
+    return [{"idx": None, "pick": p} for p in live["picks"] if _vip_pending(p) and p["game"]["start_time"] <= now]
+
+
 def _public(url: str, body):
     """Quita tus datos (nombre, id de Discord, euros): la web pública solo enseña el historial del sistema."""
     if url == "/api/picks":
         return [_censor_vip_pick(p, i) if p.get("vip") else (p | {"stake": None}) for i, p in enumerate(body)]
+    if url == "/api/live":  # un VIP no se ve hasta que se sabe si ha entrado, como en el historial
+        return body | {"picks": [p for p in body["picks"] if not _vip_pending(p)]}
     if url == "/api/bankroll":
         return body | {
             "summary": None,
@@ -136,7 +148,9 @@ def export(out: Path) -> int:
             props[p["key"]] = p["game"]["sport"]
         if p["player"]:
             players.add(p["player"]["id"])
+    get("/api/live")
     vips = vip_payload(raw.get("/api/picks") or [])
+    vips += live_vip_payload(raw.get("/api/live") or {"picks": []}, datetime.now(UTC).isoformat())
     if not worker.vip_picks(vips):
         log.warning("web_export: no se pudieron mandar los %d picks VIP al Worker", len(vips))
     for s in SPORTS:

@@ -30,3 +30,16 @@ def test_public_export_hides_the_owner():
     assert out["picks"] == [{"id": 1, "stake": None, "profit": None, "placed": None, "units": 2}]
     assert out["system"] == {"units": 3.6}
     assert _public("/api/picks", [{"stake": 1.9, "units": 1}]) == [{"stake": None, "units": 1}]
+
+
+def test_live_hides_pending_vip_and_sends_it_to_vip_people():
+    from bet321.web_export import live_vip_payload
+
+    def pick(i, start, **kw):
+        return {"id": i, "game": {"start_time": start}, "vip": True, "result": None} | kw
+
+    past, future = "2026-12-19T20:00:00+00:00", "2026-12-19T23:00:00+00:00"
+    body = {"games": [], "picks": [pick(1, past), pick(2, future), pick(3, past, result="win"), pick(4, past, vip=False)]}
+    assert [p["id"] for p in _public("/api/live", body)["picks"]] == [3, 4]
+    # el que no ha empezado ya va en vip_payload (sale de /api/picks)
+    assert [(v["idx"], v["pick"]["id"]) for v in live_vip_payload(body, "2026-12-19T21:00:00+00:00")] == [(None, 1)]
