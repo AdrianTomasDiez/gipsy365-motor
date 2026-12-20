@@ -80,3 +80,13 @@ def own_bets() -> list[dict] | None:
 def ack_own_bets(rows: list[dict]) -> bool:
     """Marca en el Worker las apuestas propias ya guardadas (las que cambiaron entre medias se quedan pendientes)."""
     return not rows or _call("DELETE", "/own-bets", rows) is not None
+
+
+def own_legs() -> list[dict] | None:
+    """Apuestas pendientes subidas con captura, con sus selecciones (own_bets.track). None si no responde."""
+    return _call("GET", "/own-legs")
+
+
+def save_own_legs(rows: list[dict]) -> bool:
+    """Guarda las selecciones enlazadas y el resultado de las apuestas que han cambiado."""
+    return not rows or _call("PUT", "/own-legs", rows) is not None

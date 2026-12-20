@@ -314,6 +314,7 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(alerts.no_vip_notice)  # canal VIP de Telegram: avisa los días sin pick VIP
     sch._step(radar.send)  # lo que casi es pick: el Worker lo mira cada minuto
     sch._step(alerts.check_placed)  # ✅ en vivo y las que guardó el Worker con el PC apagado
+    sch._step(own_bets.track, now)  # las subidas con captura: enlazar sus partidos y poner el resultado, antes de pasarlas
     sch._step(own_bets.apply, now)  # apuestas propias del Worker, antes del panel que las enseña
     sch._step(alerts.update_panels)  # el panel de balance de cada uno, con lo que tiene en juego
     sch._step(bet_buttons.apply_edits, now)  # euros y cuota del botón, antes de subirlos a la web
