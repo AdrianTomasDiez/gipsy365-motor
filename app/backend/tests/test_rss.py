@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
 from pathlib import Path
 
 import httpx
@@ -102,6 +103,14 @@ def test_sync_news_no_duplicates(session, nba_data, fake_feeds):
     assert set(rows) == {"https://example.com/tatum-out", "https://example.com/alineacion"}
     assert rows["https://example.com/tatum-out"].kind == "injury"
     assert rows["https://example.com/alineacion"].kind == "lineup"
+
+
+def test_sync_news_waits_for_future_items(session, nba_data, monkeypatch):
+    soon = format_datetime(datetime.now(UTC) + timedelta(hours=5))
+    feed = f"<rss><item><title>Tatum, baja</title><link>https://example.com/luego</link><pubDate>{soon}</pubDate></item></rss>"
+    monkeypatch.setattr(rss, "FEEDS", [("marca", "nba", "https://ok.test/rss")])
+    monkeypatch.setattr(httpx.Client, "get", lambda self, url: httpx.Response(200, text=feed, request=httpx.Request("GET", url)))
+    assert rss.sync_news() == {"fetched": 1, "new": 0, "by_feed": {"marca/nba": 0}}
 
 
 def test_news_endpoint(session, nba_data):

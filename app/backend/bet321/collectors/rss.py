@@ -15,13 +15,12 @@ from bet321.players_api import _fold
 log = logging.getLogger(__name__)
 
 FEEDS = [
-    ("marca", "football", "https://e00-marca.uecdn.es/rss/futbol/primera-division.xml"),
-    ("marca", "nba", "https://e00-marca.uecdn.es/rss/baloncesto/nba.xml"),
+    ("marca", "football", "https://www.marca.com/rss/futbol/primera-division.xml"),
+    ("marca", "nba", "https://www.marca.com/rss/baloncesto/nba.xml"),
     ("as", "football", "https://feeds.as.com/mrss-s/pages/as/site/as.com/section/futbol/portada/"),
     ("as", "nba", "https://feeds.as.com/mrss-s/pages/as/site/as.com/section/baloncesto/subsection/nba/"),
     ("mundodeportivo", "football", "https://www.mundodeportivo.com/rss/futbol/fc-barcelona.xml"),
     ("mundodeportivo", "nba", "https://www.mundodeportivo.com/rss/baloncesto/nba.xml"),
-    ("espndeportes", "nba", "https://espndeportes.espn.com/espn/rss/nba/news"),
     ("nbamaniacs", "nba", "https://www.nbamaniacs.com/feed/"),
 ]
 MAX_AGE = timedelta(hours=48)
@@ -107,7 +106,7 @@ def find_entities(index: dict, title: str, summary: str = "") -> dict:
 
 
 def sync_news() -> dict:
-    cutoff = datetime.now(UTC) - MAX_AGE
+    now = datetime.now(UTC)
     result = {"fetched": 0, "new": 0, "by_feed": {}}
     with SessionLocal() as s, httpx.Client(headers={"User-Agent": "Gipsy365/0.1"}, timeout=20,
                                            follow_redirects=True) as http:
@@ -127,7 +126,7 @@ def sync_news() -> dict:
             seen |= set(s.scalars(select(News.url).where(News.url.in_([it["url"] for it in items]))))
             new = 0
             for it in items:
-                if it["published_at"] < cutoff or it["url"] in seen:
+                if not now - MAX_AGE <= it["published_at"] <= now or it["url"] in seen:  # Marca trae noticias con hora futura: a su hora
                     continue
                 entities = find_entities(indexes[sport], it["title"], it["summary"])
                 kind = keep(sport, it["title"], entities)
