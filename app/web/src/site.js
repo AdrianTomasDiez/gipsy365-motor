@@ -38,7 +38,7 @@ export function searchPlayers(players, search, limit) {
 // --- Página para buscadores y lectores sin JavaScript ---------------------------------------------------------
 // La web es una SPA: sin esto un bot solo ve <div id="root"></div>. El Worker pone título, descripción y el
 // contenido real dentro de #root; React (createRoot en main.tsx) lo sustituye al arrancar.
-const SITE_URL = "https://gipsy365.pages.dev";
+const SITE_URL = "https://gipsy365.com";
 const LEGAL = "Solo mayores de 18 años. Juega con responsabilidad.";
 
 // vista → [título, descripción]; textos sin prometer ganancias (la publicidad del juego está regulada en España)

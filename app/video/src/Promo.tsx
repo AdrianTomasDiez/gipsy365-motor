@@ -466,7 +466,7 @@ const Cta = () => {
         C0 + 22,
         { fontFamily: 'Rajdhani', fontWeight: 700, fontSize: 58, color: '#e1e6f0', marginTop: 50 },
       )}
-      {line('gipsy365.pages.dev', C0 + 28, { fontFamily: 'Orbitron', fontWeight: 800, fontSize: 46, color: '#ffe2c4', textShadow: `0 0 18px ${ORANGE}`, marginTop: 18 })}
+      {line('gipsy365.com', C0 + 28, { fontFamily: 'Orbitron', fontWeight: 800, fontSize: 46, color: '#ffe2c4', textShadow: `0 0 18px ${ORANGE}`, marginTop: 18 })}
     </AbsoluteFill>
   )
 }

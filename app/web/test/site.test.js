@@ -38,14 +38,14 @@ test("escapes HTML in pick text", () => {
 test("title and canonical per view", () => {
   const m = (q) => pageMeta(new URL(`https://x.dev/${q}`));
   assert.equal(m("").title, "Picks NBA y fútbol gratis, sacados de estadísticas | Gipsy365");
-  assert.equal(m("").canonical, "https://gipsy365.pages.dev/");
-  assert.equal(m("?view=home").canonical, "https://gipsy365.pages.dev/");
-  assert.equal(m("?view=picks").canonical, "https://gipsy365.pages.dev/?view=picks");
-  assert.equal(m("?view=recap&event=401910133x").canonical, "https://gipsy365.pages.dev/?view=recap&event=401910133");
+  assert.equal(m("").canonical, "https://gipsy365.com/");
+  assert.equal(m("?view=home").canonical, "https://gipsy365.com/");
+  assert.equal(m("?view=picks").canonical, "https://gipsy365.com/?view=picks");
+  assert.equal(m("?view=recap&event=401910133x").canonical, "https://gipsy365.com/?view=recap&event=401910133");
   assert.equal(m("?view=bank").title, "Resultados e historial | Gipsy365");
-  assert.equal(m("?view=bank").canonical, "https://gipsy365.pages.dev/?view=bank");
+  assert.equal(m("?view=bank").canonical, "https://gipsy365.com/?view=bank");
   assert.equal(m("?view=<x>").view, "home");
-  assert.equal(m("?view=game&game=12<3").canonical, "https://gipsy365.pages.dev/?view=game&game=123");
+  assert.equal(m("?view=game&game=12<3").canonical, "https://gipsy365.com/?view=game&game=123");
 });
 
 test("serves index.html unchanged when there is no data or something fails", async () => {
@@ -82,7 +82,7 @@ test("sitemap adds one url per upcoming game", async () => {
     ASSETS: {
       fetch: async (u) => {
         const path = new URL(u).pathname;
-        if (path === "/sitemap.xml") return new Response('<urlset>\n  <url><loc>https://gipsy365.pages.dev/</loc></url>\n</urlset>');
+        if (path === "/sitemap.xml") return new Response('<urlset>\n  <url><loc>https://gipsy365.com/</loc></url>\n</urlset>');
         if (path === `/data/${nba}`) return Response.json([{ id: 1624 }, { id: "x" }]);
         return new Response("no", { status: 404, headers: { "Content-Type": "text/html" } });
       },

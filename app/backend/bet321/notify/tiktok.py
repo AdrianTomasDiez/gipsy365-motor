@@ -44,7 +44,7 @@ REPEAT_DAYS = 5  # en las predicciones, un jugador no vuelve a salir en estos d�
 RESTS = 14  # y en los demás vídeos, en estos
 LASTS = timedelta(hours=20)  # lo que se puede tardar en publicar un vídeo que no habla de un partido de hoy
 BANNED = re.compile(r"apuest|apost|cuota|\bpicks?\b|\bvip\b|telegram|t\.me|unidades|bet365|winamax|stake", re.IGNORECASE)  # como en app/video/publicar.py
-WEB = {"kind": "web", "url": "gipsy365.pages.dev", "rows": ["DATOS DE CADA JUGADOR", "LESIONES", "PARTIDOS EN DIRECTO"]}
+WEB = {"kind": "web", "url": "gipsy365.com", "rows": ["DATOS DE CADA JUGADOR", "LESIONES", "PARTIDOS EN DIRECTO"]}
 CLOSE = 3  # un fallo por más que esto no tiene gracia (o por más del 15 %, en los números grandes)
 CHANNEL = "6b258b22b77058c04015b020"  # TikTok en Buffer; no es secreto
 PARTS = {"pts": "PUNTOS", "reb": "REB.", "ast": "ASIS."}
@@ -53,7 +53,7 @@ VERB = {"reb": "cogió", "ast": "dio", "pts": "metió", "fg3m": "metió"}
 SENT = "query($i: PostsInput!) { posts(input: $i, first: 5) { edges { node { text sentAt } } } }"
 
 WEB_LINES = ["Tenéis más datos en la página web, Gipsy365.", "Y si queréis más datos, los tenéis en la página web, Gipsy365."]
-WEB_TEXT = "Más datos en gipsy365.pages.dev"
+WEB_TEXT = "Más datos en gipsy365.com"
 WILD = "gritando, furioso"
 ANGRY = "indignado, contándoselo a un amigo, rápido"
 HAPPY = "eufórico, casi gritando de alegría"

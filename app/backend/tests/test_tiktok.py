@@ -191,7 +191,7 @@ def test_the_web_shows_up_every_other_day_before_the_last_question(cloud):
     assert [tiktok.send(_at(15, day=d)) for d in (19, 20)] == [1, 1]
     kinds = [[b["viz"]["kind"] for b in json.loads(c["inputs"]["guion"])["beats"]] for _, c in calls]
     assert sorted(kinds) == [["shout"], ["web", "shout"]]
-    assert tiktok.with_web(_guion_of(None, "x") | {"caption": "¿Lo tienes? 🏀 #NBA"})["caption"] == "¿Lo tienes? Más datos en gipsy365.pages.dev 🏀 #NBA"
+    assert tiktok.with_web(_guion_of(None, "x") | {"caption": "¿Lo tienes? 🏀 #NBA"})["caption"] == "¿Lo tienes? Más datos en gipsy365.com 🏀 #NBA"
 
 
 def test_recent_players_are_skipped_old_keys_too(cloud, monkeypatch):

@@ -21,8 +21,8 @@ log = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)  # httpx registra la URL, y la de Telegram lleva el token
 MADRID = ZoneInfo("Europe/Madrid")
 API = "https://api.telegram.org/bot{token}/{method}"
-# la dirección que abre siempre: gipsy365.pages.dev (la corta, la de Google) se corta desde España cuando hay LaLiga
-WEB_URL = "https://gipsy365-web.a33tomg-b00.workers.dev"
+# la dirección propia (por Amazon CloudFront): no la cortan los bloqueos de LaLiga como a pages.dev o workers.dev
+WEB_URL = "https://gipsy365.com"
 LEGAL_PUBLIC = "+18 · La ludopatía es un riesgo del juego · juegoseguro.es"
 LEGAL_PRIVATE = "+18 · juegoseguro.es"
 HISTORY_URL = f"{WEB_URL}/?view=bank"

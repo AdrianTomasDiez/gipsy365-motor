@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://gipsy365.pages.dev/sitemap.xml
+Sitemap: https://gipsy365.com/sitemap.xml
