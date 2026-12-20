@@ -128,12 +128,12 @@ def test_draft_without_channel_or_failed_send_retries_later(monkeypatch):
         assert s.query(Combo).count() == 0  # sin borrador no queda combinada guardada
 
 
-def test_tick_runs_the_drafts(monkeypatch):
+def test_tick_no_longer_sends_drafts(monkeypatch):  # quitado el 20/12/2026: el dueño no las usaba
     calls = []
     monkeypatch.setattr(cloud.sch, "_step", lambda fn, *a: calls.append(fn.__name__))
     monkeypatch.setattr(cloud, "_slots", lambda now: [])
     cloud.tick(NOW)
-    assert "drafts" in calls
+    assert "drafts" not in calls and "settle" in calls
 
 
 @pytest.mark.parametrize("bad", ["", "1", "x:2", "1:1.0", "1:2000", "1:2:5"])
