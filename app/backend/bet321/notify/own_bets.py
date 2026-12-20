@@ -66,8 +66,8 @@ SEPARATOR = re.compile(r"\s+(?:-|–|—|vs\.?|v|@|x)\s+", re.IGNORECASE)
 OTHER_SQUAD = re.compile(r"\b(?:fem\w*|f|women|w|sub[- ]?\d\d|u-?\d\d|juvenil|esports)\b")
 FOOTBALL_ALIASES = {_fold(k): v for k, v in winamax.ALIASES.items()} | {
     "psg": "Paris Saint Germain", "man city": "Manchester City", "man united": "Manchester United",
-    "man utd": "Manchester United", "atl. madrid": "Atlético Madrid", "at. madrid": "Atlético Madrid",
-    "atl madrid": "Atlético Madrid", "paris sg": "Paris Saint Germain", "barca": "Barcelona", "brujas": "Club Brugge",
+    "man utd": "Manchester United", "atl madrid": "Atlético Madrid", "paris sg": "Paris Saint Germain",
+    "barca": "Barcelona", "brujas": "Club Brugge",
 }  # fmt: skip
 STARTED = timedelta(hours=24)  # también la de anoche, subida al día siguiente: no es la del próximo partido entre los dos
 AHEAD, BEHIND = timedelta(days=8), timedelta(days=7)
@@ -79,6 +79,10 @@ def _team_score(text: str, team: Team) -> int:
         words = ["76ers" if w == "sixers" else w for w in winamax._tokens(text)]
         code = text.strip().upper()
         return 2 if winamax._tokens(team.name)[-1] in words or espn_nba.ABBR.get(code, code) == team.short_name else 0
+    if "." in text:  # "R. Madrid", "Ath. Bilbao", "Dep. Coruña": cada trozo empieza una palabra del nombre, en orden
+        words = iter(re.findall(r"[a-z0-9]+", _fold(team.name)))
+        if all(any(w.startswith(t) for w in words) for t in re.findall(r"[a-z0-9]+", _fold(text))):
+            return 2
     ours, theirs = espn_football.team_key(team.name), espn_football.team_key(FOOTBALL_ALIASES.get(_fold(text).strip(), text))
     a, b = set(ours.split()), set(theirs.split())
     if a and b and (a <= b or b <= a):

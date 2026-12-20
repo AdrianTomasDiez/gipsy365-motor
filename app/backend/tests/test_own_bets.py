@@ -153,6 +153,20 @@ def test_link_football_does_not_mix_athletic_and_atletico(session):
     assert own_bets.link_leg(session, _leg("Athletic Club - Barcelona", who="Barcelona", **bet), NOW) is None
 
 
+@pytest.mark.parametrize(("text", "name"), [
+    ("R. Madrid", "Real Madrid"), ("Atl. Madrid", "Atlético Madrid"), ("At. Madrid", "Atlético Madrid"),
+    ("Ath. Bilbao", "Athletic Bilbao"), ("R. Sociedad", "Real Sociedad"), ("Dep. Coruña", "Deportivo La Coruña"),
+    ("B. Munich", "Bayern Munich"), ("Deportivo de A Coruña", "Deportivo La Coruña"), ("Man. City", "Manchester City"),
+    ("M. Madrid", None), (".", None),
+])  # fmt: skip
+def test_abbreviated_teams(text, name):
+    teams = [Team(sport="football", name=n) for n in (
+        "Real Madrid", "Atlético Madrid", "Athletic Bilbao", "Real Sociedad", "Real Betis", "Rayo Vallecano", "Deportivo La Coruña",
+        "Bayern Munich", "Borussia Dortmund", "Manchester City", "Manchester United", "Alavés")]  # fmt: skip
+    found = own_bets._match_team(text, teams)
+    assert (found and found.name) == name
+
+
 @pytest.mark.parametrize("leg", [
     _leg("LA Lakers - Real Madrid"), _leg("LA Lakers"), _leg(""), _leg(None),  # un lado sin reconocer, o sin partido
     _leg(who="Stephen Curry"), _leg(who=""), _leg(line=None), _leg(line="25,5"), _leg(side=None),
