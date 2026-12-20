@@ -208,6 +208,7 @@ class OwnBet(Base):
     what: Mapped[str]
     price: Mapped[float]
     stake: Mapped[float]
+    free: Mapped[bool | None]  # con créditos, gratis o asegurada: si pierde, no resta
     result: Mapped[str | None]  # win / loss / void; None = pendiente
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

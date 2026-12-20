@@ -71,7 +71,9 @@ def bank(session: Session, user: str = OWNER, before: datetime | None = None) ->
 
 
 def own_profit(b: OwnBet) -> float:
-    return round(b.stake * (b.price - 1), 2) if b.result == "win" else (-b.stake if b.result == "loss" else 0.0)
+    if b.result == "win":
+        return round(b.stake * (b.price - 1), 2)
+    return -b.stake if b.result == "loss" and not b.free else 0.0
 
 
 def apply_own_bets(session: Session, rows: list[dict], now: datetime | None = None) -> int:
@@ -92,12 +94,12 @@ def apply_own_bets(session: Session, rows: list[dict], now: datetime | None = No
         if bet is None:
             bet = OwnBet(id=r["id"], created_at=datetime.fromisoformat(r["created_at"]).astimezone(UTC))
             session.add(bet)
-        before = (bet.user_id, bet.book, bet.what, bet.price, bet.stake, bet.result)
+        before = (bet.user_id, bet.book, bet.what, bet.price, bet.stake, bool(bet.free), bet.result)
         if bet.result != r.get("result"):
             bet.settled_at = now if r.get("result") else None
-        bet.user_id, bet.book, bet.what, bet.price, bet.stake, bet.result = (
-            user, r["book"], r["what"], float(r["price"]), float(r["stake"]), r.get("result"))
-        changed += before != (bet.user_id, bet.book, bet.what, bet.price, bet.stake, bet.result)
+        bet.user_id, bet.book, bet.what, bet.price, bet.stake, bet.free, bet.result = (
+            user, r["book"], r["what"], float(r["price"]), float(r["stake"]), bool(r.get("free")), r.get("result"))
+        changed += before != (bet.user_id, bet.book, bet.what, bet.price, bet.stake, bet.free, bet.result)
     session.commit()
     return changed
 
@@ -117,7 +119,7 @@ def staked_today(session: Session, now: datetime, user: str = OWNER) -> float:
     midnight = now.astimezone(MADRID).replace(hour=0, minute=0, second=0, microsecond=0)
     query = select(func.coalesce(func.sum(PickBet.stake), 0.0)).where(PickBet.user_id == user,
                                                                      PickBet.placed_at >= _naive(midnight))  # fmt: skip
-    own = select(func.coalesce(func.sum(OwnBet.stake), 0.0)).where(OwnBet.user_id == user,
+    own = select(func.coalesce(func.sum(OwnBet.stake), 0.0)).where(OwnBet.user_id == user, OwnBet.free.is_not(True),
                                                                   OwnBet.created_at >= _naive(midnight))  # fmt: skip
     return session.scalar(query) + session.scalar(own)  # lo apostado por su cuenta también es dinero real del día
 

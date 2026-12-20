@@ -37,6 +37,10 @@ def test_bank_counts_settled_own_bets_and_respects_before(session):
     tracking.apply_own_bets(session, [_row(2, stake=5.0, result="loss")], NOW + timedelta(days=1))
     assert tracking.bank(session, ADRI) == 105.0  # +10 −5
     assert tracking.bank(session, ADRI, NOW + timedelta(hours=1)) == 110.0  # la perdida aún no estaba liquidada
+    free = _row(2, stake=5.0, result="loss") | {"free": 1}
+    assert tracking.apply_own_bets(session, [free], NOW) == 1
+    assert tracking.bank(session, ADRI) == 110.0  # gratis o asegurada: perderla no resta
+    assert tracking.apply_own_bets(session, [free], NOW) == 0
 
 
 def test_staked_today_counts_own_bets_of_today(session):
