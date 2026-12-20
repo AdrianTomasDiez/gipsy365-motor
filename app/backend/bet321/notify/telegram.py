@@ -21,10 +21,11 @@ log = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)  # httpx registra la URL, y la de Telegram lleva el token
 MADRID = ZoneInfo("Europe/Madrid")
 API = "https://api.telegram.org/bot{token}/{method}"
-WEB_URL = "https://gipsy365.pages.dev"
+# la dirección que abre siempre: gipsy365.pages.dev (la corta, la de Google) se corta desde España cuando hay LaLiga
+WEB_URL = "https://gipsy365-web.a33tomg-b00.workers.dev"
 LEGAL_PUBLIC = "+18 · La ludopatía es un riesgo del juego · juegoseguro.es"
 LEGAL_PRIVATE = "+18 · juegoseguro.es"
-HISTORY_URL = f"{WEB_URL}/?view=health&sport=nba"
+HISTORY_URL = f"{WEB_URL}/?view=bank"
 VIP_PRICE = "10 € a la semana"  # shortcut: precio escrito a mano; si cambia en Whop, cambiarlo aquí
 SPORT_ICON = {"nba": "🏀", "football": "⚽"}
 
@@ -213,24 +214,21 @@ def public_vip_teaser(pick: dict, record: dict | None = None) -> str:
     return "\n".join(lines)
 
 
-def public_pick_caption(pick: dict, now: datetime | None = None) -> str:
+def public_pick_caption(pick: dict, why: str, more: int, now: datetime | None = None) -> str:
+    """El pick del día del canal gratis. why: la frase del porqué; more: cuántos picks gratis más hay."""
     game = pick["game"]
-    units = pick.get("units") or 1.0
     lines = [
-        f"<b>{SPORT_ICON.get(game['sport'], '🎯')} {_sport_label(game['sport'])} · {_esc(_game(game))}</b>",
-        f"🕑 {_when(game['start_time'], now)}",
+        f"<b>{SPORT_ICON.get(game['sport'], '🎯')} PICK DEL DÍA · {_sport_label(game['sport'])}</b>",
+        f"{_esc(_game(game))} · {_when(game['start_time'], now)}",
         "",
         f"🎯 <b>{_esc(_bet(pick))}</b>",
         f"💶 Cuota <b>{_num(pick['price'])}</b> en {_esc(pick['bookmaker'])} <i>(vale hasta {_num(_min_price(pick))})</i>",
-        f"📊 Stake <b>{_esc(units_text(units))}</b>",
+        "",
+        _esc(why),
     ]
-    why = [r for r in (pick.get("insights") or pick.get("reasons") or []) if r][:3]
-    if (opp := pick.get("opponent")) and pick.get("player"):
-        why.append(f"{opp['name']}: {opp['rank']}.º de {opp['of']} que más {STAT_SHORT.get(pick['market'], '')} concede")
-    if why:
-        lines.append(_quote(why))
-    lines.append(f"<i>{LEGAL_PUBLIC}</i>")
-    return "\n".join(lines)
+    if more > 0:
+        lines += ["", f"Hoy hay {f'{more} picks gratis más' if more > 1 else 'otro pick gratis'} 👇"]
+    return "\n".join([*lines, "", f"<i>{LEGAL_PUBLIC}</i>"])
 
 
 def _result_line(lg) -> str:
@@ -370,22 +368,43 @@ def drop_public(message_id: int) -> bool:
     return bool(pub) and delete_message(pub, message_id)
 
 
-def send_jornada_summary(done: list, label: str, silent: bool = False) -> int | bool:
-    """Al canal público, el resumen de la jornada (aciertos y fallos). Devuelve el id del mensaje."""
+def send_pick_of_day(png: bytes, caption: str) -> int | bool:
     token, pub, _, _ = _cfg()
-    if not pub or not (text := jornada_summary_text(done, label)):
+    markup = {"inline_keyboard": [[{"text": "📋 Ver todos los picks de hoy", "url": f"{WEB_URL}/?view=picks"}]]}
+    return bool(pub) and send_photo(pub, png, caption, reply_markup=markup, token=token)
+
+
+def results_caption(done: list, label: str) -> str:
+    from bet321.tracking import units_profit
+
+    count = lambda result, word: f"{(n := sum(lg.result == result for lg in done))} {word}{'s' * (n != 1)}"
+    lines = [f"<b>📋 Resultados del {_esc(label)}: {count('win', 'acierto')} y {count('loss', 'fallo')} · "
+             f"{_units(sum(units_profit(lg) for lg in done))}</b>", "",
+             "En la imagen están todos, los que salieron y los que no."]  # fmt: skip
+    lines += [_result_line(lg) for lg in done if lg.vip]
+    return "\n".join([*lines, "", f"<i>{LEGAL_PUBLIC}</i>"])
+
+
+def send_results(done: list, label: str, png: bytes | None, silent: bool = False) -> int | bool:
+    """Los resultados de la jornada al canal gratis: imagen con todos los picks; sin ella, la lista en texto."""
+    token, pub, _, whop = _cfg()
+    if not pub:
         return False
-    return send_message(pub, text, reply_markup=history_markup(), silent=silent, token=token)
+    rows = history_markup()["inline_keyboard"]
+    if whop and any(lg.vip for lg in done):
+        rows = rows + whop_markup(whop)["inline_keyboard"]
+    markup = {"inline_keyboard": rows}
+    if png:
+        return send_photo(pub, png, results_caption(done, label), reply_markup=markup, silent=silent, token=token)
+    return send_message(pub, jornada_summary_text(done, label), reply_markup=markup, silent=silent, token=token)
 
 
 def send_vip_result(lg, record: dict | None = None, silent: bool = False) -> list[tuple[str, int]]:
-    """El resultado del VIP a los dos canales; en el público, con el botón de Whop. Devuelve [(chat, id)] de lo enviado."""
-    token, pub, priv, whop = _cfg()
-    text = vip_result_text(lg, record)
-    sent = [(priv, send_message(priv, text, silent=silent, token=token))] if priv else []
-    if pub:
-        sent.append((pub, send_message(pub, text, reply_markup=whop_markup(whop), silent=silent, token=token)))
-    return [(c, m) for c, m in sent if m]
+    """El resultado del VIP, al canal VIP en cuanto acaba; en el gratis sale con los demás a las 10:00 (send_results).
+    Devuelve [(chat, id)] de lo enviado."""
+    token, _, priv, _ = _cfg()
+    mid = priv and send_message(priv, vip_result_text(lg, record), silent=silent, token=token)
+    return [(priv, mid)] if mid else []
 
 
 def send_no_vip(sport: str, games: int, silent: bool = False) -> bool:

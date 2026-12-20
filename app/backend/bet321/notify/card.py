@@ -1,8 +1,7 @@
-"""Tarjetas PNG de Gipsy365: picks, value, resúmenes y calendario (estilo neón)."""
+"""Tarjetas PNG de Gipsy365: picks, value, resúmenes y calendario, con el estilo de la web (grafito, naranja y Barlow)."""
 
 import calendar
 import io
-import math
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -10,15 +9,7 @@ from zoneinfo import ZoneInfo
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from bet321.notify.discord import (
-    BOOK_COLORS,
-    MARKETS,
-    STAT_SHORT,
-    bet_text,
-    eur10,
-    match,
-    units_text,
-)
+from bet321.notify.discord import MARKETS, STAT_SHORT, bet_text, eur10, units_text
 
 MADRID = ZoneInfo("Europe/Madrid")
 # suma de claves como en la web (props.ts): una clave que falta cuenta como 0
@@ -34,579 +25,131 @@ def hit(value: float, side: str, line: float) -> bool:
     return value < line if side == "under" else value > line
 
 
-# --- Tarjeta de pick y calendario: estilo neón de Gipsy365 (Orbitron para lo grande, Rajdhani para los datos) ---
+# --- Estilo: los colores de la web (app/frontend/src/index.css). Letra de 22 px o más: en el móvil se ven a un tercio ---
 
-APP = "GIPSY365"
+APP = "Gipsy365"
 FONT_DIR = Path(__file__).parent / "fonts"
-BG_IN, BG_OUT = (20, 24, 38), (7, 8, 13)
-N_PANEL = (15, 19, 32, 235)
-ORANGE, ORANGE_CORE = (255, 138, 42), (255, 226, 196)
-N_GREEN, N_GREEN_CORE = (57, 255, 138), (214, 255, 230)
-N_AMBER, N_AMBER_CORE = (255, 190, 40), (255, 240, 200)
-N_RED, N_RED_CORE = (255, 64, 96), (214, 255, 222)
-GOLD, GOLD_CORE = (255, 204, 64), (255, 244, 204)
-EDGE, EDGE_CORE = (70, 80, 112), (150, 160, 195)
-DIM, TXT = (128, 136, 160), (225, 230, 240)
+BG, PANEL, EDGE, OFF = (19, 20, 22), (27, 29, 32), (52, 56, 60), (77, 82, 87)
+TXT, DIM = (247, 247, 245), (180, 183, 185)
+ORANGE, GREEN, RED, GOLD = (244, 116, 31), (60, 184, 115), (229, 83, 90), (236, 177, 47)
+LEGAL = "+18 · La ludopatía es un riesgo del juego · juegoseguro.es"
+W, H, M = 1200, 675, 48  # 16:9, lo que X enseña entero
+SPLIT = 372  # raya que separa la apuesta (arriba) de las razones (abajo)
 
 
 @lru_cache
-def _nfont(size: int, style: str = "Bold"):
-    """Grande (>= 30) o "Condensed" -> Orbitron; pequeña -> Rajdhani (escalas de la referencia aprobada)."""
-    if size >= 30 or "Condensed" in style:
-        f = ImageFont.truetype(str(FONT_DIR / "Orbitron[wght].ttf"), int(size * 0.78))
-        f.set_variation_by_name("Bold")
-        return f
-    weight = style if style in ("Bold", "SemiBold") else "Regular"
-    return ImageFont.truetype(str(FONT_DIR / f"Rajdhani-{weight}.ttf"), int(size * 1.15))
+def _font(size: int, weight: int = 700, cond: bool = False):
+    """Barlow (textos) o Barlow Condensed (cifras y títulos); de @fontsource, latin y latin-ext juntos (č, ć, ņ, ş)."""
+    return ImageFont.truetype(str(FONT_DIR / f"Barlow{'Condensed' if cond else ''}-{weight}.ttf"), size)
 
 
-def _clean(s: str) -> str:
-    """Quita glifos que las fuentes no tienen o que se ven mal: menos largo -> guion corto, sin "º"."""
-    return s.replace("−", "-").replace("º", "")
+def _num(x: float, digits: int | None = None) -> str:
+    return (f"{x:g}" if digits is None else f"{x:.{digits}f}").replace(".", ",")
 
 
-def _num(x: float) -> str:
-    return f"{x:g}".replace(".", ",")
-
-
-def _background(w: int, h: int) -> Image.Image:
-    mask = Image.radial_gradient("L").resize((w, h))
-    return Image.composite(Image.new("RGB", (w, h), BG_OUT), Image.new("RGB", (w, h), BG_IN), mask).convert("RGBA")
-
-
-def _neon(img, draw_fn, color, core=None, wide=14, near=4, core_w=None):
-    """Halo doble (desenfoque ancho + cercano) bajo el trazo y, encima, un alma más clara."""
-    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    draw_fn(ImageDraw.Draw(layer), color, None)
-    box = layer.getbbox()
-    if not box:
-        return
-    pad = 3 * wide  # solo se desenfoca la zona dibujada (mucho más rápido, mismo resultado)
-    box = (max(box[0] - pad, 0), max(box[1] - pad, 0), min(box[2] + pad, img.width), min(box[3] + pad, img.height))
-    part = layer.crop(box)
-    halo = Image.alpha_composite(part.filter(ImageFilter.GaussianBlur(wide)), part.filter(ImageFilter.GaussianBlur(near)))
-    img.alpha_composite(halo, box[:2])
-    img.alpha_composite(halo, box[:2])
-    img.alpha_composite(part, box[:2])
-    if core:
-        c = Image.new("RGBA", img.size, (0, 0, 0, 0))
-        draw_fn(ImageDraw.Draw(c), core, core_w)
-        img.alpha_composite(c)
-
-
-def _ntext(img, xy, s, f, color, core, anchor="la", wide=12, near=4):
-    _neon(img, lambda d, c, _: d.text(xy, s, font=f, fill=c, anchor=anchor), color, core, wide, near)
-
-
-def _text(img, xy, s, f, fill=TXT, anchor="la"):
-    ImageDraw.Draw(img).text(xy, s, font=f, fill=fill, anchor=anchor)
-
-
-def _panel(img, box, color=EDGE, core=EDGE_CORE, radius=18, wide=9, near=3):
-    ImageDraw.Draw(img).rounded_rectangle(box, radius, fill=N_PANEL)
-    _neon(img, lambda d, c, cw: d.rounded_rectangle(box, radius, outline=c, width=cw or 3), color, core, wide, near, 1)
-
-
-def _logo(img, cx, cy, r, alpha=255):
-    """El balón con la gráfica del icono del servidor (mismo dibujo, a escala)."""
-    k = r / 300  # el icono está dibujado con radio 300 en 1024 px
-    w = max(2, int(18 * k))
-    pt = lambda x, y: (cx + (x - 512) * k, cy + (y - 512) * k)
-
-    def ball(d, c, cw):
-        c = c if len(c) == 4 else c + (alpha,)
-        lw = cw or w
-        d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=c, width=lw)
-        d.line([pt(512, 212), pt(512, 812)], fill=c, width=lw)
-        d.line([pt(212, 512), pt(812, 512)], fill=c, width=lw)
-        # costuras laterales como en el icono: pegadas al borde y tocando el círculo arriba y abajo
-        d.arc((cx - r * 1.89, cy - r * 0.9, cx - r * 0.49, cy + r * 0.9), -48, 48, fill=c, width=lw)
-        d.arc((cx + r * 0.49, cy - r * 0.9, cx + r * 1.89, cy + r * 0.9), 132, 228, fill=c, width=lw)
-
-    def chart(d, c, cw):
-        c = c if len(c) == 4 else c + (alpha,)
-        lw = cw or int(w * 1.2)
-        d.line([pt(250, 690), pt(420, 560), pt(540, 630), pt(770, 380)], fill=c, width=lw, joint="curve")
-        d.line([pt(660, 380), pt(770, 380), pt(770, 490)], fill=c, width=lw, joint="curve")
-
-    if alpha < 255:  # marca de agua: sin alma ni doble brillo
-        layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
-        dd = ImageDraw.Draw(layer)
-        ball(dd, ORANGE, None)
-        chart(dd, N_GREEN, None)
-        img.alpha_composite(layer.filter(ImageFilter.GaussianBlur(2)))
-        return
-    _neon(img, ball, ORANGE, ORANGE_CORE, 10, 3, max(1, w // 3))
-    _neon(img, chart, N_GREEN, N_GREEN_CORE, 10, 3, max(1, w // 3))
-
-
-def _fit(d: ImageDraw.ImageDraw, text: str, font, width: float) -> str:
-    """Recorta con "…" lo que no cabe en width píxeles."""
-    if d.textlength(text, font=font) <= width:
-        return text
-    while text and d.textlength(text + "…", font=font) > width:
-        text = text[:-1]
-    return text.rstrip() + "…"
-
-
-def _fit_size(d: ImageDraw.ImageDraw, text: str, sizes, width: float, style: str = "Bold"):
-    """La fuente más grande (de sizes) con la que text cabe; si ni la menor, recorta."""
-    for size in sizes:
-        font = _nfont(size, style)
-        if d.textlength(text, font=font) <= width:
-            return text, font
-    return _fit(d, text, font, width), font
-
-
-def _book_colors(book: str):
-    colors = BOOK_COLORS.get(book)
-    if not colors:
-        return EDGE, EDGE_CORE
-    c = colors[0] if sum(colors[0]) > 150 else colors[1]  # Betway y bwin tienen fondo negro: su neón es el color del texto
-    return c, tuple(v + (255 - v) * 4 // 5 for v in c)
-
-
-def _rate_colors(p: float | None):
-    if p is None:
-        return EDGE, EDGE_CORE
-    return (N_GREEN, N_GREEN_CORE) if p >= 0.6 else (N_AMBER, N_AMBER_CORE) if p >= 0.5 else (N_RED, N_RED_CORE)
-
-
-WATERMARK_ALPHA = 18  # de 255: se nota si alguien copia la imagen, pero se lee todo
-
-
-def _watermark(img: Image.Image) -> Image.Image:
-    """Logo y GIPSY365 semitransparentes en diagonal (de abajo a la izquierda a arriba a la derecha), en el centro."""
-    W, H = img.size
-    size = max(40, int(min(W, H) * 0.17))
-    font = _nfont(int(size / 0.78))  # Orbitron a `size` px
-    side = int((W**2 + H**2) ** 0.5)
-    layer = Image.new("RGBA", (side, side), (0, 0, 0, 0))
-    d = ImageDraw.Draw(layer)
-    text_w = d.textlength(APP, font=font)
-    r = int(size * 0.55)
-    x0 = (side - (text_w + 2 * r + size * 0.4)) / 2
-    _logo(layer, int(x0 + r), side // 2, r, alpha=WATERMARK_ALPHA + 12)
-    d.text((x0 + 2 * r + size * 0.4, side / 2), APP, font=font, fill=(255, 255, 255, WATERMARK_ALPHA), anchor="lm")
-    layer = layer.rotate(math.degrees(math.atan2(H, W)), resample=Image.BICUBIC)
-    out = img.convert("RGBA")
-    out.alpha_composite(layer.crop(((side - W) // 2, (side - H) // 2, (side - W) // 2 + W, (side - H) // 2 + H)))
-    return out
-
-
-def _png(img: Image.Image) -> bytes:
-    """Todas las imágenes de Gipsy365 salen por aquí: con la marca de agua."""
-    buf = io.BytesIO()
-    _watermark(img).convert("RGB").save(buf, "PNG")
-    return buf.getvalue()
-
-
-def _circle_photo(img, photo, cx: int, cy: int, r: int, bg=(24, 28, 44)):
-    """Foto (o escudo) recortada en círculo con aro neón naranja; sin foto, el logo de Gipsy365."""
-    if photo is not None:
-        w, h = photo.size
-        side = min(w, h)
-        sq = photo.crop(((w - side) // 2, 0, (w + side) // 2, side)).resize((2 * r, 2 * r), Image.LANCZOS)
-        mask = Image.new("L", (2 * r, 2 * r), 0)
-        ImageDraw.Draw(mask).ellipse((0, 0, 2 * r - 1, 2 * r - 1), fill=255)
-        disc = Image.new("RGBA", (2 * r, 2 * r), (*bg, 255))
-        disc.alpha_composite(sq)
-        img.paste(disc, (cx - r, cy - r), mask)
-    else:
-        _logo(img, cx, cy, int(r * 0.62))
-    _neon(img, lambda d, c, cw: d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=c, width=cw or 5), ORANGE, ORANGE_CORE, 10, 3, 2)
-
-
-def _paste_logo(img, logo, cx: float, cy: float, size: int):
-    if logo is not None:
-        logo = logo.copy()
-        logo.thumbnail((size, size), Image.LANCZOS)
-        img.alpha_composite(logo, (int(cx - logo.width / 2), int(cy - logo.height / 2)))
-
-
-def _match_panel(img, d, game: dict, home_logo, away_logo, m: int, W: int, vip: bool = False) -> None:
-    """Cabecera: Gipsy365 a la izquierda y el partido arriba a la derecha, con los escudos: la gente lo busca primero."""
-    _logo(img, m + 22, 50, 22)
-    _ntext(img, (m + 56, 50), APP, _nfont(34), GOLD if vip else ORANGE, GOLD_CORE if vip else ORANGE_CORE, "lm", wide=6, near=2)
-    if vip:
-        _panel(img, (268, 28, 378, 72), GOLD, GOLD_CORE, 12, wide=6, near=2)
-        _ntext(img, (323, 50), "VIP", _nfont(26, "Bold Condensed"), GOLD, GOLD_CORE, "mm", wide=5, near=2)
-    x0 = 400  # grande y en dos líneas (equipos; fecha y hora) para que no se corte
-    _panel(img, (x0, 16, W - m, 104), EDGE, EDGE_CORE, 16, wide=6, near=2)
-    _paste_logo(img, home_logo, x0 + 46, 60, 62)
-    _paste_logo(img, away_logo, W - m - 46, 60, 62)
-    mid = x0 + (W - m - x0) / 2
-    vs = _clean(f"{game['home']['short_name']} vs {game['away']['short_name']}").upper()
-    s, f = _fit_size(d, vs, (32, 28, 24, 20), W - m - x0 - 190)
-    _text(img, (mid, 46), s, f, TXT, "mm")
-    start = datetime.fromisoformat(game["start_time"]).astimezone(MADRID)
-    _text(img, (mid, 82), f"{start:%d/%m · %H:%M}", _nfont(21, "SemiBold"), ORANGE, "mm")
-
-
-def render_pick(pick: dict, photo=None, home_logo=None, away_logo=None, vip: bool = False) -> bytes:
-    """Tarjeta del pick (1200x675, 16:9 para X): partido con escudos, foto, apuesta, cuota de la casa en grande,
-    lo que dice la casa en naranja y lo que dicen nuestras estadísticas en verde (o dorado si vip=True), y los últimos 10 partidos.
-
-    Diseño elegido por el usuario el 01/12/2026. photo/home_logo/away_logo: imágenes PIL o None (notify/images.py).
-    """
-    W, H, m = 1200, 675, 44
-    img = _background(W, H)
-    d = ImageDraw.Draw(img)
-    accent, accent_core = (GOLD, GOLD_CORE) if vip else (N_GREEN, N_GREEN_CORE)
-    if vip:
-        _neon(img, lambda dr, c, cw: dr.rounded_rectangle((8, 8, W - 8, H - 8), 24, outline=c, width=cw or 4),
-              GOLD, GOLD_CORE, wide=12, near=4, core_w=2)
-    game, player = pick["game"], pick["player"]
-    _match_panel(img, d, game, home_logo, away_logo, m, W, vip)
-
-    # foto, quién y la apuesta
-    _circle_photo(img, photo, m + 105, 215, 105)
-    nx = m + 240
-    who = player["name"] if player else (pick.get("chart_team") or pick.get("title") or match(game))
-    s, f = _fit_size(d, _clean(who).upper(), (46, 40, 34), 520)
-    _ntext(img, (nx, 160), s, f, ORANGE, ORANGE_CORE, "lm")
-    bet = _clean(bet_text(pick))
-    if player:  # el nombre ya va encima: "+13,5 PUNTOS"
-        bet = f"{bet.split(' ', 1)[0]} {STAT_SHORT.get(pick['market'], pick['market'])}"
-    s, f = _fit_size(d, bet.upper(), (64, 56, 48, 40), 520, "Bold Condensed")
-    _ntext(img, (nx, 232), s, f, accent, accent_core, "lm", wide=14, near=4)
-    sub = ("MENOS DE LA LÍNEA" if pick["side"] == "under" else "MÁS DE LA LÍNEA") if player else MARKETS.get(pick["market"], "").upper()
-    _text(img, (nx + 2, 282), sub, _nfont(19, "SemiBold"), DIM, "lm")
-
-    # la cuota de la casa en grande, con el nombre de la casa en sus colores
-    bc, bcore = _book_colors(pick["bookmaker"])
-    _panel(img, (830, 120, W - m, 290), accent, accent_core, 18)
-    cx = 830 + (W - m - 830) / 2
-    _text(img, (cx, 148), "CUOTA", _nfont(17, "SemiBold"), DIM, "mm")
-    _ntext(img, (cx, 205), f"{pick['price']:.2f}".replace(".", ","), _nfont(66), accent, accent_core, "mm", wide=12, near=4)
-    s, f = _fit_size(d, _clean(pick["bookmaker"]).upper(), (30, 26, 22), W - m - 860, "Bold Condensed")
-    _ntext(img, (cx, 262), s, f, bc, bcore, "mm", wide=6, near=2)
-
-    # naranja: lo que dice la casa (y la cuota que "debería" pagar); verde/oro: nuestras estadísticas y el stake
-    units = pick.get("units")
-    from bet321.tracking import conservative_prob  # perezoso: tracking importa este módulo
-
-    tiles = [("CUOTA MÍNIMA", f"{1 / conservative_prob(pick):.2f}".replace(".", ","), accent, accent_core),
-             ("CUOTA SEGÚN ESTADÍSTICAS", f"{1 / pick['prob']:.2f}".replace(".", ","), ORANGE, ORANGE_CORE),
-             ("PROB. CASA", f"{pick['implied']:.0%}", ORANGE, ORANGE_CORE),
-             ("PROB. ESTADÍSTICA", f"{pick['prob']:.0%}", accent, accent_core),
-             ("STAKE", units_text(units).upper() if units else "-", accent, accent_core)]  # fmt: skip
-    tw = (W - 2 * m - (len(tiles) - 1) * 16) / len(tiles)
-    for i, (label, value, c, core) in enumerate(tiles):
-        x0 = m + i * (tw + 16)
-        _panel(img, (x0, 335, x0 + tw, 435), c, core, 14, wide=6, near=2)
-        f = _nfont(16, "SemiBold")
-        _text(img, (x0 + tw / 2, 358), _fit(d, label, f, tw - 20), f, DIM, "mm")
-        _ntext(img, (x0 + tw / 2, 405), value, _nfont(46), c, core, "mm", wide=8, near=3)
-
-    _games_chart(img, d, m, W, pick)
-    foot = "+18 · Exclusivo Gipsy365 VIP · juegoseguro.es" if vip else "+18 · La ludopatía es un riesgo del juego · juegoseguro.es"
-    _text(img, (W / 2, H - 14), foot, _nfont(15, "Regular"), DIM, "mm")
-    return _png(img)
-
-
-def render_vip_pick(pick: dict, photo=None, home_logo=None, away_logo=None) -> bytes:
-    """Tarjeta VIP exclusiva en negro y dorado para el canal privado de Telegram."""
-    return render_pick(pick, photo=photo, home_logo=home_logo, away_logo=away_logo, vip=True)
-
-
-def _games_chart(img, d, m: int, W: int, pick: dict, texts: tuple[str, str, bool] | None = None) -> bool:
-    """Los últimos 10 partidos frente a la línea, en la franja de abajo. False si no hay partidos que enseñar.
-    texts: título, nota (en vez de "x/10 CUMPLEN") y si la nota es buena."""
-    games10 = pick["games"][:10][::-1]
-    vals = [stat_value(g["stats"], pick["stat"]) for g in games10]
-    if not vals:
-        return False
-    hits = [hit(v, pick["side"], pick["line"]) for v in vals]
-    whose = f" DE {pick['chart_team'].upper()}" if pick.get("chart_team") else ""
-    f = _nfont(18, "SemiBold")
-    _text(img, (m, 470), _fit(d, _clean(texts[0] if texts else f"ÚLTIMOS {len(vals)} PARTIDOS{whose}"), f, 800), f, DIM, "lm")
-    c, core = (N_GREEN, N_GREEN_CORE) if (texts[2] if texts else sum(hits) * 2 > len(hits)) else (N_RED, N_RED_CORE)
-    _ntext(img, (W - m, 470), texts[1] if texts else f"{sum(hits)}/{len(hits)} CUMPLEN", _nfont(22), c, core, "rm", wide=5, near=2)
-    top, bot = 500, 606
-    lo, hi = min(vals + [pick["line"], 0]), max(vals + [pick["line"], 0])
-    span = (hi - lo) * 1.15 or 1
-    y_of = lambda v: bot - (bot - top) * (v - lo) / span
-    zero, slot = y_of(0), (W - 2 * m - 40) / len(vals)
-    labels = []
-    for i, (v, ok, g) in enumerate(zip(vals, hits, games10)):
-        x = m + 40 + slot * (i + 0.5)
-        y0, y1 = (min(y_of(v), zero - 6), zero) if v >= 0 else (zero, max(y_of(v), zero + 6))
-        d.rounded_rectangle((x - slot * 0.3, y0, x + slot * 0.3, y1), 4, fill=N_GREEN if ok else N_RED)
-        labels.append(((x, y0 - 6) if v >= 0 else (x, y1 + 4), _num(v), "ms" if v >= 0 else "mt"))
-        f = _nfont(14, "SemiBold")
-        _text(img, (x, bot + 22), _fit(d, f"{'' if g['home'] else '@'}{g['opponent']['short_name']}", f, slot - 4), f, DIM, "mm")
-    ly = y_of(pick["line"])
-    for xs in range(m + 40, W - m, 14):
-        d.line([(xs, ly), (xs + 7, ly)], fill=ORANGE, width=2)
-    for xy, s, anchor in labels:  # después de la línea y con borde oscuro: si no, los tacha
-        d.text(xy, s, font=_nfont(18, "Bold"), anchor=anchor, fill=TXT, stroke_width=3, stroke_fill=BG_OUT)
-    _text(img, (m + 30, ly), _num(pick["line"]), _nfont(17, "Bold"), ORANGE, "rm")
-    return True
-
-
-def _value_note(img, m: int, W: int, bet: dict) -> None:
-    """Cuando no hay racha que enseñar (mercados de partido): por qué la cuota tiene valor, en una franja."""
-    _panel(img, (m, 470, W - m, 606), EDGE, EDGE_CORE, 14, wide=5, near=2)
-    _text(img, (m + 24, 500), "POR QUÉ HAY VALOR", _nfont(18, "SemiBold"), DIM, "lm")
-    d = ImageDraw.Draw(img)
-    fair = f"{bet['fair_price']:.2f}".replace(".", ",")
-    price = f"{bet['price']:.2f}".replace(".", ",")
-    ev = f"{bet['ev']:+.1%}".replace(".", ",")
-    lines = [f"El consenso de {bet['n_books']} casas marca una cuota justa de {fair} ({1 / bet['fair_price']:.0%}).",
-             f"{bet['bookmaker']} paga {price} ({1 / bet['price']:.0%}): ventaja estimada de {ev}."]  # fmt: skip
-    for i, line in enumerate(lines):
-        _text(img, (m + 24, 540 + i * 34), _fit(d, _clean(line), _nfont(24, "SemiBold"), W - 2 * m - 48),
-              _nfont(24, "SemiBold"), TXT, "lm")
-
-
-def render_value(bet: dict, photo=None, home_logo=None, away_logo=None, games: list[dict] | None = None,
-                 stat: str | None = None, error: bool = False) -> bytes:
-    """Tarjeta de un aviso de value o de error de cuota (1200x675, 16:9): el mismo estilo que la de un pick.
-
-    photo/home_logo/away_logo: imágenes PIL o None (notify/images.py). games/stat: partidos del jugador para la
-    franja de los últimos 10, cuando la apuesta es una prop.
-    """
-    W, H, m = 1200, 675, 44
-    img = _background(W, H)
-    d = ImageDraw.Draw(img)
-    game, player = bet["game"], bet["player"]
-    start = datetime.fromisoformat(game["start_time"]).astimezone(MADRID)
-    _logo(img, m + 22, 50, 22)
-    _ntext(img, (m + 56, 50), APP, _nfont(34), ORANGE, ORANGE_CORE, "lm", wide=6, near=2)
-    color, core = (N_RED, N_RED_CORE) if error else (N_GREEN, N_GREEN_CORE)
-    label, f = "ERROR DE CUOTA" if error else "VALOR DETECTADO", _nfont(15, "SemiBold")
-    badge = d.textlength(label, font=f) + 44  # el texto y su aire a los lados
-    _panel(img, (m, 78, m + badge, 106), color, core, 9, wide=5, near=2)
-    _text(img, (m + badge / 2, 92), label, f, color, "mm")
-
-    # el partido arriba a la derecha, con los escudos (igual que en la tarjeta de un pick)
-    x0 = 400
-    _panel(img, (x0, 16, W - m, 104), EDGE, EDGE_CORE, 16, wide=6, near=2)
-    _paste_logo(img, home_logo, x0 + 46, 60, 62)
-    _paste_logo(img, away_logo, W - m - 46, 60, 62)
-    mid = x0 + (W - m - x0) / 2
-    home = game["home"].get("short_name", game["home"]["name"])
-    away = game["away"].get("short_name", game["away"]["name"])
-    s, f = _fit_size(d, _clean(f"{home} vs {away}").upper(), (32, 28, 24, 20), W - m - x0 - 190)
-    _text(img, (mid, 46), s, f, TXT, "mm")
-    _text(img, (mid, 82), f"{start:%d/%m · %H:%M}", _nfont(21, "SemiBold"), ORANGE, "mm")
-
-    # foto, quién y la apuesta
-    _circle_photo(img, photo, m + 105, 215, 105)
-    nx = m + 240
-    who = player["name"] if player else match(game)  # en equipos, el partido (la apuesta ya dice el lado)
-    s, f = _fit_size(d, _clean(who).upper(), (46, 40, 34), 520)
-    _ntext(img, (nx, 160), s, f, ORANGE, ORANGE_CORE, "lm")
-    pick = {**bet, "bet_side": bet["side"], "bet_line": bet["line"]}
-    text = _clean(bet_text(pick))
-    if player:  # el nombre ya va encima: "+2,5 TRIPLES"
-        text = f"{text.split(' ', 1)[0]} {STAT_SHORT.get(bet['market'], bet['market'])}"
-    s, f = _fit_size(d, text.upper(), (64, 56, 48, 40), 520, "Bold Condensed")
-    _ntext(img, (nx, 232), s, f, N_GREEN, N_GREEN_CORE, "lm", wide=14, near=4)
-    sub = ("MENOS DE LA LÍNEA" if bet["side"] == "under" else "MÁS DE LA LÍNEA") if player else MARKETS.get(bet["market"], "").upper()
-    _text(img, (nx + 2, 282), sub, _nfont(19, "SemiBold"), DIM, "lm")
-
-    # la cuota de la casa en grande, con el nombre de la casa en sus colores
-    bc, bcore = _book_colors(bet["bookmaker"])
-    _panel(img, (830, 120, W - m, 290), color, core, 18)
-    cx = 830 + (W - m - 830) / 2
-    _text(img, (cx, 148), "CUOTA", _nfont(17, "SemiBold"), DIM, "mm")
-    _ntext(img, (cx, 205), f"{bet['price']:.2f}".replace(".", ","), _nfont(66), color, core, "mm", wide=12, near=4)
-    s, f = _fit_size(d, _clean(bet["bookmaker"]).upper(), (30, 26, 22), W - m - 860, "Bold Condensed")
-    _ntext(img, (cx, 262), s, f, bc, bcore, "mm", wide=6, near=2)
-
-    # naranja: lo que dice la casa; verde: el consenso de las casas y la ventaja
-    tiles = [("CUOTA JUSTA", f"{bet['fair_price']:.2f}".replace(".", ","), ORANGE, ORANGE_CORE),
-             ("PROB. CASA", f"{1 / bet['price']:.0%}", ORANGE, ORANGE_CORE),
-             ("PROB. CONSENSO", f"{1 / bet['fair_price']:.0%}", N_GREEN, N_GREEN_CORE),
-             ("VALOR", f"{bet['ev']:+.1%}".replace(".", ","), N_GREEN, N_GREEN_CORE)]  # fmt: skip
-    tw = (W - 2 * m - (len(tiles) - 1) * 16) / len(tiles)
-    for i, (label, value, c, core) in enumerate(tiles):
-        x0 = m + i * (tw + 16)
-        _panel(img, (x0, 335, x0 + tw, 435), c, core, 14, wide=6, near=2)
-        f = _nfont(16, "SemiBold")
-        _text(img, (x0 + tw / 2, 358), _fit(d, label, f, tw - 20), f, DIM, "mm")
-        _ntext(img, (x0 + tw / 2, 405), value, _nfont(46), c, core, "mm", wide=8, near=3)
-
-    chart = {**pick, "games": games or [], "stat": stat}
-    if not (stat and games and _games_chart(img, d, m, W, chart)):
-        _value_note(img, m, W, bet)
-    _text(img, (W / 2, H - 14), "+18 · La ludopatía es un riesgo del juego · juegoseguro.es", _nfont(15, "Regular"), DIM, "mm")
-    return _png(img)
-
-
-MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre",
-          "Noviembre", "Diciembre"]  # fmt: skip
+def _pct(x: float | None, sign: bool = False) -> str:
+    return "-" if x is None else (f"{x:+.0%}" if sign else f"{x:.0%}").replace("%", " %")
 
 
 def _signed(units: float) -> str:
     units = round(units, 2)  # sumas de flotantes: 4,2 y no 4,2000001
-    return ("+" if units > 0 else "-" if units < 0 else "") + units_text(abs(units))
+    return ("+" if units > 0 else "−" if units < 0 else "") + units_text(abs(units))
 
 
-def render_calendar(year: int, month: int, days: dict[int, float], total: float, title: str) -> bytes:
-    """Calendario mensual PNG (lunes a domingo): cada día con picks con borde neón verde/rojo/gris y sus unidades."""
-    cw, ch, m = 800, 700, 40
-    weeks = calendar.monthcalendar(year, month)
-    img = _background(cw, ch)
-    d = ImageDraw.Draw(img)
-    _logo(img, m + 20, 44, 20)
-    _ntext(img, (m + 52, 44), APP, _nfont(30), ORANGE, ORANGE_CORE, "lm", wide=6, near=2)
-    _text(img, (cw - m, 44), title.upper(), _nfont(16, "SemiBold"), DIM, "rm")
-    _text(img, (m, 112), f"{MONTHS[month - 1]} {year}", _nfont(40), TXT, "lm")
-    c, core = (N_GREEN, N_GREEN_CORE) if total >= 0 else (N_RED, N_RED_CORE)
-    _ntext(img, (cw - m, 102), _signed(total), _nfont(40), c, core, "rm", wide=6, near=2)
-    _text(img, (cw - m, 140), f"{eur10(total)} · ejemplo: bank de 1.000 € (1 u = 10 €)", _nfont(18, "SemiBold"), DIM, "rm")
-
-    gap, top = 8, 190
-    col = (cw - 2 * m - 6 * gap) / 7
-    row = min(84, (ch - top - m - (len(weeks) - 1) * gap) / len(weeks))
-    for i, wd in enumerate("LMXJVSD"):
-        _text(img, (m + i * (col + gap) + col / 2, 165), wd, _nfont(16, "SemiBold"), DIM, "mm")
-    for r, week in enumerate(weeks):
-        for i, day in enumerate(week):
-            if not day:
-                continue
-            x, y = m + i * (col + gap), top + r * (row + gap)
-            if day in days:
-                units = days[day]
-                c, core = (N_GREEN, N_GREEN_CORE) if units > 0 else (N_RED, N_RED_CORE) if units < 0 else (EDGE, EDGE_CORE)
-                _panel(img, (x, y, x + col, y + row), c, core, 12, wide=5, near=2)
-                _text(img, (x + col / 2, y + row * 0.26), str(day), _nfont(20, "Bold"), TXT, "mm")
-                _text(img, (x + col / 2, y + row * 0.56), _signed(units), _nfont(17, "Bold"), c if units else DIM, "mm")
-                _text(img, (x + col / 2, y + row * 0.80), eur10(units), _nfont(14, "SemiBold"), DIM, "mm")
-            else:
-                d.rounded_rectangle((x, y, x + col, y + row), 12, outline=(32, 38, 56), width=2)
-                _text(img, (x + col / 2, y + row * 0.34), str(day), _nfont(22, "Regular"), DIM, "mm")
-    return _png(img)
+def _money(x: float) -> str:
+    return f"{_num(x, 2)} €"
 
 
-def _mark(img, cx, cy, result):
-    """Icono de resultado dibujado (las fuentes no tienen emojis): círculo verde con ✓, rojo con ✗ o gris con –."""
-    c, core = {"win": (N_GREEN, N_GREEN_CORE), "loss": (N_RED, N_RED_CORE)}.get(result, (EDGE, EDGE_CORE))
-    r = 13
-
-    def draw(d, col, cw):
-        w = cw or 3
-        d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=col, width=w)
-        if result == "win":
-            d.line([(cx - 6, cy), (cx - 2, cy + 5), (cx + 6, cy - 5)], fill=col, width=w, joint="curve")
-        elif result == "loss":
-            d.line([(cx - 5, cy - 5), (cx + 5, cy + 5)], fill=col, width=w)
-            d.line([(cx - 5, cy + 5), (cx + 5, cy - 5)], fill=col, width=w)
-        else:
-            d.line([(cx - 5, cy), (cx + 5, cy)], fill=col, width=w)
-
-    _neon(img, draw, c, core, 5, 2, 1)
+def _canvas(w: int = W, h: int = H) -> tuple[Image.Image, ImageDraw.ImageDraw]:
+    img = Image.new("RGBA", (w, h), BG)
+    return img, ImageDraw.Draw(img)
 
 
-def render_summary(day_label: str, rows: list[tuple[str, str, float, float, float]]) -> bytes:
-    """Resumen del día para Twitter (1200x675, 16:9): total, aciertos, cada pick y las cifras del día (el mes va aparte).
-
-    rows: (resultado, apuesta, cuota, unidades, beneficio en unidades).
-    """
-    W, H, m = 1200, 675, 48
-    img = _background(W, H)
-    d = ImageDraw.Draw(img)
-    _logo(img, 930, 330, 230, alpha=26)
-    _logo(img, m + 22, 52, 22)
-    _ntext(img, (m + 56, 52), APP, _nfont(34), ORANGE, ORANGE_CORE, "lm", wide=6, near=2)
-    _text(img, (W - m, 52), f"RESUMEN DEL DÍA · {day_label}", _nfont(22, "SemiBold"), DIM, "rm")
-
-    total = sum(r[4] for r in rows)
-    won, lost = sum(r[0] == "win" for r in rows), sum(r[0] == "loss" for r in rows)
-    c, core = (N_GREEN, N_GREEN_CORE) if total >= 0 else (N_RED, N_RED_CORE)
-    big = _nfont(84)
-    _ntext(img, (m, 150), _signed(total), big, c, core, "lm", wide=12, near=4)
-    _text(img, (m + d.textlength(_signed(total), font=big) + 28, 158), eur10(total), _nfont(44), TXT, "lm")
-    _text(img, (m + 4, 210), f"{won} ACIERTOS · {lost} FALLOS · {len(rows)} PICKS", _nfont(24, "SemiBold"), TXT, "lm")
-
-    # los picks: a la izquierda bajo el total y a la derecha desde arriba (al lado del total); con muchos, filas más bajas
-    tops, bottom = (268, 96), H - 114  # bottom: justo encima de la franja del mes
-    one_col = len(rows) <= 5
-    h = next((h for h in (58, 50, 44, 38, 32) if one_col or sum((bottom - t) // h for t in tops) >= len(rows)), 32)
-    caps = [(bottom - t) // h for t in tops]
-    shown = rows[: caps[0] if one_col else sum(caps)]  # shortcut: más de ~23 picks en un día no caben; se cortan
-    col_w = (W - 2 * m - 32) / (1 if one_col else 2)
-    f, fs = _nfont(round(h * 0.38), "SemiBold"), _nfont(round(h * 0.33), "Regular")
-    for i, (result, bet, price, units, profit) in enumerate(shown):
-        col, row = (0, i) if i < caps[0] else (1, i - caps[0])
-        x, y = m + col * (col_w + 32), tops[col] + row * h
-        _mark(img, x + 14, y + h * 0.28, result)
-        pc = N_GREEN if profit > 0 else N_RED if profit < 0 else DIM
-        p = _signed(profit)
-        pw = d.textlength(p, font=f)
-        _text(img, (x + col_w, y + h * 0.28), p, f, pc, "rm")
-        _text(img, (x + 40, y + h * 0.07), _fit(d, _clean(bet), f, col_w - 56 - pw), f, TXT)
-        _text(img, (x + 40, y + h * 0.52), f"@ {price:.2f}".replace(".", ",") + f" · {units_text(units)}", fs, DIM)
-
-    # las cifras del día, en una franja abajo
-    _panel(img, (m, H - 110, W - m, H - 46), EDGE, EDGE_CORE, 14, wide=5, near=2)
-    pct = lambda x: "-" if x is None else f"{x:.0%}".replace("%", " %")
-    staked = sum(r[3] for r in rows if r[0] in ("win", "loss"))
-    stats = [(f"DÍA {day_label}", f"{won}-{lost}"), ("ACIERTO", pct(won / (won + lost) if won + lost else None)),
-             ("ROI", pct(total / staked if staked else None)), ("BALANCE", f"{_signed(total)} · {eur10(total)}")]  # fmt: skip
-    cell = (W - 2 * m) / len(stats)
-    for i, (label, value) in enumerate(stats):
-        cx = m + cell * i + cell / 2
-        _text(img, (cx, H - 92), label, _nfont(16, "SemiBold"), DIM, "mm")
-        _text(img, (cx, H - 66), value, _nfont(26, "Bold"), TXT, "mm")
-    _text(img, (W / 2, H - 22), "€ de ejemplo: bank de 1.000 €, 1 u = 1 % = 10 € · +18 · La ludopatía es un riesgo del juego · juegoseguro.es", _nfont(16, "Regular"), DIM, "mm")
-    return _png(img)
+def _png(img: Image.Image) -> bytes:
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, "PNG")
+    return buf.getvalue()
 
 
-def _header(img, W, m, right: str):
-    _logo(img, m + 22, 52, 22)
-    _ntext(img, (m + 56, 52), APP, _nfont(34), ORANGE, ORANGE_CORE, "lm", wide=6, near=2)
-    _text(img, (W - m, 52), right.upper(), _nfont(22, "SemiBold"), DIM, "rm")
+def _text(img, xy, s: str, f, fill=TXT, anchor="lm"):
+    ImageDraw.Draw(img).text(xy, s, font=f, fill=fill, anchor=anchor)
 
 
-def _tiles(img, top: int, items: list[tuple[str, str]], W: int, m: int, h: int = 96, color=None):
-    """Fila de recuadros neón con etiqueta pequeña y valor grande."""
-    gap = 18
-    w = (W - 2 * m - gap * (len(items) - 1)) / len(items)
-    for i, (label, value) in enumerate(items):
-        x = m + i * (w + gap)
-        c, core = color or (EDGE, EDGE_CORE)
-        _panel(img, (x, top, x + w, top + h), c, core, 14, wide=5, near=2)
-        _text(img, (x + w / 2, top + 28), label.upper(), _nfont(17, "SemiBold"), DIM, "mm")
-        _text(img, (x + w / 2, top + 64), value, _nfont(30, "Bold"), TXT, "mm")
+def _rule(img, y: float, x0: float = M, x1: float | None = None, fill=EDGE, width: int = 2):
+    ImageDraw.Draw(img).line([(x0, y), (x1 or img.width - M, y)], fill=fill, width=width)
 
 
-def render_balance(mine: dict, system: dict, title: str) -> bytes:
-    """Balance de una persona (1200x675): su resultado, su banca y, abajo, todos los picks de la herramienta."""
-    W, H, m = 1200, 675, 48
-    img = _background(W, H)
-    d = ImageDraw.Draw(img)
-    _logo(img, 960, 330, 230, alpha=26)
-    _header(img, W, m, f"{title} · {mine['name']}")
-    pct = lambda x: "-" if x is None else f"{x:+.0%}".replace("%", " %")
-    money = lambda x: f"{x:+.2f} €".replace(".", ",")
-    main = mine["profit"] if mine["euros"] else mine["units"]
-    c, core = (N_GREEN, N_GREEN_CORE) if main >= 0 else (N_RED, N_RED_CORE)
-    big = money(main) if mine["euros"] else _signed(mine["units"])
-    _ntext(img, (m, 160), big, _nfont(92), c, core, "lm", wide=12, near=4)
-    sub = (f"{_signed(mine['units'])} · ROI {pct(mine['roi'])}" if mine["euros"] else f"ROI {pct(mine['roi'])}")
-    _text(img, (m + d.textlength(big, font=_nfont(92)) + 30, 168), sub, _nfont(29, "SemiBold"), TXT, "lm")  # < 30: Rajdhani, que tiene "·"
-    tiles = [("Apostadas", str(mine["picks"])), ("Ganadas - perdidas", f"{mine['won']} - {mine['lost']}")]
-    if mine["euros"]:
-        tiles += [("Banca", f"{mine['bank']:.2f} €".replace(".", ",")), ("Unidad", f"{mine['unit']:.2f} €".replace(".", ","))]
-    else:
-        tiles += [("Pendientes", str(mine["pending"]))]
-    _tiles(img, 250, tiles, W, m)
-    decided = system["won"] + system["lost"]
-    _text(img, (m, 405), "TODOS LOS PICKS DE GIPSY365", _nfont(20, "SemiBold"), DIM, "lm")
-    _tiles(img, 425, [
-        ("Récord", f"{system['won']} - {system['lost']}"),
-        ("Acierto", f"{system['won'] / decided:.0%}".replace("%", " %") if decided else "-"),
-        ("Unidades", _signed(system["units"])),
-        ("Batieron al cierre", f"{system['clv_beat']} de {system['clv_n']}" if system["clv_n"] else "-"),
-    ], W, m, color=(N_GREEN, N_GREEN_CORE) if system["units"] >= 0 else (N_RED, N_RED_CORE))  # fmt: skip
-    plan = "1 u = 1 % de la banca del lunes · Kelly 1/4 · tope 10 % al día" if mine["euros"] else "Solo unidades · 1 u = 1 % de tu banca"
-    _text(img, (W / 2, H - 58), plan, _nfont(19, "SemiBold"), DIM, "mm")
-    _text(img, (W / 2, H - 26), "+18 · La ludopatía es un riesgo del juego · juegoseguro.es", _nfont(16, "Regular"), DIM, "mm")
-    return _png(img)
+def _fit(text: str, font, width: float) -> str:
+    """Recorta con "…" lo que no cabe en width píxeles."""
+    if font.getlength(text) <= width:
+        return text
+    while text and font.getlength(text + "…") > width:
+        text = text[:-1]
+    return text.rstrip() + "…"
+
+
+def _fit_size(text: str, sizes, width: float, weight: int = 700, cond: bool = False):
+    """La fuente más grande (de sizes) con la que text cabe; si ni la menor, recorta."""
+    font = next((f for f in (_font(s, weight, cond) for s in sizes) if f.getlength(text) <= width), _font(sizes[-1], weight, cond))
+    return _fit(text, font, width), font
+
+
+def _smooth(img, box, paint):
+    """Pillow deja dientes en curvas y diagonales: se pinta 4 veces más grande y se reduce. paint(d, k) usa las medidas de la caja por k."""
+    x0, y0, x1, y1 = (round(v) for v in box)
+    k = 4
+    layer = Image.new("RGBA", ((x1 - x0) * k, (y1 - y0) * k))
+    paint(ImageDraw.Draw(layer), k)
+    img.alpha_composite(layer.resize((x1 - x0, y1 - y0), Image.LANCZOS), (x0, y0))
+
+
+def _box(img, box, fill=PANEL, radius: int = 14):
+    x0, y0, x1, y1 = (round(v) for v in box)
+    _smooth(img, box, lambda d, k: d.rounded_rectangle((0, 0, (x1 - x0) * k - 1, (y1 - y0) * k - 1), radius * k, fill=fill))
+
+
+def _logo(img, cx: float, cy: float, r: float, ball=ORANGE, chart=GREEN):
+    """El balón con la gráfica: el mismo dibujo que el icono de la web (radio 300 en un lienzo de 1024)."""
+    side = round(r * 2.2)
+
+    def paint(d, k):
+        s, c, rr = r * k / 300, side * k / 2, r * k
+        p = lambda x, y: (c + (x - 512) * s, c + (y - 512) * s)
+        w = max(1, round(30 * s))
+        d.ellipse((c - rr, c - rr, c + rr, c + rr), outline=ball, width=w)
+        d.line([p(512, 212), p(512, 812)], fill=ball, width=w)
+        d.line([p(212, 512), p(812, 512)], fill=ball, width=w)
+        d.arc((c - rr * 1.89, c - rr * 0.9, c - rr * 0.49, c + rr * 0.9), -48, 48, fill=ball, width=w)
+        d.arc((c + rr * 0.49, c - rr * 0.9, c + rr * 1.89, c + rr * 0.9), 132, 228, fill=ball, width=w)
+        w = max(1, round(34 * s))
+        d.line([p(250, 690), p(420, 560), p(540, 630), p(770, 380)], fill=chart, width=w, joint="curve")
+        d.line([p(660, 380), p(770, 380), p(770, 490)], fill=chart, width=w, joint="curve")
+
+    x0, y0 = round(cx - side / 2), round(cy - side / 2)
+    _smooth(img, (x0, y0, x0 + side, y0 + side), paint)
+
+
+def _paste(img, pic, cx: float, cy: float, size: int):
+    if pic is not None:
+        pic = pic.copy()
+        pic.thumbnail((size, size), Image.LANCZOS)
+        img.alpha_composite(pic, (round(cx - pic.width / 2), round(cy - pic.height / 2)))
+
+
+def _circle(img, photo, cx: float, cy: float, r: int):
+    """Foto (o escudo) recortada en círculo; sin foto, el logo de Gipsy365."""
+    x0, y0, n = round(cx - r), round(cy - r), 2 * r
+    _smooth(img, (x0, y0, x0 + n, y0 + n), lambda d, k: d.ellipse((0, 0, n * k - 1, n * k - 1), fill=EDGE))
+    if photo is None:
+        _logo(img, cx, cy, r * 0.62)
+        return
+    side = min(photo.size)
+    left = (photo.width - side) // 2
+    disc = Image.new("RGBA", (n, n), EDGE)
+    disc.alpha_composite(photo.crop((left, 0, left + side, side)).resize((n, n), Image.LANCZOS))
+    mask = Image.new("L", (4 * n, 4 * n), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, 4 * n - 1, 4 * n - 1), fill=255)
+    img.paste(disc, (x0, y0), mask.resize((n, n), Image.LANCZOS))
 
 
 def _head_crop(photo):
@@ -619,40 +162,343 @@ def _head_crop(photo):
     return photo.crop(((photo.width - side) // 2, -pad, (photo.width + side) // 2, side - pad))
 
 
-def render_pick_list(title: str, rows: list[dict]) -> bytes:
-    """Resumen de los picks del día para X: foto, apuesta, cuota, casa (en sus colores) y unidades; sin estadísticas.
+def _header(img, right: str = "", vip: bool = False):
+    """Logo y nombre a la izquierda, lo que sea a la derecha y una raya debajo."""
+    _logo(img, M + 24, 52, 24)
+    _text(img, (M + 62, 52), APP, _font(40, cond=True))
+    if vip:
+        x = M + 62 + _font(40, cond=True).getlength(APP) + 18
+        _box(img, (x, 33, x + 70, 71), GOLD, 9)
+        _text(img, (x + 35, 52), "VIP", _font(30, cond=True), BG, "mm")
+    if right:
+        _text(img, (img.width - M, 52), *_fit_size(right, (32, 28, 24), img.width - 2 * M - 300, cond=True), anchor="rm")
+    _rule(img, 98)
 
-    rows: {"photo": imagen PIL o None, "bet": texto, "price": cuota, "bookmaker": casa, "units": unidades}.
+
+def _footer(img, text: str = LEGAL):
+    _text(img, (M, img.height - 29), text, _font(22, 500), DIM)
+    _text(img, (img.width - M, img.height - 29), "@Gipsy365", _font(22, 600), DIM, "rm")
+
+
+def _match(img, game: dict, home_logo, away_logo):
+    """El partido en la cabecera, a la derecha: escudos, siglas, día y hora. En la NBA, visitante primero, como en la web."""
+    start = datetime.fromisoformat(game["start_time"]).astimezone(MADRID)
+    f, x = _font(32, cond=True), W - M
+    for s, c in ((f"{start:%H:%M}", ORANGE), (f"{start:%d/%m}", TXT)):
+        _text(img, (x, 52), s, f, c, "rm")
+        x -= f.getlength(s) + 12
+    x -= 18
+    sides = [(game["home"], home_logo), (game["away"], away_logo)]
+    for team, logo in sides if game.get("sport", "nba") == "nba" else reversed(sides):
+        s, font = _fit_size(team.get("short_name") or team["name"], (32, 28, 24), 190, cond=True)
+        _text(img, (x, 52), s, font, TXT, "rm")
+        x -= font.getlength(s) + 32
+        _paste(img, logo, x, 52, 44)
+        x -= 46
+
+
+def _subject(img, photo, logos):
+    """El jugador sin círculo, apoyado en la raya; los escudos, centrados."""
+    cx, cy = M + 152, (98 + SPLIT) / 2
+    if photo is None:
+        _logo(img, cx, cy, 100)
+    elif any(photo is x for x in logos):
+        _paste(img, photo, cx, cy, 220)
+    elif photo.getpixel((0, 0))[3] == 255:  # foto con fondo (algunas de fútbol)
+        _circle(img, _head_crop(photo), cx, cy, 115)
+    else:
+        pic = photo.crop(photo.getbbox())
+        pic = pic.resize((320, round(320 * pic.height / pic.width)), Image.LANCZOS)
+        pic = pic.crop((0, 0, 320, min(pic.height, SPLIT - 112)))  # las de medio cuerpo, de la cabeza para abajo
+        img.alpha_composite(pic, (round(cx - 160), SPLIT - pic.height))
+
+
+def _bet(img, who: str, big: str, unit: str, quote: tuple[str, str, str], color=ORANGE):
+    """Quién, la apuesta en grande y, a la derecha, la cuota. quote: (título, cifra, pie)."""
+    x, width = M + 352, W - 2 * M - 352 - 240
+    _text(img, (x, 152), *_fit_size(who, (44, 38, 32, 28), width, 600), DIM)
+    _text(img, (x, 232), *_fit_size(big, (108, 96, 84, 72, 60, 50), width, cond=True))
+    _text(img, (x, 320), *_fit_size(unit, (60, 50, 42, 34, 28), width, 600, True))
+    label, value, foot = quote
+    _text(img, (W - M, 152), *_fit_size(label, (30, 26), 230, 500), DIM, "rm")
+    _text(img, (W - M, 232), *_fit_size(value, (124, 108, 92, 76), 230, cond=True), color, "rm")
+    _text(img, (W - M, 320), *_fit_size(foot, (34, 30, 26, 22), 230, 600), TXT, "rm")
+    _rule(img, SPLIT)
+
+
+def _bars(img, title: str, games: list[dict], stat: str, side: str, line: float, note: tuple = ()) -> bool:
+    """Los últimos 10 partidos frente a la línea: en verde los que cumplen. False si no hay partidos que enseñar.
+    note: (texto, color) a la derecha del título."""
+    vals = [stat_value(g["stats"], stat) for g in games[:10]][::-1]
+    if not vals:
+        return False
+    d, x1, top, bot = ImageDraw.Draw(img), 800, 458, 606
+    space = x1 - M
+    if note:
+        _text(img, (x1, 412), note[0], _font(28, 600), note[1], "rm")
+        space -= _font(28, 600).getlength(note[0]) + 20
+    _text(img, (M, 412), *_fit_size(title, (32, 28, 24), space, 600))
+    lo, hi = min(0, line, *vals), max(0, line, *vals)
+    y = lambda v: bot - (bot - top) * (v - lo) / ((hi - lo) or 1)
+    slot = (x1 - M) / max(len(vals), 6)
+    for i, v in enumerate(vals):
+        cx, ok = M + slot * (i + 0.5), hit(v, side, line)
+        a, b = sorted((y(v), y(0)))
+        a, b = (min(a, b - 6), b) if v >= 0 else (a, max(b, a + 6))
+        d.rounded_rectangle((cx - slot * 0.38, a, cx + slot * 0.38, b), 5, fill=GREEN if ok else OFF)
+        inside = v >= 0 and b - a >= 40
+        ty = b - 20 if inside else a - 18  # las que bajan de cero, con el número encima: debajo lo pisa la línea
+        _text(img, (cx, ty), _num(v), _font(30, cond=True), (13, 31, 21) if ok and inside else TXT, "mm")
+    _rule(img, y(line), M, x1, ORANGE, 3)
+    return True
+
+
+def _facts(img, rows: list[tuple[str, str, tuple]]):
+    """Las razones, abajo a la derecha: una por línea, con la cifra en grande."""
+    x0, step = 850, 216 / len(rows)
+    big, small = (44, 28) if len(rows) <= 3 else (36, 25)
+    for i, (label, value, color) in enumerate(rows):
+        y, f = 396 + step * (i + 0.5), _font(big, cond=True)
+        _text(img, (W - M, y), value, f, color, "rm")
+        _text(img, (x0, y), *_fit_size(label, (small, small - 3, 22), W - M - x0 - f.getlength(value) - 12, 500), DIM)
+        if i < len(rows) - 1:
+            _rule(img, y + step / 2, x0, width=1)
+
+
+def _words(pick: dict) -> tuple[str, str, str]:
+    """(quién, apuesta, de qué): "Jabari Smith Jr.", "Más de 12,5", "puntos"; en los de equipo, "Rockets – Raptors", "Raptors −5,5", "Hándicap"."""
+    if pick.get("player"):
+        side, line = pick.get("bet_side", pick["side"]), pick.get("bet_line", pick["line"])
+        unit = "puntos, rebotes y asistencias" if pick["market"] == "player_points_rebounds_assists" else STAT_SHORT.get(pick["market"], pick["market"])
+        return pick["player"]["name"], f"{'Menos' if side == 'under' else 'Más'} de {_num(line)}", unit
+    names = [pick["game"][k]["name"] for k in (("away", "home") if pick["game"].get("sport") == "nba" else ("home", "away"))]
+    unit = "" if pick["market"] == "h2h" else MARKETS.get(pick["market"], "")  # «Gana Raptors» ya lo dice todo
+    return " – ".join(names), bet_text({**pick, "player": None}), unit
+
+
+def _hits_title(games: list[dict], stat: str, side: str, line: float, whose: str = "") -> str:
+    vals = [stat_value(g["stats"], stat) for g in games[:10]]
+    k, n = sum(hit(v, side, line) for v in vals), len(vals)
+    return f"{f'{whose} lo cumple' if whose else 'Lo cumple'} en {f'{k} de ' if k < n else ''}sus últimos {n} partidos"
+
+
+def render_pick(pick: dict, photo=None, home_logo=None, away_logo=None, vip: bool = False) -> bytes:
+    """Tarjeta del pick (1200x675): el partido, el jugador, la apuesta y la cuota en grande; debajo, sus últimos 10 partidos,
+    lo que dicen nuestras estadísticas, lo que dice la casa y hasta qué cuota vale. vip=True, en dorado.
+
+    Diseño elegido por el usuario el 20/12/2026. photo/home_logo/away_logo: imágenes PIL o None (notify/images.py).
     """
-    W, m, row_h, top, r0 = 1200, 44, 110, 150, 44
-    H = top + row_h * len(rows) + 60
-    ts = 2 * r0 + 16  # hueco de la foto
-    img = _background(W, H)
-    d = ImageDraw.Draw(img)
-    _logo(img, m + 22, 52, 22)
-    _ntext(img, (m + 56, 52), APP, _nfont(34), ORANGE, ORANGE_CORE, "lm", wide=6, near=2)
-    _ntext(img, (W - m, 52), _clean(title).upper(), _nfont(34), N_GREEN, N_GREEN_CORE, "rm", wide=8, near=3)
-    for label, x, anchor in (("APUESTA", m + ts + 24, "lm"), ("CUOTA", 820, "mm"), ("CASA", 960, "mm"), ("STAKE", W - m - 10, "rm")):
-        _text(img, (x, 118), label, _nfont(16, "SemiBold"), DIM, anchor)
-    for i, r in enumerate(rows):
-        y0 = top + i * row_h
-        _panel(img, (m, y0, W - m, y0 + row_h - 12), EDGE, EDGE_CORE, 14, wide=4, near=2)
-        cy = y0 + (row_h - 12) / 2
-        ph = r.get("photo")
-        _circle_photo(img, _head_crop(ph) if ph is not None and r.get("face") else ph, m + 14 + r0, int(cy), r0, (92, 104, 136))
-        f = _nfont(28, "SemiBold")
-        _text(img, (m + ts + 24, cy), _fit(d, _clean(r["bet"]), f, 700 - ts - 24 - m), f, TXT, "lm")
-        _ntext(img, (820, cy), f"{r['price']:.2f}".replace(".", ","), _nfont(36), N_GREEN, N_GREEN_CORE, "mm", wide=6, near=2)
-        bc, bcore = _book_colors(r["bookmaker"])
-        s, fb = _fit_size(d, _clean(r["bookmaker"]).upper(), (24, 20, 17), 150, "Bold Condensed")
-        _ntext(img, (960, cy), s, fb, bc, bcore, "mm", wide=4, near=2)
-        _text(img, (W - m - 10, cy), units_text(r["units"]).upper() if r.get("units") else "-", _nfont(26, "Bold"), TXT, "rm")
-    _text(img, (W / 2, H - 26), "+18 · La ludopatía es un riesgo del juego · juegoseguro.es", _nfont(16, "Regular"), DIM, "mm")
+    from bet321.tracking import conservative_prob  # perezoso: tracking importa este módulo
+
+    img, d = _canvas()
+    if vip:
+        d.rectangle((0, 0, W, 8), fill=GOLD)
+    _header(img, vip=vip)
+    _match(img, pick["game"], home_logo, away_logo)
+    _subject(img, photo, (home_logo, away_logo))
+    stake = f" · {units_text(pick['units'])}" if pick.get("units") else ""
+    _bet(img, *_words(pick), ("Cuota", _num(pick["price"], 2), pick["bookmaker"] + stake), GOLD if vip else ORANGE)
+    args = pick["games"], pick["stat"], pick["side"], pick["line"]
+    _bars(img, _hits_title(*args, pick.get("chart_team") or ""), *args)
+    _facts(img, [("Según Gipsy365", _pct(pick["prob"]), GREEN), ("Según la casa", _pct(pick["implied"]), TXT),
+                 ("Vale hasta cuota", _num(1 / conservative_prob(pick), 2), TXT)])  # fmt: skip
+    _footer(img, "+18 · Exclusivo Gipsy365 VIP · juegoseguro.es" if vip else LEGAL)
     return _png(img)
 
 
-def _money(x: float) -> str:
-    return f"{x:.2f}".replace(".", ",") + " €"
+def render_vip_pick(pick: dict, photo=None, home_logo=None, away_logo=None) -> bytes:
+    """Tarjeta VIP exclusiva, en dorado, para el canal privado de Telegram."""
+    return render_pick(pick, photo=photo, home_logo=home_logo, away_logo=away_logo, vip=True)
+
+
+def render_value(bet: dict, photo=None, home_logo=None, away_logo=None, games: list[dict] | None = None,
+                 stat: str | None = None, error: bool = False) -> bytes:
+    """Tarjeta de un aviso de value o de error de cuota: la misma que la de un pick, con el consenso de las casas.
+
+    games/stat: los últimos partidos del jugador, cuando la apuesta es una prop.
+    """
+    img, _ = _canvas()
+    _header(img)
+    _match(img, bet["game"], home_logo, away_logo)
+    _subject(img, photo, (home_logo, away_logo))
+    label, color = ("Error de cuota", RED) if error else ("Cuota con valor", ORANGE)
+    _bet(img, *_words(bet), (label, _num(bet["price"], 2), bet["bookmaker"]), color)
+    args = games or [], stat, bet["side"], bet["line"]
+    if not (stat and games and _bars(img, _hits_title(*args), *args)):  # mercados de partido: por qué la cuota tiene valor
+        _text(img, (M, 424), "Por qué hay valor", _font(34, cond=True))
+        for i, s in enumerate((f"El consenso de {bet['n_books']} casas marca una cuota justa de {_num(bet['fair_price'], 2)}.",
+                               f"{bet['bookmaker']} la paga a {_num(bet['price'], 2)}.")):  # fmt: skip
+            _text(img, (M, 482 + i * 46), *_fit_size(s, (32, 28, 24), 750, 500))
+    _facts(img, [("Cuota justa", _num(bet["fair_price"], 2), TXT), ("Según la casa", _pct(1 / bet["price"]), TXT),
+                 ("Ventaja", f"{bet['ev']:+.1%}".replace(".", ",").replace("%", " %"), GREEN)])  # fmt: skip
+    _footer(img)
+    return _png(img)
+
+
+def render_fact(fact: dict, photo=None, home_logo=None, away_logo=None) -> bytes:
+    """Dato de un jugador para X (1200x675), con la estructura de la tarjeta de pick: una media en grande y lo que la explica.
+    Lo montan las respuestas de bajas y la racha del día (x_replies).
+
+    fact: name, game, games, stat, side y line (como en un pick), value y unit (la media), sub, tag, big y big_sub (el panel de
+    la derecha), tiles [(título, valor, bueno: bool | None)] y chart (título, nota y si es buena)."""
+    img, _ = _canvas()
+    _header(img)
+    _match(img, fact["game"], home_logo, away_logo)
+    _subject(img, photo, (home_logo, away_logo))
+    _bet(img, fact["name"], f"{_num(fact['value'], 1)} {fact['unit']}", fact["sub"], (fact["tag"], fact["big"], fact["big_sub"]))
+    title, note, good = fact["chart"]
+    _bars(img, title, fact["games"], fact["stat"], fact["side"], fact["line"], (note, GREEN if good else RED))
+    _facts(img, [(label, value, TXT if up is None else GREEN if up else RED) for label, value, up in fact["tiles"][:5]])
+    _footer(img)
+    return _png(img)
+
+
+MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre",
+          "Noviembre", "Diciembre"]  # fmt: skip
+
+
+def render_calendar(year: int, month: int, days: dict[int, float], total: float, title: str) -> bytes:
+    """Calendario mensual PNG (lunes a domingo): cada día con picks, en verde o en rojo con sus unidades."""
+    weeks = calendar.monthcalendar(year, month)
+    cw, ch = 800, 700
+    img, _ = _canvas(cw, ch)
+    _header(img, title)
+    _text(img, (M, 142), f"{MONTHS[month - 1]} {year}", _font(44, cond=True))
+    _text(img, (cw - M, 142), _signed(total), _font(54, cond=True), GREEN if total >= 0 else RED, "rm")
+    gap, top = 8, 218
+    col = (cw - 2 * M - 6 * gap) / 7
+    row = min(80, (ch - top - 62 - (len(weeks) - 1) * gap) / len(weeks))
+    for i, wd in enumerate("LMXJVSD"):
+        _text(img, (M + i * (col + gap) + col / 2, 196), wd, _font(22, 600), DIM, "mm")
+    for r, week in enumerate(weeks):
+        for i, day in enumerate(week):
+            if not day:
+                continue
+            x, y, units = M + i * (col + gap), top + r * (row + gap), days.get(day)
+            _box(img, (x, y, x + col, y + row), PANEL if not units else (27, 58, 41) if units > 0 else (66, 33, 36), 10)
+            _text(img, (x + col / 2, y + row * (0.5 if units is None else 0.3)), str(day), _font(22, 600), DIM if units is None else TXT, "mm")
+            if units is not None:
+                s, f = _fit_size(_signed(units), (28, 24, 20), col - 8, cond=True)
+                _text(img, (x + col / 2, y + row * 0.7), s, f, GREEN if units > 0 else RED if units < 0 else TXT, "mm")
+    _footer(img, f"{eur10(total)} con 1 u = 10 € (ejemplo) · +18 · juegoseguro.es")
+    return _png(img)
+
+
+def _mark(img, cx: float, cy: float, result: str | None, r: int = 14):
+    """Icono de resultado dibujado (la fuente no tiene emojis): ✓ en verde, ✗ en rojo o – en gris."""
+
+    def paint(d, k):
+        s = k * r / 14
+        d.ellipse((0, 0, 2 * r * k - 1, 2 * r * k - 1), fill={"win": GREEN, "loss": RED}.get(result, OFF))
+        strokes = {"win": [((-6, 0), (-2, 5), (7, -5))], "loss": [((-5, -5), (5, 5)), ((-5, 5), (5, -5))]}
+        for pts in strokes.get(result, [((-6, 0), (6, 0))]):
+            d.line([((x + 14) * s, (y + 14) * s) for x, y in pts], fill=BG, width=round(3 * s), joint="curve")
+
+    x0, y0 = round(cx - r), round(cy - r)
+    _smooth(img, (x0, y0, x0 + 2 * r, y0 + 2 * r), paint)
+
+
+def render_summary(day_label: str, rows: list[tuple[str, str, float, float, float]]) -> bytes:
+    """Resumen del día para X (1200x675): el total en grande, aciertos y fallos, y cada pick con su cuota y su resultado.
+
+    rows: (resultado, apuesta, cuota, unidades, beneficio en unidades).
+    """
+    img, _ = _canvas()
+    _header(img, f"Resumen del {day_label}")
+    total = sum(r[4] for r in rows)
+    won, lost = sum(r[0] == "win" for r in rows), sum(r[0] == "loss" for r in rows)
+    staked = sum(r[3] for r in rows if r[0] in ("win", "loss"))
+    big = _font(110, cond=True)
+    _text(img, (M, 168), _signed(total), big, GREEN if total >= 0 else RED)
+    x = M + big.getlength(_signed(total)) + 36
+    _text(img, (x, 146), f"{won} aciertos y {lost} fallos", _font(40, cond=True))
+    rate, roi = _pct(won / (won + lost) if won + lost else None), _pct(total / staked if staked else None, True)
+    _text(img, (x, 194), f"Acierto {rate} · ROI {roi} · {eur10(total)} con 1 u = 10 €", _font(28, 500), DIM)
+    _rule(img, 238)
+
+    cols, top, bottom = 1 if len(rows) <= 6 else 2, 250, H - 58
+    per = -(-len(rows) // cols)
+    h = max(min(56, (bottom - top) / max(per, 1)), 26)
+    shown = rows[: cols * int((bottom - top) // h)]  # shortcut: más de 28 picks en un día no caben; se cortan
+    w = (W - 2 * M - 40 * (cols - 1)) / cols
+    size = min(30, round(h * 0.68))
+    f, fs = _font(size, 600, True), _font(min(26, round(h * 0.6)), 600, True)
+    for i, (result, bet, price, _, profit) in enumerate(shown):
+        x, y = M + (i // per) * (w + 40), top + (i % per + 0.5) * h
+        _mark(img, x + 14, y, result, min(14, round(h * 0.34)))
+        _text(img, (x + w, y), _signed(profit), f, GREEN if profit > 0 else RED if profit < 0 else DIM, "rm")
+        _text(img, (x + w - 112, y), _num(price, 2), fs, DIM, "rm")
+        _text(img, (x + 40, y), *_fit_size(bet, (size, size - 3, size - 6), w - 40 - 168, 600, True))
+    _footer(img)
+    return _png(img)
+
+
+def _tiles(img, top: int, items: list[tuple[str, str]]):
+    """Fila de cifras: etiqueta pequeña y valor grande, separadas por rayas."""
+    w = (W - 2 * M) / len(items)
+    for i, (label, value) in enumerate(items):
+        x = M + i * w
+        if i:
+            ImageDraw.Draw(img).line([(x, top + 6), (x, top + 94)], fill=EDGE, width=2)
+            x += 24
+        _text(img, (x, top + 24), label, _font(26, 500), DIM)
+        _text(img, (x, top + 70), *_fit_size(value, (48, 40, 34), w - 36, cond=True))
+
+
+def render_balance(mine: dict, system: dict, title: str) -> bytes:
+    """Balance de una persona (1200x675): su resultado, su banca y, abajo, todos los picks de la herramienta."""
+    img, _ = _canvas()
+    _header(img, f"{title} · {mine['name']}")
+    main = mine["profit"] if mine["euros"] else mine["units"]
+    s = f"{main:+.2f} €".replace(".", ",").replace("-", "−") if mine["euros"] else _signed(main)
+    big = _font(116, cond=True)
+    _text(img, (M, 172), s, big, GREEN if main >= 0 else RED)
+    sub = (f"{_signed(mine['units'])} · " if mine["euros"] else "") + f"ROI {_pct(mine['roi'], True)}"
+    _text(img, (M + big.getlength(s) + 32, 184), sub, _font(34, 600), DIM)
+    tiles = [("Apostadas", str(mine["picks"])), ("Ganadas y perdidas", f"{mine['won']} - {mine['lost']}")]
+    if mine["euros"]:
+        tiles += [("Banca", _money(mine["bank"])), ("Unidad", _money(mine["unit"]))]
+    else:
+        tiles += [("Pendientes", str(mine["pending"]))]
+    _tiles(img, 256, tiles)
+    _rule(img, SPLIT)
+    decided = system["won"] + system["lost"]
+    _text(img, (M, 410), "Todos los picks de Gipsy365", _font(34, cond=True))
+    _tiles(img, 442, [
+        ("Aciertos y fallos", f"{system['won']} - {system['lost']}"),
+        ("Acierto", _pct(system["won"] / decided if decided else None)),
+        ("Unidades", _signed(system["units"])),
+        ("Batieron al cierre", f"{system['clv_beat']} de {system['clv_n']}" if system["clv_n"] else "-"),
+    ])  # fmt: skip
+    plan = "1 u = 1 % de la banca del lunes · Kelly 1/4 · tope 10 % al día" if mine["euros"] else "Solo unidades · 1 u = 1 % de tu banca"
+    _text(img, (M, 588), plan, _font(26, 500), DIM)
+    _footer(img)
+    return _png(img)
+
+
+def render_pick_list(title: str, rows: list[dict]) -> bytes:
+    """Resumen de los picks del día para X: foto, apuesta, cuota, casa y unidades; sin estadísticas.
+
+    rows: {"photo": imagen PIL o None, "bet": texto, "price": cuota, "bookmaker": casa, "units": unidades}.
+    """
+    row_h, top, r0 = 110, 150, 44
+    img, _ = _canvas(W, top + row_h * len(rows) + 60)
+    _header(img, title)
+    x = M + 2 * r0 + 24
+    for label, at, anchor in (("Apuesta", x, "lm"), ("Cuota", 960, "rm"), ("Stake", W - M, "rm")):
+        _text(img, (at, 126), label, _font(24, 500), DIM, anchor)
+    for i, r in enumerate(rows):
+        cy = top + (i + 0.5) * row_h
+        if i:
+            _rule(img, top + i * row_h, width=1)
+        ph = r.get("photo")
+        _circle(img, _head_crop(ph) if ph is not None and r.get("face") else ph, M + r0, cy, r0)
+        _text(img, (x, cy - 18), *_fit_size(r["bet"], (36, 32, 28), 840 - x, cond=True))
+        _text(img, (x, cy + 22), r["bookmaker"], _font(26, 500), DIM)
+        _text(img, (960, cy), _num(r["price"], 2), _font(52, cond=True), ORANGE, "rm")
+        _text(img, (W - M, cy), units_text(r["units"]) if r.get("units") else "-", _font(36, cond=True), TXT, "rm")
+    _footer(img)
+    return _png(img)
 
 
 COMBO_STAKE = 10  # el retorno se enseña para 10 €, como en el balance (1 u = 10 €)
@@ -666,74 +512,46 @@ def render_combo(title: str, date_label: str, legs: list[dict], book: str = "Win
     y, si se sabe, "rates" ({"L5": [aciertos, partidos], ...}) y "prob" (para la cuota estimada).
     """
     final = price is not None
-    W, m, row_h, r0, top = 1200, 44, 118 if len(legs) <= 6 else 100, 46, 168  # con muchas selecciones, más juntas
-    rows_top = top + 44  # cabeceras de las columnas
-    foot_h = 150 if final else 80
-    bottom = rows_top + row_h * len(legs) + foot_h
-    H = bottom + 70
-    img = _background(W, H)
-    d = ImageDraw.Draw(img)
-    _logo(img, m + 22, 52, 22)
-    _ntext(img, (m + 56, 52), APP, _nfont(34), ORANGE, ORANGE_CORE, "lm", wide=6, near=2)
-    _ntext(img, (W - m, 52), _clean(title).upper(), _nfont(34), N_GREEN, N_GREEN_CORE, "rm", wide=8, near=3)
-    bc, bcore = _book_colors(book)
-    _text(img, (m, 118), f"FUN BET · {date_label}", _nfont(20, "SemiBold"), DIM, "lm")
-    _ntext(img, (W - m, 118), book.upper(), _nfont(26, "Bold Condensed"), bc, bcore, "rm", wide=5, near=2)
-    _panel(img, (m, top, W - m, bottom), N_GREEN, N_GREEN_CORE, 22)
-    # sello de la combinada sobre el borde de arriba
-    tag, f = f"COMBINADA · {len(legs)} SELECCIONES", _nfont(20, "Bold")
-    tw = d.textlength(tag, font=f) + 40
-    box = (m + 30, top - 18, m + 30 + tw, top + 18)
-    d.rounded_rectangle(box, 18, fill=(15, 19, 32))
-    _neon(img, lambda dd, c, cw: dd.rounded_rectangle(box, 18, outline=c, width=cw or 3), N_GREEN, N_GREEN_CORE, 6, 2, 1)
-    _ntext(img, (m + 30 + tw / 2, top), tag, f, N_GREEN, N_GREEN_CORE, "mm", wide=4, near=2)
-    px = m + 30 + r0
-    ys = [int(rows_top + i * row_h + row_h / 2) for i in range(len(legs))]
-    y = rows_top + row_h * len(legs) + 10  # raya del pie
-    ay = y + (92 if final else 42)  # altura de la flecha: la cuota total o "MÓNTALA EN"
-    green = lambda fn: _neon(img, fn, N_GREEN, N_GREEN_CORE, 10, 3, 3)
-    green(lambda dd, c, cw: dd.line([(px, ys[0]), (px, ay), (px + 40, ay)], fill=c, width=cw or 7, joint="curve"))
-    green(lambda dd, c, cw: dd.polygon([(px + 40, ay - 10), (px + 56, ay), (px + 40, ay + 10)], fill=c))
-    fx = px + 70  # donde empieza el texto del pie
-    hx, ex, gx = 560, 915, 650  # columnas: últimos partidos, cuota estimada y partido
-    for label, x, anchor in (("ÚLTIMOS", hx, "mm"), ("CUOTA EST.", ex, "mm")):
-        _text(img, (x, top + 26), label, _nfont(16, "SemiBold"), DIM, anchor)
-    _ntext(img, (W - m - 34, top + 26), book.upper(), _nfont(17, "Bold"), bc, bcore, "rm", wide=3, near=1)
+    row_h, r0, top = 112 if len(legs) <= 6 else 98, 42, 190  # con muchas selecciones, más juntas
+    bottom = top + row_h * len(legs)
+    img, d = _canvas(W, bottom + (170 if final else 96) + 62)
+    _header(img, title)
+    _text(img, (M, 136), f"Combinada de {len(legs)} · {date_label}", _font(36, cond=True))
+    hx, ex = 830, 980  # columnas: últimos partidos y cuota estimada
+    for label, x, anchor in (("Últimos 10", hx, "mm"), ("Estimada", ex, "mm"), (book, W - M, "rm")):
+        _text(img, (x, 168), label, _font(22, 500), DIM, anchor)
+    px, ys = M + r0, [top + (i + 0.5) * row_h for i in range(len(legs))]
+    ay = bottom + (108 if final else 52)  # altura de la flecha: la cuota total o "Móntala en"
+    d.line([(px, ys[0]), (px, ay), (px + 40, ay)], fill=GREEN, width=5, joint="curve")
+    d.polygon([(px + 38, ay - 10), (px + 54, ay), (px + 38, ay + 10)], fill=GREEN)
+    x = px + r0 + 24
     for i, leg in enumerate(legs):
-        cy = ys[i]
+        cy, photo = ys[i], leg.get("photo")
         if i:
-            d.line([(px + r0 + 20, cy - row_h / 2), (W - m - 30, cy - row_h / 2)], fill=(52, 60, 86), width=2)
-        photo = leg.get("photo")
-        _circle_photo(img, _head_crop(photo) if photo is not None else None, px, cy, r0, (92, 104, 136))
-        x = px + r0 + 30
-        # nombres en Rajdhani (< 30): Orbitron no tiene č ni ć
-        s, f = _fit_size(d, _clean(leg["name"]).upper(), (28, 24, 20), 300)
-        _ntext(img, (x, cy - 20), s, f, ORANGE, ORANGE_CORE, "lm", wide=5, near=2)
-        s, f = _fit_size(d, _clean(leg["bet"]).upper(), (28, 26, 24, 22), 300, "Bold Condensed")
-        _ntext(img, (x, cy + 22), s, f, N_GREEN, N_GREEN_CORE, "lm", wide=6, near=2)
-        for j, k in enumerate(("L5", "L10", "L20")):  # por qué puede salir: cuántas veces lo ha hecho
-            if (r := (leg.get("rates") or {}).get(k)) and r[1]:
-                c, _ = _rate_colors(r[0] / r[1])
-                _text(img, (hx, cy + (j - 1) * 28), f"{k}  {r[0]}/{r[1]}", _nfont(19, "Bold"), c, "mm")
-        _paste_logo(img, leg.get("home_logo"), gx, cy, 40)
-        _text(img, (gx + 78, cy), f"{leg['home']} vs {leg['away']}", _nfont(20, "SemiBold"), DIM, "mm")
-        _paste_logo(img, leg.get("away_logo"), gx + 156, cy, 40)
+            _rule(img, top + i * row_h, x, width=1)
+        _circle(img, _head_crop(photo) if photo is not None else None, px, cy, r0)
+        _text(img, (x, cy - 20), *_fit_size(leg["bet"], (40, 36, 32, 28), 400, cond=True))
+        _text(img, (x, cy + 22), *_fit_size(leg["name"], (28, 25, 22), 400, 500), DIM)
+        _paste(img, leg.get("home_logo"), 620, cy, 44)
+        _paste(img, leg.get("away_logo"), 720, cy, 44)
+        _text(img, (670, cy), "–", _font(24, 500), DIM, "mm")
+        rates = leg.get("rates") or {}
+        if (r := rates.get("L10") or rates.get("L5")) and r[1]:  # por qué puede salir: cuántas veces lo ha hecho
+            _text(img, (hx, cy), f"{r[0]}/{r[1]}", _font(38, cond=True), GREEN if r[0] / r[1] >= 0.6 else TXT, "mm")
         if leg.get("prob"):  # la cuota que le darían nuestras estadísticas, como en los picks
-            _ntext(img, (ex, cy), f"{1 / leg['prob']:.2f}".replace(".", ","), _nfont(32), ORANGE, ORANGE_CORE, "mm", wide=5, near=2)
+            _text(img, (ex, cy), _num(1 / leg["prob"], 2), _font(38, cond=True), DIM, "mm")
         if leg.get("price"):  # en un MyMatch Winamax solo da la cuota del partido, no la de cada selección
-            _ntext(img, (W - m - 34, cy), f"{leg['price']:.2f}".replace(".", ","), _nfont(36), TXT, (255, 255, 255), "rm", wide=3, near=1)
-    d.line([(fx, y), (W - m - 30, y)], fill=N_GREEN, width=2)
+            _text(img, (W - M, cy), _num(leg["price"], 2), _font(46, cond=True), TXT, "rm")
+    _rule(img, bottom, x, fill=GREEN)
     if final:  # la cuota que dio la casa al montarla; nunca la multiplicación de las cuotas sueltas
-        _text(img, (fx, y + 30), "CUOTA TOTAL", _nfont(18, "SemiBold"), DIM, "lm")
-        _ntext(img, (fx, ay), f"{price:.2f}".replace(".", ","), _nfont(84), N_GREEN, N_GREEN_CORE, "lm", wide=12, near=4)
-        _text(img, (W - m - 34, y + 30), f"RETORNO CON {COMBO_STAKE} €", _nfont(18, "SemiBold"), DIM, "rm")
-        _ntext(img, (W - m - 34, ay), _money(COMBO_STAKE * price), _nfont(60), ORANGE, ORANGE_CORE, "rm", wide=10, near=3)
+        _text(img, (x, bottom + 36), "Cuota total", _font(28, 500), DIM)
+        _text(img, (x, ay), _num(price, 2), _font(92, cond=True), ORANGE)
+        _text(img, (W - M, bottom + 36), f"Retorno con {COMBO_STAKE} €", _font(28, 500), DIM, "rm")
+        _text(img, (W - M, ay), _money(COMBO_STAKE * price), _font(72, cond=True), TXT, "rm")
     else:  # Winamax recalcula la cuota al montarla (cuotas que se mueven): aquí no se promete ninguna
-        f = _nfont(22, "SemiBold")
-        _text(img, (fx, ay), "MÓNTALA EN", f, DIM, "lm")
-        _ntext(img, (fx + d.textlength("MÓNTALA EN ", font=f), ay), book.upper(), _nfont(24, "Bold"), bc, bcore, "lm", wide=4, near=2)
-        _text(img, (W - m - 34, ay), "LA CUOTA FINAL LA DA LA CASA", _nfont(18, "SemiBold"), DIM, "rm")
-    _text(img, (W / 2, H - 26), "+18 · Apuesta de diversión, sin análisis · juegoseguro.es", _nfont(16, "Regular"), DIM, "mm")
+        _text(img, (x, ay), f"Móntala en {book}", _font(38, cond=True), ORANGE)
+        _text(img, (W - M, ay), "La cuota final la da la casa", _font(28, 500), DIM, "rm")
+    _footer(img, "+18 · Apuesta de diversión, sin análisis · juegoseguro.es")
     return _png(img)
 
 
@@ -744,97 +562,38 @@ def vip_heat(rates: dict) -> dict:
     return {k: level(*rates[k]) for k in ("L5", "L10", "L20") if k in rates and rates[k][1]}
 
 
-VIP_STREAK = {1: "RACHA BUENA", 2: "RACHA ALTA", 3: "RACHA MUY ALTA"}
+VIP_STREAK = {1: "Racha buena", 2: "Racha alta", 3: "Racha muy alta"}
 
 
 def render_vip_teaser(pick: dict) -> bytes:
     """Aviso del pick VIP para el canal gratis (1200x675), como la tarjeta bloqueada de la web: silueta con «?»,
     deporte, nombre borroso, racha por niveles y la cuota en grande. Sin jugador, mercado, casa ni hora (se adivinaría)."""
-    W, H, m = 1200, 675, 48
-    img = _background(W, H)
-    _neon(img, lambda dr, c, cw: dr.rounded_rectangle((8, 8, W - 8, H - 8), 28, outline=c, width=cw or 4), GOLD, GOLD_CORE, 12, 4, 2)
-    _logo(img, m + 22, 58, 22)
-    _ntext(img, (m + 56, 58), APP, _nfont(34), GOLD, GOLD_CORE, "lm", wide=6, near=2)
+    img, d = _canvas()
+    d.rectangle((0, 0, W, 8), fill=GOLD)
+    _header(img, f"Pick VIP de {'NBA' if pick['game']['sport'] == 'nba' else 'fútbol'}", vip=True)
 
-    # silueta con «?»
-    cx, cy, r = m + 170, 360, 150
-    sil = Image.new("RGBA", (2 * r, 2 * r), (21, 26, 40, 255))
-    sd = ImageDraw.Draw(sil)
-    sd.ellipse((r - 48, 46, r + 48, 142), fill=(59, 63, 82, 255))  # cabeza
-    sd.ellipse((r - 120, 160, r + 120, 2 * r + 120), fill=(59, 63, 82, 255))  # hombros
-    mask = Image.new("L", (2 * r, 2 * r), 0)
-    ImageDraw.Draw(mask).ellipse((0, 0, 2 * r - 1, 2 * r - 1), fill=255)
-    img.paste(sil, (cx - r, cy - r), mask)
-    _neon(img, lambda d, c, cw: d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=c, width=cw or 5), GOLD, GOLD_CORE, 14, 4, 2)
-    _ntext(img, (cx, cy), "?", _nfont(120), GOLD, GOLD_CORE, "mm", wide=14, near=4)
+    def silhouette(dr, k):  # cabeza y hombros, apoyados en la raya como la foto de un pick
+        dr.ellipse((108 * k, 10 * k, 212 * k, 134 * k), fill=OFF)
+        dr.ellipse((20 * k, 150 * k, 300 * k, 450 * k), fill=OFF)
 
-    # deporte, nombre borroso y racha por niveles
-    x = cx + r + 50
-    sport = "NBA" if pick["game"]["sport"] == "nba" else "FÚTBOL"
-    _panel(img, (x, 200, x + 300, 248), GOLD, GOLD_CORE, 24, wide=6, near=2)
-    _ntext(img, (x + 150, 224), f"PICK VIP · {sport}", _nfont(24, "Bold"), GOLD, GOLD_CORE, "mm", wide=4, near=2)
+    bottom, cx, x = 570, M + 152, M + 352
+    _smooth(img, (cx - 160, bottom - 320, cx + 160, bottom), silhouette)
+    _text(img, (cx, bottom - 88), "?", _font(150, cond=True), GOLD, "mm")
+    _rule(img, bottom)
     layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    ImageDraw.Draw(layer).text((x, 300), "JUGADOR SECRETO", font=_nfont(46), fill=(255, 255, 255, 255), anchor="lm")
-    blurred = layer.filter(ImageFilter.GaussianBlur(6))
+    ImageDraw.Draw(layer).text((x, 180), "Jugador secreto", font=_font(72, cond=True), fill=TXT, anchor="lm")
+    blurred = layer.filter(ImageFilter.GaussianBlur(9))
     img.alpha_composite(blurred)
     img.alpha_composite(blurred)  # dos veces: borroso pero se ve que hay un nombre
-    heat = vip_heat({k: [h, n] for k, h, n, *_ in pick.get("rates") or []})
-    if heat:
-        base, tall = 480, 120
+    if heat := vip_heat({k: [h, n] for k, h, n, *_ in pick.get("rates") or []}):
+        _text(img, (x, 264), VIP_STREAK[max(heat.values())], _font(40, cond=True), GREEN)
         for i, k in enumerate(("L5", "L10", "L20")):
-            bx = x + i * 70
-            top = base - tall * {1: 0.45, 2: 0.75, 3: 1.0}[heat.get(k, 1)]
-            _neon(img, lambda d, c, cw, bx=bx, top=top: d.rounded_rectangle((bx, top, bx + 50, base), 8, fill=c),
-                  N_GREEN, None, 10, 3)  # fmt: skip
-            _text(img, (bx + 25, base + 22), k, _nfont(20, "Bold"), DIM, "mm")
-        _ntext(img, (x, base + 62), VIP_STREAK[max(heat.values())], _nfont(26, "Bold"), N_GREEN, N_GREEN_CORE, "lm", 6, 2)
-
-    # la cuota en grande y el botón
-    px0, px1 = W - m - 320, W - m
-    pmid = (px0 + px1) / 2
-    _text(img, (pmid, 240), "CUOTA", _nfont(22, "SemiBold"), DIM, "mm")
-    _ntext(img, (pmid, 330), f"{pick['price']:.2f}".replace(".", ","), _nfont(110), GOLD, GOLD_CORE, "mm", wide=16, near=5)
-    ImageDraw.Draw(img).rounded_rectangle((px0 + 10, 430, px1 - 10, 494), 32, fill=(251, 191, 36))
-    _text(img, (pmid, 462), "DESBLOQUEAR EN VIP", _nfont(26, "Bold"), (10, 10, 14), "mm")
-    _text(img, (W / 2, H - 26), "+18 · La ludopatía es un riesgo del juego · juegoseguro.es", _nfont(16, "Regular"), DIM, "mm")
-    return _png(img)
-
-
-def render_fact(fact: dict, photo=None, home_logo=None, away_logo=None) -> bytes:
-    """Dato de un jugador para X (1200x675), con la estructura de la tarjeta de pick: partido, foto, una media en grande,
-    el dato del panel, las casillas y los últimos partidos. Lo montan las respuestas de bajas y la racha del día (x_replies).
-
-    fact: name, game, games, stat, side y line (como en un pick), value y unit (la media), sub, good (en verde o en rojo), tag, big y
-    big_sub (el panel), tiles [(título, valor, pie, bueno: bool | None)] y chart (título, nota y si es buena)."""
-    W, H, m = 1200, 675, 44
-    img = _background(W, H)
-    d = ImageDraw.Draw(img)
-    _match_panel(img, d, fact["game"], home_logo, away_logo, m, W)
-    c, core = (N_GREEN, N_GREEN_CORE) if fact["good"] else (N_RED, N_RED_CORE)
-    _circle_photo(img, photo, m + 105, 215, 105)
-    nx = m + 240
-    s, f = _fit_size(d, _clean(fact["name"]).upper(), (46, 40, 34), 520)
-    _ntext(img, (nx, 160), s, f, ORANGE, ORANGE_CORE, "lm")
-    value = f"{fact['value']:.1f} {fact['unit']}".replace(".", ",").upper()
-    _ntext(img, (nx, 232), *_fit_size(d, value, (64, 54, 44, 36), 520, "Bold Condensed"), c, core, "lm", wide=14, near=4)
-    _text(img, (nx + 2, 282), *_fit_size(d, _clean(fact["sub"]).upper(), (19, 17), 530, "SemiBold"), DIM, "lm")
-
-    _panel(img, (830, 120, W - m, 290), c, core, 18)
-    cx = 830 + (W - m - 830) / 2
-    s, f = _fit_size(d, _clean(fact["tag"]).upper(), (26, 23, 20), W - m - 860, "Bold Condensed")
-    _ntext(img, (cx, 150), s, f, c, core, "mm", wide=6, near=2)
-    _ntext(img, (cx, 208), fact["big"], _nfont(62), c, core, "mm", wide=12, near=4)
-    _text(img, (cx, 262), *_fit_size(d, _clean(fact["big_sub"]).upper(), (20, 18, 16), W - m - 856, "SemiBold"), TXT, "mm")
-
-    tw = (W - 2 * m - (len(fact["tiles"]) - 1) * 14) / len(fact["tiles"])
-    for i, (label, value, foot, up) in enumerate(fact["tiles"]):
-        x0 = m + i * (tw + 14)
-        tc, tcore = (EDGE, TXT) if up is None else (N_GREEN, N_GREEN_CORE) if up else (N_RED, N_RED_CORE)
-        _panel(img, (x0, 328, x0 + tw, 440), tc, tcore if up is not None else EDGE_CORE, 14, wide=6, near=2)
-        _text(img, (x0 + tw / 2, 349), *_fit_size(d, _clean(label).upper(), (16, 14), tw - 16, "SemiBold"), DIM, "mm")
-        _ntext(img, (x0 + tw / 2, 388), value, _nfont(38), tc, tcore, "mm", wide=7, near=3)
-        _text(img, (x0 + tw / 2, 423), *_fit_size(d, _clean(foot).upper(), (15, 13), tw - 16, "SemiBold"), DIM, "mm")
-
-    _games_chart(img, d, m, W, fact, fact["chart"])
-    _text(img, (W / 2, H - 14), "+18 · La ludopatía es un riesgo del juego · juegoseguro.es", _nfont(15, "Regular"), DIM, "mm")
+            top = 504 - 190 * {1: 0.45, 2: 0.75, 3: 1.0}[heat.get(k, 1)]
+            d.rounded_rectangle((x + i * 96, top, x + i * 96 + 76, 504), 6, fill=GREEN)
+            _text(img, (x + i * 96 + 38, 534), f"Últ. {k[1:]}", _font(24, 600), DIM, "mm")
+    _text(img, (W - M, 180), "Cuota", _font(34, 500), DIM, "rm")
+    _text(img, (W - M, 290), _num(pick["price"], 2), _font(170, cond=True), GOLD, "rm")
+    _box(img, (W - M - 300, 436, W - M, 504), GOLD, 34)
+    _text(img, (W - M - 150, 470), "Verlo en el VIP", _font(32), BG, "mm")
+    _footer(img)
     return _png(img)

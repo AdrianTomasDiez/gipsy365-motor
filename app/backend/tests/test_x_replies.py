@@ -91,7 +91,7 @@ def test_one_reply_per_absence_and_only_with_a_live_free_pick(monkeypatch):
     assert content.startswith("🚑 **Baja es baja** (GSW–LAL, 02:00) y tenemos pick: +20,5 puntos X") and content.count("```") == 6
     assert "Hot sin Baja está en 36 puntos por partido, con los dos en pista en 14" in content
     assert search.startswith('"Baja" (baja OR out') and images[0][1][1:4] == b"PNG" and gone == []
-    assert facts[0]["chart"][1] == "5/5 CON 21 O MÁS" and facts[0]["tiles"][0] == ("Con Baja", "14,0", "en 10 partidos", False)
+    assert facts[0]["chart"][1] == "5/5 con 21 o más" and facts[0]["tiles"][0] == ("Con Baja", "14,0", False)
     mates.clear()  # al final juega: fuera
     assert x_replies.send(NOW) == 0 and gone == ["m1"]
 

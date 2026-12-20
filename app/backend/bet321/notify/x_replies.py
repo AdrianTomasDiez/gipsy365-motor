@@ -163,27 +163,26 @@ def _pick_card(s, lg: PickLog, game: Game, games: list[dict], mate: str = "", wi
         hits = sum(card.hit(value(g), lg.side, lg.line) for g in shown)
         good, unit = hits * 2 > len(shown), discord.STAT_SHORT[lg.market]
         # en verde, lo que apoya el pick
-        tile = lambda label, gs, foot: (label, _n(mean(gs)), foot, card.hit(mean(gs), lg.side, lg.line))
-        count = lambda gs: f"en {len(gs)} partido{'s' * (len(gs) > 1)}"
+        tile = lambda label, gs: (label, _n(mean(gs)), card.hit(mean(gs), lg.side, lg.line))
         where, versus = [g for g in games if g["home"] == at_home], [g for g in games if g["opponent"]["id"] == rival.id]
-        tiles = [tile(f"Con {short_name(mate)}", with_, count(with_))] if mate else []
-        tiles += [tile("Últimos 5", games[:5], "de media"), tile("Temporada", games, count(games))]
+        tiles = [tile(f"Con {short_name(mate)}", with_)] if mate else []
+        tiles += [tile("Últimos 5", games[:5]), tile("Temporada", games)]
         if where and not mate:
-            tiles.append(tile("En casa" if at_home else "Fuera de casa", where, count(where)))
+            tiles.append(tile("En casa" if at_home else "Fuera de casa", where))
         if versus:
-            tiles.append(tile(f"Contra {rival.short_name}", versus, count(versus)))
-        top, a, b = max(shown, key=value), mins(base), mins(before)
-        tiles += [("Su mejor partido", f"{value(top):g}", f"contra {top['opponent']['short_name']}", None),
-                  ("Minutos", _n(a), f"{'con él' if mate else 'temporada'} {_n(b)}", None if abs(a - b) < 0.05 * b else a > b)]  # fmt: skip
+            tiles.append(tile(f"Contra {rival.short_name}", versus))
+        top, a, b = max(map(value, shown)), mins(base), mins(before)
+        # en la tarjeta caben cinco: el mejor partido solo sale si falta alguna de las otras
+        tiles += [("Minutos", _n(a), None if abs(a - b) < 0.05 * b else a > b), ("Su mejor partido", f"{top:g}", None)]
         title = f"{unit}, partidos sin {mate}" if mate else f"{unit}, últimos {len(shown)} partidos"
         note = f"{hits}/{len(shown)} con {goal(lg.side, lg.line)} o {'menos' if lg.side == 'under' else 'más'}"
         fact = {"name": player.name, "game": {"home": {"short_name": home.short_name}, "away": {"short_name": away.short_name},
                                               "start_time": game.start_time.replace(tzinfo=UTC).isoformat()},
                 "value": mean(base), "unit": unit, "good": good,
                 "sub": f"De media en {len(base)} partidos sin {mate}" if mate else f"De media en sus últimos {len(base)} partidos",
-                "tag": "Pick de hoy", "big": f"{'-' if lg.side == 'under' else '+'}{lg.line:g}".replace(".", ","), "big_sub": f"{unit} · {price}" if price else unit,
+                "tag": "Pick de hoy", "big": f"{'-' if lg.side == 'under' else '+'}{lg.line:g}".replace(".", ","), "big_sub": price or unit,
                 "tiles": tiles, "games": shown, "stat": lg.stat, "side": lg.side, "line": lg.line,
-                "chart": (title.upper(), note.upper(), good)}  # fmt: skip
+                "chart": (title[0].upper() + title[1:], note, good)}  # fmt: skip
         pics = images.for_pick(s, {"game": {"sport": "nba", "home": {"id": home.id}, "away": {"id": away.id}}, "player": {"id": player.id}})
         return card.render_fact(fact, **pics)
     except Exception:  # sin imagen el texto sigue valiendo

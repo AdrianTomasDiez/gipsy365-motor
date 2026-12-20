@@ -118,8 +118,8 @@ def test_telegram_texts_and_jornada_summary():
     many = {"won": 7, "decided": 10, "units": 4.3, "last": last, "last_units": 1.0}
     assert "7 de 10" in telegram.record_line(many)
 
-    pub = telegram.public_pick_caption(p, now)
-    assert "Home vs Away" in pub and "vale hasta" in pub and "<blockquote>" in pub
+    pub = telegram.public_pick_caption(p, "Lo ha cumplido en 9 de sus últimos 10 partidos.", 0, now)
+    assert "Home vs Away" in pub and "vale hasta" in pub and "9 de sus últimos 10" in pub and "gratis" not in pub
 
     assert telegram.jornada_summary_text([], "10/12") is None
     mixed = [

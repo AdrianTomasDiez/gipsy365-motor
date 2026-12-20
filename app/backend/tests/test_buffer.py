@@ -53,7 +53,7 @@ def test_one_pick_at_each_hour_without_repeating_the_player(session, out, picks)
         "🔥 Cedric Coward ha llegado a 7 rebotes en 8 de sus últimos 10 partidos.\n\n🎯 Pick: más de 6,5 rebotes\n💰 Cuota 1,85 en Paf\n\nEsta noche, contra Houston Rockets 👀\n\n#NBA #Grizzlies",
         [("racha.png", b"P")])
     assert link[0] == ("Coward promedia 8,5 rebotes esta temporada y la última vez contra Houston Rockets hizo 9.\n\n"
-                       "Aparte de Coward, hoy hay 11 picks gratis más (18/12):\n🌐 https://gipsy365.pages.dev\n📲 https://t.me/Gipsy365\n\n"
+                       "Aparte de Coward, hoy hay 11 picks gratis más (18/12):\n🌐 https://gipsy365-web.a33tomg-b00.workers.dev\n📲 https://t.me/Gipsy365\n\n"
                        "+18 · Juega con responsabilidad")  # fmt: skip
     assert buffer.publish(HALF_PAST_ONE + timedelta(hours=3)) == 0  # entre horas, nada
     assert buffer.publish(SEVEN + timedelta(minutes=40)) == 1 and "Ja Morant" in out["threads"][1][0][0]  # los picks salieron tarde y aún vale
@@ -85,7 +85,7 @@ def test_summary_waits_for_the_night_to_end_and_says_what_was_not_tweeted(sessio
     assert buffer.publish(TEN) == 1
     tweet, link = out["threads"][0]
     assert tweet == ("📊 Resumen\n\n👀 Aquí viste 2. Había 6 gratis más en la web y en Telegram 👇\n\n#NBA #apuestas", [("resumen.png", b"P")])
-    assert "gipsy365.pages.dev" in link[0] and "t.me/Gipsy365" in link[0] and discord.tweet_len(link[0]) <= discord.TWEET_MAX
+    assert "gipsy365-web." in link[0] and "t.me/Gipsy365" in link[0] and discord.tweet_len(link[0]) <= discord.TWEET_MAX
 
 
 def test_create_sends_one_thread_with_its_images(monkeypatch):

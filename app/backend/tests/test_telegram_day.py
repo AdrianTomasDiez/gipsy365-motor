@@ -82,7 +82,7 @@ def test_vip_messages_are_stored_and_dropped(session, monkeypatch):
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
     monkeypatch.setenv("TELEGRAM_PUBLIC_CHAT_ID", "-100pub")
     monkeypatch.setenv("TELEGRAM_PRIVATE_CHAT_ID", "-100priv")
-    calls, ids = [], iter([11, 12])
+    calls, ids = [], iter([11])
     monkeypatch.setattr(telegram, "vip_result_text", lambda lg, record=None: "VIP GANADO")
 
     def post(url, json, timeout):
@@ -91,10 +91,10 @@ def test_vip_messages_are_stored_and_dropped(session, monkeypatch):
 
     monkeypatch.setattr(telegram.httpx, "post", post)
     sent = telegram.send_vip_result(SimpleNamespace(), None)
-    assert sent == [("-100priv", 11), ("-100pub", 12)]
-    alerts._store_tg(session, "pick:1:2", sent)
+    assert sent == [("-100priv", 11)]  # en el gratis, con los demás resultados a las 10:00 (tg_channel)
+    alerts._store_tg(session, "pick:1:2", [*sent, ("-100pub", 12)])
     alerts._store_tg(session, "pick:1:22", [("-100pub", 99)])  # otro pick con clave parecida: no se toca
     assert alerts.drop_telegram(session, "pick:1:2") == 2
-    assert [(c, j["chat_id"], j["message_id"]) for c, j in calls[2:]] == [("deleteMessage", "-100priv", 11),
+    assert [(c, j["chat_id"], j["message_id"]) for c, j in calls[1:]] == [("deleteMessage", "-100priv", 11),
                                                                           ("deleteMessage", "-100pub", 12)]
     assert list(session.scalars(select(AlertSent.key))) == ["tg:pick:1:22:-100pub:99"]

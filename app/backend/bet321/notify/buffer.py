@@ -19,7 +19,7 @@ from sqlalchemy import select
 
 from bet321.db import SessionLocal
 from bet321.models import AlertSent, Player
-from bet321.notify import alerts, card, discord, x_replies
+from bet321.notify import alerts, card, discord, telegram, x_replies
 
 log = logging.getLogger(__name__)
 
@@ -28,7 +28,7 @@ ORG, X_CHANNEL = "6b258ac0ab2e8fa577fab6d7", "6b258b54b77058c04015b208"  # no so
 LATE = timedelta(hours=2)  # si a su hora aún no hay nada que contar, se espera hasta 2 h
 X_IMAGES = 4  # las que deja X por tuit
 # lo de antes lleva el día o el jugador: X rechaza dos tuits con el mismo texto
-LINKS = ":\n🌐 https://gipsy365.pages.dev\n📲 https://t.me/Gipsy365\n\n+18 · Juega con responsabilidad"
+LINKS = f":\n🌐 {telegram.WEB_URL}\n📲 https://t.me/Gipsy365\n\n+18 · Juega con responsabilidad"
 CREATE = "mutation($i: CreatePostInput!) { createPost(input: $i) { ... on PostActionSuccess { post { id } } ... on MutationError { message } } }"
 STATUS = "query($i: PostInput!) { post(input: $i) { status error { message } } }"
 

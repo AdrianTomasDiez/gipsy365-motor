@@ -650,13 +650,7 @@ def post_history(session, done: list, now: datetime | None = None) -> bool:
         if discord.delete_message(url, old.rsplit(":", 1)[-1]):
             session.execute(delete(AlertSent).where(AlertSent.key == old))
     _store(session, "HISTORY", [f"history:{label}:{mid}"])
-    # en Telegram igual: un solo resumen por día, el de antes se borra (antes se acumulaban uno por pick liquidado)
-    if tg := telegram.send_jornada_summary(done, label, silent=discord.quiet()):
-        for old in list(session.scalars(select(AlertSent.key).where(AlertSent.key.like(f"tg-history:{label}:%")))):
-            if telegram.drop_public(int(old.rsplit(":", 1)[-1])):
-                session.execute(delete(AlertSent).where(AlertSent.key == old))
-        _store(session, "HISTORY", [f"tg-history:{label}:{tg}"])
-    return True
+    return True  # en Telegram, los resultados salen a las 10:00 (tg_channel)
 
 
 def refresh_telegram_day(session, sport: str, day: date) -> bool:
@@ -679,7 +673,7 @@ def refresh_telegram_day(session, sport: str, day: date) -> bool:
     prefix = f"tg-day:{sport}:{day}:"
     old = session.scalar(select(AlertSent.key).where(AlertSent.key.like(f"{prefix}%")).order_by(AlertSent.id.desc()).limit(1))
     mid = old and int(old.rsplit(":", 1)[-1])
-    new = telegram.send_public_day(text, mid, silent=discord.quiet())
+    new = telegram.send_public_day(text, mid, silent=True)  # lo que suena es el pick del día (tg_channel)
     if new and new != mid:  # mensaje nuevo (el primero, o el de antes ya no existía)
         if old:
             session.execute(delete(AlertSent).where(AlertSent.key == old))

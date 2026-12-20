@@ -43,7 +43,7 @@ const LEGAL = "Solo mayores de 18 años. Juega con responsabilidad.";
 
 // vista → [título, descripción]; textos sin prometer ganancias (la publicidad del juego está regulada en España)
 export const VIEWS = {
-  home: ["NBA y fútbol de hoy: picks, resultados y noticias", "El partido de la noche, los picks del día con su cuota, los mejores de anoche, las últimas bajas y las noticias de la NBA y el fútbol."],
+  home: ["Picks NBA y fútbol gratis, sacados de estadísticas", "Los picks de NBA y fútbol de hoy, con su cuota y su casa. Gratis y con los fallos a la vista: todos los picks, ganados y perdidos, en el historial."],
   picks: ["Picks NBA y fútbol de hoy", "Las apuestas del día que pasan nuestros filtros de racha, cuota y mercado, con la mejor cuota de las casas españolas."],
   insights: ["Rachas e insights", "Rachas y datos de jugadores y equipos para los próximos partidos de NBA y fútbol."],
   props: ["Props de jugadores", "Todas las apuestas de jugadores con su cuota y cuántas veces se cumplen."],
