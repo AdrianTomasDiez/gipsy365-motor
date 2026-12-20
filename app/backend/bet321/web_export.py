@@ -39,6 +39,7 @@ def _censor_vip_pick(p: dict, idx: int) -> dict:
     g = p["game"]
     return {
         **p,
+        "id": None,
         "market": "vip",
         "stat": "vip",
         "side": "",

@@ -126,7 +126,7 @@ def test_link_nba_prop_in_any_order(session):
     live = own_bets.link_leg(session, _leg(), NOW)
     assert live == {
         "game_id": 1, "start": TIP.isoformat(), "home": "Boston Celtics", "away": "Los Angeles Lakers",
-        "player": {"id": 1, "name": "LeBron James"}, "market": "player_points", "stat": "pts", "side": "over", "line": 25.5,
+        "home_id": 1, "away_id": 2, "player": {"id": 1, "name": "LeBron James"}, "market": "player_points", "stat": "pts", "side": "over", "line": 25.5,
         "espn": {"event": "401", "player": "1966"}, "result": None, "value": None,
     }  # fmt: skip
     assert own_bets.link_leg(session, _leg("BOS - Lakers", who="L. James"), NOW) == live

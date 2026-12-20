@@ -103,6 +103,7 @@ def test_picks_are_the_sent_ones_with_sent_and_current_prices(client, session, m
     session.commit()
     picks = {p["market"]: p for p in client.get("/api/picks").json()}
     full, bare, low, gone, team = (picks[m] for m in ("player_points", "player_rebounds", "player_assists", "player_threes", "team_totals"))
+    assert len({p["id"] for p in picks.values()}) == 5  # el de PickLog: la web lo cruza con las apuestas de cada uno
     assert len(picks) == 5 and full["withdrawn"] is None  # 18/12: los retirados también salen, con su cuota de salida
     assert low["withdrawn"] == {"price": 1.6} and low["price"] == 1.92 and low["books"][0]["price"] == 1.6
     assert gone["withdrawn"] == {"price": None} and gone["price"] == 1.92 and gone["url"] is None

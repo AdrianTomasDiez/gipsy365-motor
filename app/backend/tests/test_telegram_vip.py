@@ -197,8 +197,8 @@ def test_web_export_censors_vip():
         "units": 1.0,
         "vip": True,
     }
-    res = _public("/api/picks", [pick])
-    assert res[0]["player"] is None
+    res = _public("/api/picks", [pick | {"id": 7}])
+    assert res[0]["player"] is None and res[0]["id"] is None
     assert res[0]["bookmaker"] == "VIP"
     assert res[0]["game"]["home"]["short_name"] == "VIP"
     assert res[0]["price"] == 2.05

@@ -177,7 +177,7 @@ def todays_picks(session: SessionDep):
         withdrawn = {"price": tracking.price_now(session, lg, now)} if lg.withdrawn_at else None
         gone = withdrawn and withdrawn["price"] is None  # su última cuota en esa casa ya no existe: ni cuota ni enlace
         out.append({
-            "game": _game(game), "player": a["player"], "title": a.get("title"), "market": lg.market,
+            "id": lg.id, "game": _game(game), "player": a["player"], "title": a.get("title"), "market": lg.market,
             "label": a["label"], "bookmaker": lg.bookmaker, "price": lg.price, "implied": a["implied"],
             "prob": a["prob"], "edge": a["edge"],
             # la mínima con la que se publicó (la de Discord), no la del análisis de ahora

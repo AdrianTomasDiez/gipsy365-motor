@@ -156,7 +156,7 @@ def link_leg(session: Session, leg: dict, at: datetime, now: datetime | None = N
                 line = -line  # la nuestra es siempre la del local
 
     live = {"game_id": game.id, "start": odds_api._iso(game.start_time), "home": home.name, "away": away.name,
-            "player": player, "market": market, "stat": stat or "v", "side": side, "line": line,
+            "home_id": home.id, "away_id": away.id, "player": player, "market": market, "stat": stat or "v", "side": side, "line": line,
             "espn": board_api._espn(session, {"game": odds_api._game(game, home, away), "player": player,
                                               "market": market, "bet_side": side, "bet_line": line}),
             "result": None, "value": None}  # fmt: skip

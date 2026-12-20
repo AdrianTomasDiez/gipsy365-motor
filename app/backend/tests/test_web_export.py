@@ -11,10 +11,11 @@ def test_data_name_matches_the_web_worker():
 def test_vip_payload_matches_the_public_index():
     from bet321.web_export import vip_payload
 
-    picks = [{"stake": 3, "vip": False}, {"vip": True, "stake": 2, "key": "k"}]
+    picks = [{"id": 8, "stake": 3, "vip": False}, {"id": 9, "vip": True, "stake": 2, "key": "k"}]
     out = vip_payload(picks)
     assert [v["idx"] for v in out] == [1]  # el pick censurado lleva game.id = -(idx + 1)
     assert out[0]["pick"]["stake"] is None and out[0]["pick"]["key"] == "k"
+    assert out[0]["pick"]["id"] == 9  # con él, la web lo junta con la apuesta de quien lo ha apostado
 
 
 def test_public_export_hides_the_owner():
