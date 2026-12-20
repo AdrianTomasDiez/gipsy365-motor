@@ -37,11 +37,14 @@ test("escapes HTML in pick text", () => {
 
 test("title and canonical per view", () => {
   const m = (q) => pageMeta(new URL(`https://x.dev/${q}`));
-  assert.equal(m("").title, "Picks NBA y fútbol de hoy | Gipsy365");
-  assert.equal(m("?view=picks").canonical, "https://gipsy365.pages.dev/");
+  assert.equal(m("").title, "NBA y fútbol de hoy: picks, resultados y noticias | Gipsy365");
+  assert.equal(m("").canonical, "https://gipsy365.pages.dev/");
+  assert.equal(m("?view=home").canonical, "https://gipsy365.pages.dev/");
+  assert.equal(m("?view=picks").canonical, "https://gipsy365.pages.dev/?view=picks");
+  assert.equal(m("?view=recap&event=401910133x").canonical, "https://gipsy365.pages.dev/?view=recap&event=401910133");
   assert.equal(m("?view=bank").title, "Resultados e historial | Gipsy365");
   assert.equal(m("?view=bank").canonical, "https://gipsy365.pages.dev/?view=bank");
-  assert.equal(m("?view=<x>").view, "picks");
+  assert.equal(m("?view=<x>").view, "home");
   assert.equal(m("?view=game&game=12<3").canonical, "https://gipsy365.pages.dev/?view=game&game=123");
 });
 
@@ -70,7 +73,7 @@ test("cada texto legal tiene su título y su dirección canónica; uno que no ex
   const m = pageMeta(new URL("https://x.dev/?legal=privacidad"));
   assert.equal(m.title, "Política de privacidad | Gipsy365");
   assert.match(m.canonical, /\/\?legal=privacidad$/);
-  assert.equal(pageMeta(new URL("https://x.dev/?legal=nada")).title, "Picks NBA y fútbol de hoy | Gipsy365");
+  assert.equal(pageMeta(new URL("https://x.dev/?legal=nada")).title, "NBA y fútbol de hoy: picks, resultados y noticias | Gipsy365");
 });
 
 test("sitemap adds one url per upcoming game", async () => {

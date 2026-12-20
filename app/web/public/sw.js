@@ -34,7 +34,7 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/fonts/')) {
+  if (url.pathname.startsWith('/assets/')) {
     // Archivos con hash o fijos: primero la caché.
     event.respondWith(
       caches.match(req).then(

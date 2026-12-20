@@ -42,6 +42,17 @@ def test_classify(title, kind):
     assert rss.classify(title) == kind
 
 
+@pytest.mark.parametrize("sport,title,entities,kind", [
+    ("nba", "Los Lakers ganan en Portland", {"players": [], "teams": [1]}, "news"),
+    ("nba", "Tatum, baja por lesión", {"players": [], "teams": []}, "injury"),
+    ("nba", "El Unicaja gana en Murcia", {"players": [], "teams": []}, None),  # ni equipo ni jugador de la NBA
+    ("nba", "Hawks vs Magic: previa, pronósticos y estadísticas", {"players": [], "teams": [1, 2]}, None),
+    ("football", "El Barça gana al Betis", {"players": [], "teams": [1]}, None),  # en fútbol, solo bajas y onces
+])  # fmt: skip
+def test_keep(sport, title, entities, kind):
+    assert rss.keep(sport, title, entities) == kind
+
+
 @pytest.fixture
 def nba_data(session):
     celtics = Team(sport="nba", league="nba", name="Boston Celtics", short_name="BOS")
@@ -74,7 +85,7 @@ def test_entities_football(session):
 @pytest.fixture
 def fake_feeds(monkeypatch):
     monkeypatch.setattr(rss, "MAX_AGE", timedelta(days=36500))  # la muestra tiene fechas fijas
-    monkeypatch.setattr(rss, "FEEDS", [("espn", "nba", "https://ok.test/rss"), ("bad", "nba", "https://bad.test/rss")])
+    monkeypatch.setattr(rss, "FEEDS", [("espndeportes", "nba", "https://ok.test/rss"), ("bad", "nba", "https://bad.test/rss")])
 
     def get(self, url):
         status = 200 if "ok.test" in url else 500
@@ -85,7 +96,7 @@ def fake_feeds(monkeypatch):
 
 def test_sync_news_no_duplicates(session, nba_data, fake_feeds):
     first = rss.sync_news()
-    assert first == {"fetched": 3, "new": 2, "by_feed": {"espn/nba": 2, "bad/nba": "error"}}
+    assert first == {"fetched": 3, "new": 2, "by_feed": {"espndeportes/nba": 2, "bad/nba": "error"}}
     assert rss.sync_news()["new"] == 0
     rows = {n.url: n for n in session.query(News)}
     assert set(rows) == {"https://example.com/tatum-out", "https://example.com/alineacion"}
@@ -96,7 +107,7 @@ def test_sync_news_no_duplicates(session, nba_data, fake_feeds):
 def test_news_endpoint(session, nba_data):
     celtics, _, tatum = nba_data
     session.add_all([
-        News(source="espn", title="Tatum ruled out", url="https://example.com/tatum-out", kind="injury", sport="nba",
+        News(source="espndeportes", title="Tatum ruled out", url="https://example.com/tatum-out", kind="injury", sport="nba",
              published_at=datetime(2026, 11, 29, 5, 56, 3), entities={"players": [tatum.id], "teams": [celtics.id]}),
         News(source="as", title="Alineación de los Celtics", url="https://example.com/alineacion", kind="lineup",
              sport="nba", published_at=datetime(2026, 11, 29, 9, 14, 39), entities={"players": [], "teams": []}),

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://gipsy365.pages.dev/</loc></url>
+  <url><loc>https://gipsy365.pages.dev/?view=picks</loc></url>
   <url><loc>https://gipsy365.pages.dev/?view=insights</loc></url>
   <url><loc>https://gipsy365.pages.dev/?view=props</loc></url>
   <url><loc>https://gipsy365.pages.dev/?view=games</loc></url>

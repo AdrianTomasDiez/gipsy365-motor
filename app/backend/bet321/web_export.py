@@ -104,7 +104,7 @@ def _public(url: str, body):
             "series": [],
             "picks": [
                 (p | {"stake": None, "profit": None, "placed": None})
-                | ({"title": "🔒 Pick VIP (pendiente)", "bookmaker": "VIP"} if p.get("vip") and p.get("result") is None else {})
+                | ({"title": "Pick VIP (pendiente)", "bookmaker": "VIP"} if p.get("vip") and p.get("result") is None else {})
                 for p in body["picks"]
             ],
         }

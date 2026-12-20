@@ -21,7 +21,8 @@ FEEDS = [
     ("as", "nba", "https://feeds.as.com/mrss-s/pages/as/site/as.com/section/baloncesto/subsection/nba/"),
     ("mundodeportivo", "football", "https://www.mundodeportivo.com/rss/futbol/fc-barcelona.xml"),
     ("mundodeportivo", "nba", "https://www.mundodeportivo.com/rss/baloncesto/nba.xml"),
-    ("espn", "nba", "https://www.espn.com/espn/rss/nba/news"),
+    ("espndeportes", "nba", "https://espndeportes.espn.com/espn/rss/nba/news"),
+    ("nbamaniacs", "nba", "https://www.nbamaniacs.com/feed/"),
 ]
 MAX_AGE = timedelta(hours=48)
 
@@ -70,6 +71,13 @@ def classify(title: str) -> str | None:
     # solo el título: los resúmenes de Mundo Deportivo citan bajas en casi todo (fotos del filial, otros deportes...)
     text = _fold(title)
     return next((kind for kind, regex in _KIND_RE.items() if regex.search(text)), None)
+
+
+def keep(sport: str, title: str, entities: dict) -> str | None:
+    """Tipo de noticia, o None si no se guarda. De la NBA, todo lo que nombre a un equipo o jugador, menos los pronósticos de otros."""
+    kind = classify(title)
+    general = sport == "nba" and any(entities.values()) and "pronostico" not in _fold(title)
+    return kind or ("news" if general else None)
 
 
 def _alias_re(aliases) -> re.Pattern:
@@ -121,12 +129,13 @@ def sync_news() -> dict:
             for it in items:
                 if it["published_at"] < cutoff or it["url"] in seen:
                     continue
-                kind = classify(it["title"])
+                entities = find_entities(indexes[sport], it["title"], it["summary"])
+                kind = keep(sport, it["title"], entities)
                 if kind is None:
                     continue
                 seen.add(it["url"])
                 s.add(News(source=source, title=it["title"], url=it["url"], published_at=it["published_at"],
-                           kind=kind, sport=sport, entities=find_entities(indexes[sport], it["title"], it["summary"])))
+                           kind=kind, sport=sport, entities=entities))
                 new += 1
             result["by_feed"][key] = new
             result["new"] += new

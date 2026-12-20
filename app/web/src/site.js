@@ -43,6 +43,7 @@ const LEGAL = "Solo mayores de 18 años. Juega con responsabilidad.";
 
 // vista → [título, descripción]; textos sin prometer ganancias (la publicidad del juego está regulada en España)
 export const VIEWS = {
+  home: ["NBA y fútbol de hoy: picks, resultados y noticias", "El partido de la noche, los picks del día con su cuota, los mejores de anoche, las últimas bajas y las noticias de la NBA y el fútbol."],
   picks: ["Picks NBA y fútbol de hoy", "Las apuestas del día que pasan nuestros filtros de racha, cuota y mercado, con la mejor cuota de las casas españolas."],
   insights: ["Rachas e insights", "Rachas y datos de jugadores y equipos para los próximos partidos de NBA y fútbol."],
   props: ["Props de jugadores", "Todas las apuestas de jugadores con su cuota y cuántas veces se cumplen."],
@@ -55,6 +56,7 @@ export const VIEWS = {
   health: ["Nuestras cuotas frente al cierre", "Si nuestras cuotas baten a las de cierre (CLV), por casa y por mercado."],
   help: ["Ayuda", "Cómo funciona Gipsy365 y cómo leer cada sección."],
   game: ["Partido", "Cuotas, picks y datos del partido."],
+  recap: ["Resumen del partido", "El marcador por cuartos, quién mandó y las estadísticas de todos los jugadores."],
 };
 
 // Copia corta de MARKETS de app/frontend/src/odds.ts (el Worker no importa TypeScript)
@@ -86,10 +88,10 @@ export const LEGAL_PAGES = {
 
 export function pageMeta(url) {
   const asked = url.searchParams.get("view");
-  const view = VIEWS[asked] ? asked : "picks";
-  const game = (url.searchParams.get("game") || "").replace(/\D/g, "");
-  // la portada y ?view=picks son la misma página: una sola URL canónica
-  const query = view === "game" ? (game ? `?view=game&game=${game}` : "") : view === "picks" ? "" : `?view=${view}`;
+  const view = VIEWS[asked] ? asked : "home";
+  const digits = (name) => (url.searchParams.get(name) || "").replace(/\D/g, "");
+  const [game, event] = [digits("game"), digits("event")];
+  const query = view === "game" ? (game ? `?view=game&game=${game}` : "") : view === "recap" ? (event ? `?view=recap&event=${event}` : "") : view === "home" ? "" : `?view=${view}`;
   const legal = LEGAL_PAGES[url.searchParams.get("legal")];
   // el aviso legal lleva los datos del titular: accesible, pero fuera de Google (17/12)
   if (legal) return { view, title: `${legal[0]} | Gipsy365`, description: legal[1], canonical: `${SITE_URL}/?legal=${url.searchParams.get("legal")}`, noindex: url.searchParams.get("legal") === "aviso" };
@@ -99,6 +101,7 @@ export function pageMeta(url) {
 
 // Datos de cada vista para los buscadores (los mismos JSON que usa la web); la portada, los picks públicos.
 export const SEO_DATA = {
+  home: ["/api/picks"],
   picks: ["/api/picks"],
   props: ["/api/props?sport=nba", "/api/props?sport=football"],
   insights: ["/api/insights?sport=nba", "/api/insights?sport=football"],
@@ -116,6 +119,9 @@ const ROW = {
   games: (g) => `<h2><a href="/?view=game&amp;game=${Number(g.id)}">${match(g)}</a></h2><p>${g.sport === "nba" ? "NBA" : "Fútbol"}${when(g)}</p>`,
 };
 const EMPTY = { picks: "Ahora mismo no hay picks publicados.", props: "Ahora mismo no hay props.", insights: "Ahora mismo no hay rachas.", games: "No hay partidos en los próximos días." };
+
+ROW.home = ROW.picks;
+EMPTY.home = EMPTY.picks;
 
 // Contenido de #root: título, frase y, en las vistas con datos, la lista (sin picks VIP).
 export function rootHtml(view, rows, text = VIEWS[view]) {

@@ -16,7 +16,8 @@ def list_news(
     sport: Literal["nba", "football"] | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ):
-    query = select(News).order_by(News.published_at.desc(), News.id.desc()).limit(limit)
+    # las de la ESPN en inglés dejaron de recogerse el 20/12/2026; las guardadas no se enseñan
+    query = select(News).where(News.source != "espn").order_by(News.published_at.desc(), News.id.desc()).limit(limit)
     news = session.scalars(query.where(News.sport == sport) if sport else query).all()
     player_ids = {i for n in news for i in n.entities.get("players", [])}
     team_ids = {i for n in news for i in n.entities.get("teams", [])}
