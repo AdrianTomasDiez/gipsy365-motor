@@ -118,3 +118,17 @@ test("the legal notice with the owner's data is kept out of search engines", asy
   assert.match(headHtml(pageMeta(new URL("https://x.dev/?legal=aviso"))), /<meta name="robots" content="noindex">/);
   assert.doesNotMatch(headHtml(pageMeta(new URL("https://x.dev/?legal=privacidad"))), /noindex/);
 });
+
+test("las direcciones viejas llevan a gipsy365.com; lo que viene de Amazon y la API no", async () => {
+  const { default: site } = await import("../src/site.js");
+  const env = { FRONT_KEY: "k", ASSETS: { fetch: async () => new Response("<html></html>") }, API: { fetch: async () => new Response("api") } };
+  const old = await site.fetch(new Request("https://gipsy365-web.x.workers.dev/?view=picks"), env);
+  assert.equal(old.status, 301);
+  assert.equal(old.headers.get("Location"), "https://gipsy365.com/?view=picks");
+  const viaAmazon = await site.fetch(new Request("https://gipsy365-web.x.workers.dev/?view=picks", { headers: { "X-Front-Key": "k" } }), env);
+  assert.equal(viaAmazon.status, 200);
+  const api = await site.fetch(new Request("https://gipsy365.pages.dev/api/players?search=a"), env);
+  assert.notEqual(api.status, 301);
+  const noKey = await site.fetch(new Request("https://gipsy365-web.x.workers.dev/"), { ...env, FRONT_KEY: undefined });
+  assert.equal(noKey.status, 200);
+});

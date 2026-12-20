@@ -226,6 +226,12 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (ACCOUNT.test(url.pathname)) return env.API.fetch(request);
+    // quien llega por las direcciones viejas (workers.dev, pages.dev) pasa a gipsy365.com. Lo que viene de Amazon trae
+    // la cabecera secreta: no se redirige (Amazon pide justo a workers.dev y sería un bucle). Sin secreto no se redirige nada
+    if (env.FRONT_KEY && request.headers.get("X-Front-Key") !== env.FRONT_KEY && ["GET", "HEAD"].includes(request.method)
+        && !url.pathname.startsWith("/api/")) {
+      return Response.redirect(SITE_URL + url.pathname + url.search, 301);
+    }
     if (url.pathname === "/sitemap.xml") {
       try {
         return await sitemap(url, env);
