@@ -1143,7 +1143,7 @@ def clean_channels(now: datetime | None = None) -> int:
             if int(kickoff) > now.timestamp():
                 continue  # el partido aún no ha empezado: el aviso sigue valiendo
             url = _webhook(channel)
-            if url and discord.delete_message(url, mid):
+            if not url or discord.delete_message(url, mid):  # sin webhook el canal se borró y el mensaje con él
                 s.execute(delete(AlertSent).where(AlertSent.key == key))
                 gone += 1
         s.commit()

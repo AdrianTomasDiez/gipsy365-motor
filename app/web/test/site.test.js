@@ -127,6 +127,8 @@ test("las direcciones viejas llevan a gipsy365.com; lo que viene de Amazon y la 
   assert.equal(old.headers.get("Location"), "https://gipsy365.com/?view=picks");
   const viaAmazon = await site.fetch(new Request("https://gipsy365-web.x.workers.dev/?view=picks", { headers: { "X-Front-Key": "k" } }), env);
   assert.equal(viaAmazon.status, 200);
+  const amazonSinClave = await site.fetch(new Request("https://gipsy365-web.x.workers.dev/", { headers: { "X-Amz-Cf-Id": "abc" } }), env);
+  assert.equal(amazonSinClave.status, 200);
   const api = await site.fetch(new Request("https://gipsy365.pages.dev/api/players?search=a"), env);
   assert.notEqual(api.status, 301);
   const noKey = await site.fetch(new Request("https://gipsy365-web.x.workers.dev/"), { ...env, FRONT_KEY: undefined });

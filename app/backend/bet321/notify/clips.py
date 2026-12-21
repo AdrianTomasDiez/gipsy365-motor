@@ -474,6 +474,59 @@ def thriller(n: Night) -> dict | None:
     return None
 
 
+def _hero(n: Night, g: Game) -> dict | None:
+    """El mejor del equipo que ganó."""
+    win = _sides(n, g)[0]
+    return next((r for r in n.fresh(n.rows) if r["game"].id == g.id and r["team"] == win.id), None)
+
+
+def comeback(n: Night) -> dict | None:
+    """El que iba perdiendo de mucho y acabó ganando."""
+    for g in sorted(n.last, key=lambda g: -_worst_gap(n, g)):
+        if (gap := _worst_gap(n, g)) < 14:
+            return None
+        if not (hero := _hero(n, g)):
+            continue
+        W, L, name = *(nick(t) for t in _sides(n, g)[:2]), n.name(hero["pid"])
+        beats = [beat(f"Los {W} perdían de {gap}.", "navy", "worried", {"kind": "count", "from": 0, "to": gap, "label": "PUNTOS ABAJO"}),
+                 beat(f"Y le dieron la vuelta a los {L}.", "green", "hopeful", _final(n, hero))]  # fmt: skip
+        return _guion(n, "remontada", "LA REMONTADA", f"los {W} perdían de {gap} y ganaron a los {L}", f"Perdían de {gap} 😳 🏀 {tags(name, W, L)}", beats, [hero["pid"]], set="court", cut="zoom", wear="band", tempo=1.1)
+    return None
+
+
+def upset(n: Night) -> dict | None:
+    """El favorito que cae contra quien no debía."""
+    for g in sorted(n.last, key=lambda g: -_favourite_by(n, g)):
+        if _favourite_by(n, g) < 6:
+            return None
+        if not (hero := _hero(n, g)):
+            continue
+        win, lose, a, b = _sides(n, g)
+        (w1, l1), (w2, l2), W, L, name = n.record(g, lose.id), n.record(g, win.id), nick(win), nick(lose), n.name(hero["pid"])
+        sides = {"kind": "upset", "big": {"team": lose.short_name, "pts": b, "rec": f"{w1}-{l1}"}, "small": {"team": win.short_name, "pts": a, "rec": f"{w2}-{l2}"}}
+        beats = [beat(f"Los {L} eran los favoritos contra los {W}.", "navy", "calm", sides), beat(f"Y ganaron los {W}.", "red", "hopeful", sides | {"fall": True})]
+        return _guion(n, "sorpresa", "NADIE LO ESPERABA", f"los {W} ganan a los {L}, que eran favoritos", f"Esto no estaba en el guion 😳 🏀 {tags(name, W, L)}", beats, [hero["pid"]], set="court", cut="slice", wear="band", tempo=1.1)
+    return None
+
+
+def rematch(n: Night) -> dict | None:
+    """La revancha: lo pasó mal en su último partido, o la última vez contra este rival, y anoche se desquitó."""
+    for r in sorted(n.fresh(n.rows), key=lambda r: -r["pts"]):
+        logs = n.logs[r["pid"]]
+        usual = mean(logs[1:])
+        if r["pts"] < 20 or len(logs) < 8 or r["pts"] < 1.25 * usual:
+            continue
+        bad = next((x for x in logs[1:] if x["rival"] == r["rival"] and x["pts"] <= 0.65 * usual), None) or (logs[1] if logs[1]["pts"] <= 0.5 * usual else None)
+        if not bad:
+            continue
+        name, days = n.name(r["pid"]), (r["night"] - bad["night"]).days
+        whom = "contra el mismo rival" if bad["rival"] == r["rival"] else f"contra los {nick(n.teams[bad['rival']])}"
+        beats = [beat(f"{days} {'día' if days == 1 else 'días'} antes, {whom}, {name} se quedó en {qty(bad['pts'], 'pts')}.", "navy", "worried", dolls(n.who(r["pid"], pose="sad", value=bad["pts"], label="PUNTOS"))),
+                 beat(f"Anoche metió {r['pts']}.", "green", "hopeful", dolls(n.who(r["pid"], pose="cheer", value=r["pts"], label="PUNTOS")))]  # fmt: skip
+        return _guion(n, "revancha", "LA REVANCHA", f"{name}, de {bad['pts']} a {qty(r['pts'], 'pts')}", f"De {bad['pts']} a {r['pts']} 🔥 🏀 {tags(name, nick(n.teams[r['team']]))}", beats, [r["pid"]], set="court", cut="zoom", wear="band", tempo=1.1)
+    return None
+
+
 # ——— Un jugador ———
 
 

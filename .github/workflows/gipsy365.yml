@@ -66,7 +66,7 @@ jobs:
         run: |
           last=$(gh release view db --json assets -q '[.assets[].name | select(startswith("bet321-"))] | sort | last')
           test -n "$last"  # sin base no se sigue: nunca se sube una vacía encima
-          gh release download db -p "$last" -O base.enc
+          for i in 1 2 3; do gh release download db -p "$last" -O base.enc --clobber && break; [ $i = 3 ] && exit 1; sleep 10; done  # GitHub corta a veces
           openssl enc -d -aes-256-cbc -pbkdf2 -pass env:DB_KEY -in base.enc | gunzip > bet321.db
           test -s bet321.db
       - name: Pasada de Gipsy365
@@ -81,11 +81,13 @@ jobs:
           python3 -c "import sqlite3; c = sqlite3.connect('bet321.db'); c.execute('PRAGMA wal_checkpoint(TRUNCATE)'); c.close()"
           name="bet321-$(date -u +%Y%m%d-%H%M%S).db.gz.enc"  # nombre nuevo cada vez: la anterior sigue ahí si esto falla
           gzip -c bet321.db | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:DB_KEY -out "$name"
-          gh release upload db "$name"
+          # si la subida fallara, la pasada siguiente no sabría lo ya enviado y podría repetirlo: se reintenta
+          for i in 1 2 3; do gh release upload db "$name" --clobber && break; [ $i = 3 ] && exit 1; sleep 10; done
           day="dia-$(date -u +%Y-%m-%d).db.gz.enc"  # copia de cada día (la primera del día), 7 días
-          gh release view db --json assets -q '.assets[].name' | grep -qx "$day" || { cp "$name" "$day"; gh release upload db "$day"; }
-          gh release view db --json assets -q '.assets[].name' | grep '^bet321-' | sort | head -n -8 | xargs -r -I{} gh release delete-asset db {} -y
-          gh release view db --json assets -q '.assets[].name' | grep '^dia-' | sort | head -n -7 | xargs -r -I{} gh release delete-asset db {} -y
+          # la base ya está subida: un fallo de aquí abajo (copias y limpieza) se arregla solo en la siguiente pasada
+          gh release view db --json assets -q '.assets[].name' | grep -qx "$day" || { cp "$name" "$day"; gh release upload db "$day"; } || true
+          gh release view db --json assets -q '.assets[].name' | grep '^bet321-' | sort | head -n -8 | xargs -r -I{} gh release delete-asset db {} -y || true
+          gh release view db --json assets -q '.assets[].name' | grep '^dia-' | sort | head -n -7 | xargs -r -I{} gh release delete-asset db {} -y || true
       - name: Web
         # la web en internet (app/web): los datos de esta pasada como JSON y la página, al Worker gipsy365-web.
         # Sin el secreto CLOUDFLARE_API_TOKEN no se hace; si falla, la pasada ya está hecha y la base subida.

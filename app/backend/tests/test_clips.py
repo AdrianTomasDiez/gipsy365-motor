@@ -8,7 +8,7 @@ import pytest
 from PIL import Image
 
 from bet321.models import Game, Player, PlayerGameStats, Team
-from bet321.notify import clips, images
+from bet321.notify import clips, dossier, images
 
 TODAY = datetime(2026, 12, 19, 14, tzinfo=UTC)
 ZERO = dict.fromkeys(("pts", "reb", "ast", "stl", "blk", "tov", "pf", "oreb", "dreb", "fgm", "fga", "fg3m", "fg3a", "ftm", "fta"), 0)
@@ -203,3 +203,48 @@ def test_skin_is_the_closest_tone_of_the_palette():
     photo.paste((120, 72, 50, 255), (200, 40, 400, 436))
     assert clips.skin(photo) in clips.SKINS[2:] and clips.skin(None) is None and clips.skin(Image.new("RGBA", (10, 10))) is None
     assert all(re.fullmatch(r"#[0-9a-f]{6}", c) for c in clips.SKINS)
+
+
+def _shot(pid, period, clock, home, away, made, three=False):
+    return {"type": {"text": "Jump Shot"}, "text": f"{pid} {'makes' if made else 'misses'}\n a shot", "scoringPlay": made, "shootingPlay": True, "pointsAttempted": 3 if three else 2, "scoreValue": 3 if three else 2,
+            "homeScore": home, "awayScore": away, "period": {"number": period}, "clock": {"displayValue": clock}, "participants": [{"athlete": {"id": str(pid)}}]}  # fmt: skip
+
+
+def _revenge(league, monkeypatch):
+    """Suggs (Heat) lleva 16 de media, hace 3 noches metió 6 a los Bulls y anoche les metió 28 remontando 15."""
+    league.player(10, "Jalen Suggs", 6)
+    league.player(20, "Josh Giddey", 2)
+    _season(league, 10, 6, 1, [16] * 8, first=5)
+    league.play(3, 6, 2, (90, 99), p10={"pts": 6, "fg3m": 1, "fg3a": 3}, p20={"pts": 20})
+    last = league.play(1, 6, 2, (101, 97), p10={"pts": 28, "fg3m": 2, "fg3a": 3}, p20={"pts": 22})
+    plays = {str(last - 1): [_shot(10, 1, "9:00", 3, 0, True, True), _shot(10, 2, "8:00", 3, 5, False, True), _shot(10, 4, "0.0", 90, 99, False, True)],
+             str(last): [_shot(10, 1, "9:00", 0, 2, False, True), _shot(10, 2, "8:00", 30, 45, True, True), _shot(10, 4, "20.0", 99, 97, True, True), _shot(10, 4, "5.0", 101, 97, True)]}  # fmt: skip
+    monkeypatch.setattr(clips.espn_nba, "_get", lambda path, event=None, **kw: {"plays": plays.get(event, [])} if path == "summary" else {"athletes": [{"id": "10", "displayName": "Jalen Suggs", "jersey": "4", "age": 25, "experience": {"years": 0}}]})
+
+
+def test_the_stories_find_the_contrast(league, monkeypatch):
+    _revenge(league, monkeypatch)
+    g = clips.rematch(_night(league))
+    assert _texts(g) == ["2 días antes, contra el mismo rival, Jalen Suggs se quedó en 6 puntos.", "Anoche metió 28."] and g["players"] == [10]
+    assert _texts(clips.comeback(_night(league))) == ["Los Heat perdían de 15.", "Y le dieron la vuelta a los Bulls."]
+    assert clips.rematch(_night(league, {10})) is None
+
+
+def test_the_dossier_says_which_game_each_thing_is_from(league, monkeypatch):
+    _revenge(league, monkeypatch)
+    n = _night(league)
+    d = dossier.build(n, clips.rematch(n))
+    facts = "\n".join(d["facts"])
+    for line in ("Jalen Suggs, de los Heat: 25 años, novato: es su primer año en la NBA.", "Jalen Suggs, anoche, en casa contra los Bulls: 28 puntos", "Los Heat llegaron a ir perdiendo de 15 y acabaron ganando.",
+                 "Antes, esta temporada, ya había jugado contra los Bulls: Jalen Suggs, el miércoles, hace 3 días, en casa contra los Bulls: 6 puntos", "anoche, sus triples en orden: fallado, dentro, dentro.",
+                 "4º cuarto, quedan 20.0: 10 makes a shot (MIA 99, CHI 97)", "El mejor de los rivales, Josh Giddey"):  # fmt: skip
+        assert line in facts, line
+    assert d["scenes"]["triples_1_los_dos"]["rows"] == [{"title": "PRIMER PARTIDO", "shots": [True, False, False]}, {"title": "SEGUNDO PARTIDO", "shots": [False, True, True]}]
+    assert list(d["cast"]) == ["Jalen Suggs", "Josh Giddey"] and d["cast"]["Jalen Suggs"]["num"] == "4"
+
+
+def test_triples_that_do_not_add_up_are_left_out(league, monkeypatch):
+    _revenge(league, monkeypatch)
+    n = _night(league)
+    n.logs[10][0]["fg3m"] = 3
+    assert "triples_1_los_dos" not in dossier.build(n, clips.rematch(n))["scenes"]

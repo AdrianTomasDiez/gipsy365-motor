@@ -21,7 +21,7 @@ from sqlalchemy import select
 
 from bet321.db import SessionLocal
 from bet321.models import AlertSent, Game, PickLog, Player, Team
-from bet321.notify import alerts, buffer, card, clips, discord, x_replies
+from bet321.notify import alerts, buffer, card, clips, discord, dossier, x_replies
 from bet321.notify.clips import (
     Night,
     beat,
@@ -156,7 +156,7 @@ def tonight(s, lg: PickLog, game: Game, games: list[dict], angry: bool, style: s
     if (miss := next((i for i, g in enumerate(games[:5]) if not card.hit(value(g), lg.side, lg.line)), None)) is not None:
         v = value(games[miss])
         ago = "en el último partido" if not miss else f"hace {miss + 1} partidos"
-        beats.append(beat(f"Eso sí, ojo: {ago} {VERB.get(lg.stat, 'hizo')} {v}{_words(lg.stat, v)}.", "navy", "worried", bars("SUS ÚLTIMOS 5", games[:5])))
+        beats.append(beat(f"Eso sí, ojo: {ago} {VERB.get(lg.stat, 'hizo')} {v}{_words(lg.stat, v) or ' entre ' + SUMS[lg.stat]}.", "navy", "worried", bars("SUS ÚLTIMOS 5", games[:5])))
     if web:
         beats.append(either(WEB_LINES, "green", "wink", WEB))
     ask = f"¿{'Pasa de' if under else 'Llega a'} {top}"
@@ -207,7 +207,7 @@ def rage(n: Night) -> dict | None:
     beats, caption = last_night(n.s, old, played, n.summary(played))
     today, ask = tonight(n.s, lg, game, games, old.result == "loss")
     g = _guion(n, "enfado", "PREDICCIONES NBA", f"anoche, {n.name(old.player_id)} ({'acierto' if old.result == 'win' else 'fallo'}); hoy, {n.name(lg.player_id)}", f"{caption} {ask}", beats + today, [found])
-    return g | {"names": sorted({*g["names"], n.name(old.player_id)})}
+    return g | {"names": sorted({*g["names"], n.name(old.player_id)}), "also": [old.player_id]}
 
 
 def calm(n: Night) -> dict | None:
@@ -311,12 +311,13 @@ def results(n: Night) -> dict | None:
                   ticker=f"{len(won)} ACIERTOS  ·  {len(lost)} FALLOS  ·  ESTA SEMANA")  # fmt: skip
 
 
-# franja: desde y hasta qué hora de Madrid se hace, y sus formatos con los días que descansa cada uno
+# franja: desde y hasta qué hora de Madrid se hace, y sus formatos con los días que descansa cada uno. Desde el 21/12/2026, solo los que
+# dan para una historia; los de listas, premios y adivinanzas siguen en clips.py, sin usar
 SLOTS = {
-    "noche": (time(9, 30), time(14, 0), {clips.recap: 2, clips.thriller: 5, clips.top_five: 3, clips.awards: 3}),
-    "jugador": (time(14, 0), time(18, 30), {f: 7 for f in (clips.burst, clips.back, clips.sidekick, clips.bench, clips.cold, clips.hot, clips.leap, clips.home_away, clips.drop)}),
-    "dato": (time(18, 30), time(21, 30), {f: 7 for f in (clips.carbon, clips.who_am_i, clips.always, clips.more_or_less, clips.team_streak, clips.a_or_b, clips.number, clips.podium, clips.guess_team)}),
-    "previa": (time(21, 30), time(23, 59), {rage: 7, two_faces: 2, three: 4, results: 7, calm: 1}),
+    "noche": (time(9, 30), time(14, 0), {clips.thriller: 1, clips.comeback: 1, clips.upset: 1}),
+    "jugador": (time(14, 0), time(18, 30), {f: 3 for f in (clips.rematch, clips.back, clips.burst, clips.bench, clips.sidekick, clips.cold)}),
+    "dato": (time(18, 30), time(21, 30), {f: 5 for f in (clips.leap, clips.hot, clips.drop, clips.home_away, clips.team_streak, clips.carbon)}),
+    "previa": (time(21, 30), time(23, 59), {rage: 7, two_faces: 2, results: 7, calm: 1}),
 }  # fmt: skip
 
 
@@ -329,7 +330,8 @@ def choose(n: Night, slot: str, used: dict[str, str]) -> dict | None:
             if used.get(f.__name__, "") > f"{n.day - timedelta(days=max(1, formats[f] * rest))}":
                 continue
             try:
-                guion = f(n)
+                if guion := f(n):
+                    guion |= dossier.build(n, guion)
             except Exception:  # un formato roto no deja el día sin vídeo
                 log.exception("TikTok format failed: %s", f.__name__)
                 continue

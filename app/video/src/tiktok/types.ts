@@ -17,6 +17,7 @@ export type Viz =
   | { kind: 'board'; cards: { day: string; rows: [string, number | null][] }[]; link?: boolean; fresh?: number } // fresh: la ficha ya estaba; las cifras nuevas son desde esa fila
   | { kind: 'split'; who: Who; left: { title: string; value?: string }; right: { title: string; value?: string }; on: ('left' | 'right')[]; note?: string }
   | { kind: 'web'; url: string; rows: string[] }
+  | { kind: 'tries'; rows: { title: string; shots: boolean[] }[]; still?: number } // un balón por tiro, dentro o fallado; still: las filas que ya estaban
 export type Side = { team: string; pts: number; rec: string }
 // team: abreviatura (colores en Doll.tsx); skin: tono de piel, para quien no está en LOOK; out: tachado, no juega; hidden: en sombra, con un interrogante
 export type Who = { name: string; team: string; num: number | string; pose?: 'stand' | 'cheer' | 'shoot' | 'shrug' | 'sad'; value?: number | string; label?: string; out?: boolean; hidden?: boolean; skin?: string }

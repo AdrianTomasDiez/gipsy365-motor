@@ -1,0 +1,264 @@
+"""El guionista: con el dosier que manda el motor (app/backend/bet321/notify/dossier.py), una IA gratuita escribe el vídeo como una historia.
+
+Nada sale sin dos filtros: `problems` (el código: ni un número ni un nombre que no esté en el dosier) y `review` (otra IA, que
+compara cada frase con los datos). Si algo falla, se reescribe diciéndole qué estaba mal; tras ROUNDS intentos, no hay vídeo.
+Probarlo sin gastar voz ni vídeo:  python guionista.py <dosier>.json
+"""
+import json, random, re, sys, textwrap, time, unicodedata
+from pathlib import Path
+
+import httpx
+
+import publicar
+import tiktok
+
+# gratis, 20 peticiones al día cada uno (se renuevan a las 9:00 de Madrid): si uno no va o se acaba, el siguiente
+WRITERS = ("gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3-flash-preview", "gemini-3.6-flash", "gemini-3.5-flash")
+SPARE = "gemini-3.5-flash-lite"  # casi sin tope, pero escribe soso: solo revisa, y si no queda otro
+spent: set[str] = set()  # los que ya han gastado el día
+ROUNDS = 5
+FORBIDDEN = re.compile(publicar.BANNED.pattern + r"|gilipollas|cabr[oó]n|put[ao]|mierda|imb[eé]cil|idiota|subnormal|desgraciad|muerto|matar|racis", re.I)
+MOODS = ["hopeful", "calm", "worried", "shocked", "wink", "angry"]
+COLORS = ["navy", "blue", "red", "green", "purple", "orange"]
+POSES = ["stand", "cheer", "shoot", "shrug", "sad"]
+LOOK = ("set", "cut", "wear", "ticker", "tempo")  # lo que cambia de un formato a otro (src/tiktok/types.ts)
+# nombres que la voz leía mal y ya están comprobados; los demás los propone la IA
+SAY = {"Gipsy365": "Yipsi tres seis cinco", "Jalen": "Yéilen", "Suggs": "Sags", "Giddey": "Guídi", "Wizards": "Uízards", "Thunder": "Zánder", "Brunson": "Bránson", "Reaves": "Rívs",
+       "Austin": "Óstin", "Stephen": "Stéfen", "Curry": "Cárri", "Banchero": "Bankéro", "Luka Doncic": "Luka Dónchich", "Caleb": "Kéileb", "Kyshawn": "Kaishon", "George": "Yorch",
+       "Mikel": "Máikel", "Brown": "Bráun", "Shai": "Shéi"}
+
+PROMPT = """Eres el guionista de un TikTok de NBA en español de España. Lo cuenta un aficionado joven, a un amigo, en un bar.
+Tu único trabajo: que alguien a quien no le importa la NBA se quede hasta el final y SIENTA algo.
+
+UN DATO NO ES UNA HISTORIA. «Metió 20 puntos y dio 4 asistencias, dos partidos seguidos» le da igual a todo el mundo.
+Una historia es una persona a la que le pasa algo: lo pasa mal, se la juega, vuelve, la lía, se desquita. Busca en los datos:
+- El contraste más bestia (ayer un desastre, hoy un héroe; ganaban de 20 y pierden; el que nadie miraba).
+- Lo que había en juego y el momento exacto en que cambia todo (una jugada concreta, con su segundo).
+- El detalle que nadie ha visto y que hace gracia o emociona.
+Elige UN solo hilo y tira lo demás. Cinco números como mucho en todo el vídeo.
+
+CÓMO SE CUENTA
+1. Gancho: una frase que le pueda pasar a cualquiera o que deje una pregunta abierta. Nunca un nombre ni una estadística.
+2. Quién es y qué le pasa. Que duela o que dé apuro.
+3. Una frase tuya, de persona, con guasa u opinión. Una sola.
+4. El giro. Frases cortísimas, cortadas en el mejor momento, y la siguiente escena resuelve.
+5. Lo gordo.
+6. Cierre: una frase corta que dé sentido a todo y que se quede en la cabeza. NUNCA una pregunta tipo «¿tú qué opinas?», «¿racha o casualidad?».
+Habla como se habla: «se le va la olla», «el chaval», «y va y» (de España: «dentro», no «adentro»). Nada de «brutal», «increíble», «épico», ni de locutor, ni frases de póster motivacional.
+No te rías de nadie: con el que falla se tiene cariño. El ejemplo es solo para que cojas el tono: no repitas su estructura ni sus frases, y no empieces por «Imagínate».
+
+EJEMPLO DE LO QUE GUSTA
+Imagínate que te sale todo mal delante de miles de personas. / Y a los dos días tienes que volver. / Eso le pasó a Mikel Brown, un novato de veinte años. /
+Contra los Thunder mete un triple… y falla los seis siguientes. / Su equipo ganaba de veinte. Y perdió. / Yo, al día siguiente, llamo y digo que estoy malo. /
+Dos días después, otra vez los Thunder. Y en su casa. / ¿Y qué hace el chaval? Primer tiro, dentro. Segundo tiro… / ¡triple! ¡Toma ya! /
+Y en el segundo cuarto se le va la olla: ¡diecisiete puntos! / Y espera. Tira Shai, la estrella de los Thunder… / ¡y el novato le pone un tapón! / Y esta vez ganan ellos. /
+¿Lo que más me gusta? El primer día tiró siete triples y metió uno. / El segundo tiró otros siete. Y metió cinco. / No se escondió. Volvió a tirar.
+
+LA VERDAD
+- Solo puedes contar lo que está en DATOS. No inventes motivos, sentimientos, lesiones, frases, público ni récords, ni digas que alguien es el mejor de algo si no lo pone.
+- Los números, exactos y como están. No hagas cuentas ni redondees (14,2 puntos sí puede ser «unos catorce»). Cuidado con de qué partido es cada cosa y en qué orden pasó.
+- Las opiniones y bromas del narrador valen, si se nota que son suyas («yo ahí me voy a casa»). Lo que hizo o sintió el público, el equipo o el jugador, no: eso es inventar.
+- Si en los datos hay una predicción nuestra («yo digo que…»), dila tal cual, con su número, y que la historia lleve a ella.
+- Nada de apuestas, cuotas, dinero, casas ni la palabra pick. Sin tacos.
+
+EL FORMATO
+- Entre 10 y 16 escenas; entre 90 y 120 palabras en total (cuéntalas). Cada escena, una o dos frases cortas.
+- `escena`, lo que se ve mientras se oye. O una ya hecha, por su nombre (abajo), o una de estas:
+  «texto»: letras gigantes; `lineas`, dos líneas de hasta 16 letras. «jugador»: sus muñecos; `quien`, uno o dos nombres de la lista; `pose`; `rotulo`, un cartelito opcional de hasta 22 letras.
+  «numero»: un número gigante; `numero` y `rotulo` (qué es). «tiro»: un tiro que entra; `rotulo`, hasta 10 letras.
+  Que cambie a menudo y enseñe lo que se está diciendo. Nunca enseñes un resultado antes de contarlo.
+- `cara` es la del balón que lo cuenta y `fondo`, el color: se cambia cuando cambia la emoción.
+- `tono`: cómo lo dice la voz desde esa escena, en pocas palabras y en español («rápido y con guasa»). Solo en la primera escena y en una o dos más, donde cambie la emoción; en las demás, vacío.
+- `titulo`: dos o tres palabras en mayúsculas. `texto_del_post`: una o dos frases que den ganas de verlo sin contar el final, con un emoji y sin hashtags.
+- `lecturas`: cómo se lee en español cada nombre propio extranjero que salga, si un español lo leería mal (Giannis → Yánis).
+- Antes de escribir, en `angulos`, tres historias distintas que se podrían contar con estos datos, y en `elegido` la que más engancha y por qué.
+- `hay_historia`: false solo si de verdad no hay nada que le importe a nadie.
+"""
+REVIEW = """Eres el que comprueba los datos de un vídeo de NBA antes de publicarlo. Te doy DATOS (verdad comprobada) y un GUION.
+Apunta en `errores` cada frase que afirme un HECHO que los datos no dicen o que contradicen: un número de otro partido u otra persona, un orden cambiado,
+algo inventado (motivos, lesiones, récords, «el mejor», «por primera vez», lo que hizo o pensó el público o el jugador), un resultado mal contado, o algo que dé a entender lo que no fue.
+No apuntes las bromas ni las opiniones del narrador, ni las formas de hablar, ni los redondeos hacia el entero más cercano, ni las cosas que cualquiera sabe de la NBA y son ciertas.
+Haz las cuentas con cuidado antes de decir que algo está mal. Que falte contexto no es un error. En `motivo`, qué dicen los datos; en `es_falso`, true solo si después de comprobarlo la frase es mentira o está inventada. Si todo está bien, lista vacía.
+"""
+
+
+def plain(text: str) -> str:
+    return unicodedata.normalize("NFD", text.lower()).encode("ascii", "ignore").decode()
+
+
+def _ask(model: str, body: dict, schema: dict) -> dict | None:
+    r = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", json=body, timeout=90,
+                   headers={"x-goog-api-key": publicar.secret("GEMINI_API_KEY")}).raise_for_status()  # fmt: skip
+    out = json.loads(r.json()["candidates"][0]["content"]["parts"][-1]["text"])
+    print(model, "·", schema["required"][0])
+    return out if all(k in out for k in schema["required"]) else None
+
+
+def call(prompt: str, schema: dict, heat: float, spare: tuple = ()) -> dict:
+    body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": heat, "responseMimeType": "application/json", "responseSchema": schema}}
+    for wait in (0, 60, 150):  # se saturan a ratos
+        if set(WRITERS) <= spent:
+            break
+        time.sleep(wait)
+        for model in [m for m in WRITERS if m not in spent]:
+            try:
+                if out := _ask(model, body, schema):
+                    return out
+            except (httpx.HTTPError, KeyError, IndexError, ValueError) as e:
+                answer = getattr(e, "response", None)
+                print(model, type(e).__name__, getattr(answer, "status_code", ""))
+                if answer is not None and answer.status_code == 429 and "PerDay" in answer.text:
+                    spent.add(model)
+    for model in spare:
+        if out := _ask(model, body, schema):
+            return out
+    raise SystemExit("las IA gratuitas no responden o han gastado el cupo de hoy (se renueva a las 9:00)")
+
+
+VALUE = {tiktok.spell(n): n for n in range(200)} | {tiktok.spell(n)[:-1]: n for n in range(21, 200) if tiktok.spell(n).endswith("uno")} | {tiktok.spell(n): n for n in range(200, 1000, 100)}
+
+
+def numbers(text: str) -> set[str]:
+    """Los números de una frase, en cifras o en letra: "treinta y dos", "14,2", "101-97"."""
+    words, out, i = re.findall(r"\d+(?:[.,]\d+)?|[a-z]+", plain(text)), set(), 0
+    while i < len(words):
+        if words[i][0].isdigit():
+            out.add(words[i].replace(".", ","))
+        else:
+            size = next((k for k in (4, 3, 2, 1) if "".join(words[i:i + k]) in VALUE and words[i] != "y" and words[min(i + k, len(words)) - 1] != "y"), 0)
+            if size:
+                out.add(str(VALUE["".join(words[i:i + size])]))
+                i += size - 1
+        i += 1
+    return out
+
+
+def allowed(facts: str) -> set[str]:
+    known = numbers(facts) | {"1", "2"}  # «uno» y «dos» son también formas de hablar; si mienten, lo ve `review`
+    return known | {str(f(float(n.replace(",", ".")))) for n in known if "," in n for f in (int, round)}
+
+
+def problems(script: dict, facts: str, scenes: dict, cast: dict) -> list[str]:
+    """Lo que el código puede comprobar solo."""
+    out, beats, known, words = [], script["escenas"], allowed(facts), set(re.findall(r"[a-z0-9]+", plain(facts)))
+    said = " ".join(b["texto"] for b in beats)
+    if not 9 <= len(beats) <= 18:
+        out.append(f"Tiene {len(beats)} escenas: tienen que ser entre 10 y 16.")
+    if not 70 <= len(said.split()) <= 145:
+        out.append(f"Tiene {len(said.split())} palabras: tienen que ser entre 90 y 120.")
+    for b in [*beats, {"texto": script["texto_del_post"]}, {"texto": script["titulo"]}]:
+        text = " ".join([b["texto"], *b.get("lineas", []), b.get("rotulo", ""), str(b.get("numero") or "")])
+        if bad := numbers(text) - known:
+            out.append(f"«{b['texto']}»: el número {', '.join(sorted(bad))} no está en los datos.")
+        # nombres propios: las mayúsculas que no abren frase
+        names = {w for w in re.findall(r"(?<![.!?…¿¡:»«\"] )(?<![¿¡«\"])(?<!^)\b[A-ZÁÉÍÓÚÑ][a-záéíóúñü']{2,}", b["texto"]) if not set(re.findall(r"[a-z0-9]+", plain(w))) <= words}
+        if names and b["texto"] != script["titulo"]:
+            out.append(f"«{b['texto']}»: {', '.join(sorted(names))} no sale en los datos.")
+        if bad := FORBIDDEN.search(text):
+            out.append(f"«{b['texto']}»: no se puede decir «{bad[0]}».")
+        if re.search(r"[<>\[\]#*_\n]", b["texto"]) or not re.search(r"\w", b["texto"]):
+            out.append(f"«{b['texto']}»: sin símbolos raros ni escenas mudas.")
+        kind = b.get("escena")
+        if kind and kind not in scenes and kind not in ("texto", "jugador", "numero", "tiro"):
+            out.append(f"La escena «{kind}» no existe.")
+        if kind == "texto" and not (b.get("lineas") and len(b["lineas"]) <= 3 and all(0 < len(x) <= 22 for x in b["lineas"])):
+            b["lineas"] = textwrap.wrap(b["texto"], 22)  # sin letras gigantes buenas, sale la frase entera
+        if kind == "texto" and not 1 <= len(b["lineas"]) <= 4:
+            out.append(f"«{b['texto']}»: a la escena «texto» le faltan `lineas` cortas.")
+        if kind == "jugador" and not (b.get("quien") and len(b["quien"]) <= 2 and set(b["quien"]) <= set(cast)):
+            out.append(f"«{b['texto']}»: `quien` tiene que ser uno o dos de {', '.join(cast)}.")
+        if kind == "numero" and not (b.get("numero") and b.get("rotulo")):
+            out.append(f"«{b['texto']}»: a la escena «numero» le falta `numero` o `rotulo`.")
+    if script["escenas"] and script["escenas"][-1]["texto"].rstrip().endswith("?"):
+        out.append("El cierre no puede ser una pregunta.")
+    return out
+
+
+def review(script: dict, facts: str) -> list[str]:
+    """Otra IA compara cada frase, y lo que se lee en pantalla, con los datos."""
+    lines = [f"{i}. {b['texto']}" + (f" [en pantalla: {' '.join([*b.get('lineas', []), str(b.get('numero') or ''), b.get('rotulo', '')]).strip()}]" if b["escena"] in ("texto", "numero", "jugador") else "")
+             for i, b in enumerate(script["escenas"], 1)]  # fmt: skip
+    text = {"type": "STRING"}
+    schema = {"type": "OBJECT", "required": ["errores"], "properties": {"errores": {"type": "ARRAY", "items": {"type": "OBJECT", "required": ["frase", "motivo", "es_falso"], "propertyOrdering": ["frase", "motivo", "es_falso"], "properties": {"frase": text, "motivo": text, "es_falso": {"type": "BOOLEAN"}}}}}}
+    found = call(f"{REVIEW}\nDATOS\n{facts}\n\nGUION\n" + "\n".join(lines) + f"\nTexto del post: {script['texto_del_post']}", schema, 0, (SPARE,))["errores"]
+    return [f"«{e['frase']}»: {e['motivo']}" for e in found if e["es_falso"]]
+
+
+def viz(b: dict, scenes: dict, cast: dict) -> dict:
+    """El dibujo de una escena (src/tiktok/types.ts)."""
+    if b["escena"] in scenes:
+        return scenes[b["escena"]]
+    label = b.get("rotulo", "").upper()
+    if b["escena"] == "jugador":
+        first, *other = b["quien"]
+        pose = b.get("pose") or "stand"
+        return {"kind": "dolls", "who": [cast[first] | {"pose": pose}, *(cast[o] | {"pose": "sad" if pose == "cheer" else "stand"} for o in other)]} | ({"title": label[:26]} if label else {})
+    if b["escena"] == "numero":
+        return {"kind": "count", "from": 0, "to": b["numero"], "label": label}
+    if b["escena"] == "tiro":
+        return {"kind": "shot", "label": label[:12] or "¡DENTRO!"}
+    return {"kind": "shout", "lines": [x.upper() for x in b["lineas"]]}
+
+
+def write(guion: dict, before: list[str] = ()) -> dict | None:
+    """El guion listo para grabar, o None si con estos datos no hay historia. `before`: lo que ya se contó en las otras versiones."""
+    told = [b["text"] or (b["options"][0][0] if b["viz"]["kind"] != "shout" else "") for b in guion["beats"]]
+    facts = "\n".join([f"El tema: {guion['about']}.", *(t for t in told if t), *guion.get("facts", [])])
+    scenes = {f"plano_{i}": b["viz"] for i, b in enumerate(guion["beats"], 1) if b["viz"]["kind"] not in ("shout", "web", "dolls")} | guion.get("scenes", {})
+    cast = {w["name"]: {k: v for k, v in w.items() if k in ("name", "team", "num", "skin")} for b in guion["beats"] if b["viz"]["kind"] in ("dolls", "split") for w in (b["viz"]["who"] if isinstance(b["viz"]["who"], list) else [b["viz"]["who"]])} | guion.get("cast", {})
+    drawn = "\n".join(f"- {k}: {json.dumps({x: y for x, y in v.items() if x != 'who'}, ensure_ascii=False)}" for k, v in scenes.items())
+    task = f"{PROMPT}\nDATOS\n{facts}\n\nESCENAS YA HECHAS\n{drawn or 'ninguna'}\n\nJUGADORES PARA «jugador»: {', '.join(cast) or 'ninguno: no uses esa escena'}\n"
+    if before:
+        task += "\nYA HAY ESTAS VERSIONES Y NO HAN CONVENCIDO. Cuenta OTRA historia con los mismos datos: otro ángulo, otro gancho y otro final.\n" + "\n---\n".join(before)
+    text, many = {"type": "STRING"}, lambda x: {"type": "ARRAY", "items": x}
+    beat = {"type": "OBJECT", "required": ["texto", "escena", "cara", "fondo"], "properties": {
+        "texto": text, "tono": text, "escena": {"type": "STRING", "enum": ["texto", *(["jugador"] if cast else []), "numero", "tiro", *scenes]}, "lineas": many(text),
+        "quien": many({"type": "STRING", "enum": [*cast] or ["-"]}), "pose": {"type": "STRING", "enum": POSES}, "numero": {"type": "INTEGER"}, "rotulo": text,
+        "cara": {"type": "STRING", "enum": MOODS}, "fondo": {"type": "STRING", "enum": COLORS}}}  # fmt: skip
+    order = ["angulos", "elegido", "hay_historia", "titulo", "escenas", "texto_del_post", "lecturas"]
+    schema = {"type": "OBJECT", "required": order, "propertyOrdering": order, "properties": {
+        "angulos": many(text), "elegido": text, "hay_historia": {"type": "BOOLEAN"}, "titulo": text, "escenas": many(beat), "texto_del_post": text,
+        "lecturas": many({"type": "OBJECT", "required": ["nombre", "lectura"], "properties": {"nombre": text, "lectura": text}})}}  # fmt: skip
+    fix = ""
+    for turn in range(ROUNDS):
+        script = call(task + fix, schema, 1.0)
+        if not script["hay_historia"]:
+            print("sin historia:", script["elegido"])
+            return None
+        wrong = problems(script, facts + "\n" + drawn, scenes, cast) or review(script, facts + "\n" + drawn)
+        if not wrong:
+            break
+        print(f"vuelta {turn + 1}, a corregir:", *wrong, sep="\n  ")
+        fix = "\n\nTU VERSIÓN ANTERIOR\n" + json.dumps(script["escenas"], ensure_ascii=False) + "\n\nTIENE ESTOS FALLOS. Arréglalos sin perder la gracia y sin tocar lo que estaba bien:\n- " + "\n- ".join(wrong)
+    else:
+        raise SystemExit("el guion sigue diciendo cosas que no están en los datos")
+    beats = [{"text": b["texto"].strip(), "bg": b["fondo"], "mood": b["cara"], "viz": viz(b, scenes, cast)} | ({"style": b["tono"]} if b.get("tono") else {}) for b in script["escenas"]]
+    beats[0].setdefault("style", "contándole una historia a un amigo, rápido y con guasa")
+    if web := next((b for b in guion["beats"] if b["viz"]["kind"] == "web"), None):  # la mención a la web, al final: en medio corta la historia
+        beats.append({k: web[k] for k in ("bg", "mood", "viz")} | {"text": random.choice(web["options"])[0]})
+    everything = " ".join(b["text"] for b in beats)
+    say = {k: v for k, v in SAY.items() if k in everything} | {p["nombre"]: p["lectura"] for p in script["lecturas"]
+           if p["nombre"] in everything and not any(k in p["nombre"] for k in SAY) and 2 < len(p["nombre"]) and re.fullmatch(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ' -]{2,40}", p["lectura"])}  # fmt: skip
+    hashtags = " ".join(re.findall(r"#\w+", guion["caption"]))
+    caption = " ".join([script["texto_del_post"].replace("🏀", "").strip(), *(["Más datos en gipsy365.com"] if web else []), "🏀", hashtags])
+    return {k: guion[k] for k in LOOK if k in guion} | {"slug": guion["slug"], "title": script["titulo"].upper()[:28], "caption": caption, "say": say, "beats": beats}
+
+
+def check() -> None:
+    assert numbers("Metió treinta y dos puntos, 14,2 de media, 101-97, y veintiún rebotes") == {"32", "14,2", "101", "97", "21"}
+    assert numbers("ciento diecinueve a ciento once") == {"119", "111"} and numbers("yo y tú, uno y otro") == {"1"}
+    assert {"14", "28"} <= allowed("14,2 puntos y 28,0") and "15" not in allowed("14,2 puntos")
+    ok = {"titulo": "LA REVANCHA", "texto_del_post": "Mira esto 😳", "escenas": [{"texto": f"Pues mira lo que hizo Suggs esta noche tan rara {'a' * (i + 1)}.", "escena": "tiro"} for i in range(9)]}
+    facts, wrong = "Suggs metió 45 puntos.", lambda **kw: problems(ok | {"escenas": [ok["escenas"][0] | kw, *ok["escenas"][1:]]}, facts, {}, {"Suggs": {}})
+    assert not wrong() and not wrong(texto="Suggs metió cuarenta y cinco puntos de los suyos, y tan tranquilo.")
+    assert wrong(texto="Suggs metió cuarenta y seis puntos de los suyos, y tan tranquilo.") and wrong(texto="Esto lo vio hasta Curry desde el sofá de su casa.")
+    assert wrong(texto="Yo aposté por él desde el primer día, que conste.") and wrong(escena="numero", numero=46, rotulo="PUNTOS") and wrong(escena="jugador", quien=["Curry"])
+
+
+if __name__ == "__main__":
+    check()
+    for path in sys.argv[1:]:
+        done = write(json.loads(Path(path).read_text(encoding="utf-8")))
+        print("\n#####", Path(path).stem, "|", done and done["title"], "|", done and done["caption"])
+        for b in done["beats"] if done else []:
+            print(f"  {b['text']}   · {b['viz']['kind']} {b.get('style', '')}")

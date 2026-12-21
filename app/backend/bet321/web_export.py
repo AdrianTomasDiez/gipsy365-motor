@@ -159,8 +159,7 @@ def export(out: Path) -> int:
             get(url)
         for ev in MIN_EVS:
             get(f"/api/value-bets?min_ev={ev}&sport={s}")
-        get(f"/api/props?sport={s}&alt_lines=true")
-        # shortcut: solo hay ficha de las líneas principales (las alternativas son 3 veces más y alargan la pasada)
+        # shortcut: solo se exportan las líneas principales (las alternativas son 3 veces más y alargan la pasada)
         for row in get(f"/api/props?sport={s}") or []:
             props[row["key"]] = s
             players.add(row["player"]["id"])

@@ -301,7 +301,33 @@ const Web = ({ viz, t }: { viz: V<'web'>; t: number }) => (
   </div>
 )
 
-const FULL = ['dolls', 'upset', 'count', 'rain', 'clue', 'board', 'split', 'web']
+// Sus tiros, uno a uno: el que entra se queda en color y el fallado se apaga y se tacha.
+const Tries = ({ viz, t }: { viz: V<'tries'>; t: number }) => (
+  <>
+    {viz.rows.map((r, i) => {
+      const seen = i < (viz.still ?? 0) ? 99 : 0
+      const w = 940 / r.shots.length
+      const made = r.shots.filter(Boolean).length
+      return (
+        <div key={r.title} style={{ position: 'absolute', left: 70, width: 940, top: viz.rows.length > 1 ? 290 + i * 470 : 480, textAlign: 'center' }}>
+          <span style={tag(64, CREAM, INK)}>{r.title}</span>
+          <svg width={940} height={w} viewBox={`0 0 ${r.shots.length * 100} 100`} style={{ display: 'block', marginTop: 24, overflow: 'visible' }}>
+            {r.shots.map((ok, k) => (
+              <g key={k} transform={`translate(${k * 100 + 50} 50) scale(${pop(t + seen - 4 - k * 6, 8)})`} stroke={INK} strokeLinecap="round">
+                <circle r={42} fill={ok ? '#f5942a' : '#5b6488'} strokeWidth={6} />
+                <path d="M0 -42V42M-42 0H42" strokeWidth={4} opacity={ok ? 1 : 0.5} />
+                {!ok && <path d="M-26 -26L26 26M26 -26L-26 26" stroke={RED} strokeWidth={13} />}
+              </g>
+            ))}
+          </svg>
+          <div style={{ ...big(150, made * 2 > r.shots.length ? YELLOW : CREAM), marginTop: 6, transform: `scale(${pop(t + seen - 8 - r.shots.length * 6, 8)})` }}>{`${made} DE ${r.shots.length}`}</div>
+        </div>
+      )
+    })}
+  </>
+)
+
+const FULL = ['dolls', 'upset', 'count', 'rain', 'clue', 'board', 'split', 'web', 'tries']
 export const isFull = (v: Viz) => FULL.includes(v.kind)
 // dónde se pone el balón narrador (mide 210) para no tapar nada: izquierda y arriba
 export const seat = (v: Viz): [number, number] =>
@@ -316,5 +342,6 @@ export const Full = ({ viz, t, talk }: { viz: Viz; t: number; talk: number }) =>
   if (viz.kind === 'board') return <Board viz={viz} t={t} />
   if (viz.kind === 'split') return <Split viz={viz} t={t} />
   if (viz.kind === 'web') return <Web viz={viz} t={t} />
+  if (viz.kind === 'tries') return <Tries viz={viz} t={t} />
   return null
 }

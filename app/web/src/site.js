@@ -226,10 +226,11 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (ACCOUNT.test(url.pathname)) return env.API.fetch(request);
-    // quien llega por las direcciones viejas (workers.dev, pages.dev) pasa a gipsy365.com. Lo que viene de Amazon trae
-    // la cabecera secreta: no se redirige (Amazon pide justo a workers.dev y sería un bucle). Sin secreto no se redirige nada
-    if (env.FRONT_KEY && request.headers.get("X-Front-Key") !== env.FRONT_KEY && ["GET", "HEAD"].includes(request.method)
-        && !url.pathname.startsWith("/api/")) {
+    // quien llega por las direcciones viejas (workers.dev, pages.dev) pasa a gipsy365.com. Lo que viene de Amazon no se
+    // redirige (Amazon pide justo a workers.dev y sería un bucle): trae la clave secreta y siempre X-Amz-Cf-Id, por si un
+    // día la clave faltara. Fingir X-Amz-Cf-Id solo evita la redirección. Sin secreto no se redirige nada
+    const viaAmazon = request.headers.get("X-Front-Key") === env.FRONT_KEY || request.headers.has("X-Amz-Cf-Id");
+    if (env.FRONT_KEY && !viaAmazon && ["GET", "HEAD"].includes(request.method) && !url.pathname.startsWith("/api/")) {
       return Response.redirect(SITE_URL + url.pathname + url.search, 301);
     }
     if (url.pathname === "/sitemap.xml") {
@@ -243,7 +244,7 @@ export default {
     if (["GET", "HEAD"].includes(request.method) && !url.pathname.startsWith("/api/") && !/\.[a-z0-9]+$/i.test(url.pathname)) {
       return page(url, env);
     }
-    if (request.method !== "GET") return json({ detail: "Solo en la versión local" }, 405);
+    if (request.method !== "GET") return json({ detail: "No se puede hacer en la web" }, 405);
     // un archivo que no existe devuelve la página (modo SPA): solo vale si es JSON
     const asset = async (name) => {
       const res = await env.ASSETS.fetch(new URL(`/data/${name}`, url));
