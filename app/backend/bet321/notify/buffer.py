@@ -1,9 +1,11 @@
 """Tuits de @Gipsy365 con Buffer (plan gratis; publicar por la API de X es de pago). Hora de Madrid:
 
 - 10:00 resumen de la noche (el mismo de #historial, gane o pierda) y cuántos picks gratis había solo en la web y en Telegram;
-- 13:30, 19:00 y 22:00, un pick gratis cada vez: el que más viene cumpliendo, con su dato, su cuota y su casa.
+- 13:30, 19:00 y 22:00, un pick gratis cada vez: el que más viene cumpliendo, con su cuota y su casa. La frase con la que abre la
+  escribe una IA con los datos de ese jugador (writer.py); si no puede, sale la de siempre (x_replies.streak_text).
 
-Los demás picks no se tuitean: están en la web y en el Telegram, y los enlaces van en una respuesta. Nunca sale un pick VIP
+Los demás picks no se tuitean: están en la web y en el Telegram. Los enlaces van en una respuesta, solo en el resumen y en el pick
+de las 19:00: X no deja publicar tuits automáticos casi iguales, y con cuatro al día lo eran. Nunca sale un pick VIP
 sin liquidar, uno retirado ni uno de un partido empezado. Sin BUFFER_API_KEY no hace nada. No responde a otras cuentas: X
 lo prohíbe y suspende.
 """
@@ -18,8 +20,8 @@ import httpx
 from sqlalchemy import select
 
 from bet321.db import SessionLocal
-from bet321.models import AlertSent, Player
-from bet321.notify import alerts, card, discord, telegram, x_replies
+from bet321.models import AlertSent, Player, Team
+from bet321.notify import alerts, card, discord, telegram, writer, x_replies
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +32,8 @@ X_IMAGES = 4  # las que deja X por tuit
 # lo de antes lleva el día o el jugador: X rechaza dos tuits con el mismo texto
 LINKS = f":\n🌐 {telegram.WEB_URL}\n📲 https://t.me/Gipsy365\n\n+18 · Juega con responsabilidad"
 CREATE = "mutation($i: CreatePostInput!) { createPost(input: $i) { ... on PostActionSuccess { post { id } } ... on MutationError { message } } }"
+LAST = "query($i: PostsInput!) { posts(first: 8, input: $i) { edges { node { text } } } }"
+LINK_AT = 19  # la hora del pick que lleva los enlaces debajo
 STATUS = "query($i: PostInput!) { post(input: $i) { status error { message } } }"
 
 
@@ -95,6 +99,53 @@ def summary(s, now: datetime):
     return [(text, images), (f"Los picks de esta noche ({day:%d/%m}), gratis y en cuanto salen{LINKS}", [])], []
 
 
+def pick_facts(s, found: tuple, player: Player, now: datetime) -> list[str]:
+    """Lo que puede contar la IA del jugador y de su partido, sacado de nuestra base."""
+    lg, game, games, hits = found
+    teams = {t.id: t.name for t in s.scalars(select(Team).where(Team.sport == "nba"))}
+    home = game.home_team_id == player.team_id
+    rival, name = game.away_team_id if home else game.home_team_id, x_replies.plain_name(player.name)
+    parts = [k for c, k in (("p", "pts"), ("r", "reb"), ("a", "ast")) if c in lg.stat] if lg.stat in x_replies.SUMS else []
+    say = lambda g, stat: f"{card.stat_value(g['stats'], stat):g} {x_replies._word(stat, card.stat_value(g['stats'], stat))}"
+    amount = lambda g: say(g, lg.stat) + (f" ({', '.join(say(g, k) for k in parts)})" if parts else "")
+    mean = lambda gs: x_replies._n(sum(card.stat_value(g["stats"], lg.stat) for g in gs) / len(gs))
+    unit, where = x_replies._word(lg.stat, 2), lambda at_home: "en casa" if at_home else "fuera"
+
+    def line(g: dict) -> str:
+        ago = (now.astimezone(alerts.MADRID).date() - (datetime.fromisoformat(g["date"]) - timedelta(hours=10)).date()).days
+        won = "ganó" if g["team_score"] > g["opponent_score"] else "perdió"
+        return (f"{'anoche' if ago == 1 else f'hace {ago} días'}, {where(g['home'])}, contra {teams[g['opponent']['id']]}: {amount(g)} en {g['minutes']:.0f} minutos; "
+                f"su equipo {won} {max(g['team_score'], g['opponent_score'])}-{min(g['team_score'], g['opponent_score'])}")  # fmt: skip
+
+    out = [f"{name}, de {teams[player.team_id]}. {x_replies.when_of(game).capitalize()} juega {where(home)} contra {teams[rival]}.",
+           f"Nuestro pronóstico: {x_replies.pick_words(lg.stat, lg.side, lg.line)}. Lo cumple en {hits} de sus últimos {x_replies.STREAK_OF} partidos.",
+           f"Esta temporada: {mean(games)} {unit} de media en {len(games)} partidos, y {sum(g['minutes'] for g in games) / len(games):.0f} minutos por partido.",
+           *(f"Partido de {line(g)}." for g in games[:8])]  # fmt: skip
+    for at_home in (True, False):
+        if len(some := [g for g in games if g["home"] == at_home]) >= 4:
+            out.append(f"Jugando {where(at_home)}: {mean(some)} {unit} de media.")
+    if versus := [g for g in games if g["opponent"]["id"] == rival]:
+        out.append(f"La última vez contra {teams[rival]}, {line(versus[0])}.")
+    return out
+
+
+def _pick_text(s, found: tuple, player: Player, rival: str, price: str, now: datetime) -> str:
+    lg, game, _, hits = found
+    when = x_replies.when_of(game)
+    usual = x_replies.streak_text(player.name, lg.stat, lg.side, lg.line, hits, rival, when, price)
+    try:
+        last = [e["node"]["text"].split("\n")[0] for e in _gql(LAST, i={"organizationId": ORG, "filter": {"status": ["sent"], "channelIds": [X_CHANNEL]}})["edges"]]
+        first = writer.opening(pick_facts(s, found, player, now), last, lg.stat in x_replies.SUMS)
+    except Exception:  # sin la frase de la IA el tuit sale igual
+        log.exception("Tweet opening failed")
+        first = ""
+    if not first:
+        return usual
+    words = x_replies.pick_words(lg.stat, lg.side, lg.line)
+    text = f"{first}\n\n🎯 {x_replies.plain_name(player.name)}, {words}\n💰 Cuota {price}\n\n{when.capitalize()}, contra {rival} · +18"
+    return text if discord.tweet_len(text) <= discord.TWEET_MAX - 25 else usual  # 25: los hashtags
+
+
 def streak(s, now: datetime):
     today = now.astimezone(alerts.MADRID).date()
     days = {f"{today - timedelta(days=i)}" for i in range(x_replies.STREAK_REPEAT_DAYS)}
@@ -103,11 +154,14 @@ def streak(s, now: datetime):
         return None
     lg, game, games, hits = found
     player = s.get(Player, lg.player_id)
-    rival = s.get(alerts.Team, game.away_team_id if game.home_team_id == player.team_id else game.home_team_id).name
-    team = s.get(alerts.Team, player.team_id).name.split()[-1]
+    rival = s.get(Team, game.away_team_id if game.home_team_id == player.team_id else game.home_team_id).name
+    team = s.get(Team, player.team_id).name.split()[-1]
     bet, price = (player.name, lg.stat, lg.side, lg.line), x_replies.price_words(s, lg, now)
-    text = x_replies.streak_text(*bet, hits, rival, x_replies.when_of(game), price) + f"\n\n#NBA #{team}"
-    png = x_replies._pick_card(s, lg, game, games, price=price)
+    text = _pick_text(s, found, player, rival, price, now) + f"\n\n#NBA #{team}"
+    png, mark = x_replies._pick_card(s, lg, game, games, price=price), [f"buffer:racha:{player.id}:{today}:{lg.id}"]
+    tweet = (text, [("racha.png", png)] if png else [])
+    if now.astimezone(alerts.MADRID).hour not in range(LINK_AT, LINK_AT + 2):
+        return [tweet], mark
     vals = [(g["opponent"]["id"], card.stat_value(g["stats"], lg.stat)) for g in games]
     why = x_replies.streak_detail(*bet, [v for _, v in vals], [v for t, v in vals if t in (game.home_team_id, game.away_team_id)], rival)
     others = len(x_replies.live_picks(s, now)) - 1
@@ -115,7 +169,7 @@ def streak(s, now: datetime):
     link = f"Aparte de {x_replies.plain_name(player.name).split()[-1]}, hoy hay {more} ({today:%d/%m}){LINKS}"
     if why and discord.tweet_len(f"{why}\n\n{link}") <= discord.TWEET_MAX:
         link = f"{why}\n\n{link}"
-    return [(text, [("racha.png", png)] if png else []), (link, [])], [f"buffer:racha:{player.id}:{today}:{lg.id}"]
+    return [tweet, (link, [])], mark
 
 
 SLOTS = ((time(10), summary), (time(13, 30), streak), (time(19), streak), (time(22), streak))

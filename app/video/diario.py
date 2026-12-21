@@ -121,8 +121,8 @@ def make(guion: dict, group: str = "", number: int = 1, before: list[str] = ()) 
                     str(small)], check=True, shell=tiktok.ON_PC)  # fmt: skip
     post = publicar.draft(str(SLUG))
     sent = discord("POST", messages(), {"content": f"🎬 **{ready['title']}** · {guion['about']}{f' · versión {number}' if number > 1 else ''}\n{ready['caption']}\n\n"
-                                                   f"-# Míralo con sonido. «Otro» cuenta otra historia con los mismos datos y guarda esta; al publicar una, se borran las demás. Se puede publicar hasta <t:{guion['start']}:f>", "components": buttons(guion["start"], post)}, small)  # fmt: skip
-    save(sent["id"], {"guion": guion, "post": post, "group": group or sent["id"], "number": number, "told": " / ".join(b["text"] for b in ready["beats"])})
+                                                   f"-# Míralo con sonido. «Otro» cuenta otra historia con los mismos datos y guarda esta; al publicar una, se borran las demás. «Publicar» lo sube a TikTok y a X. Se puede publicar hasta <t:{guion['start']}:f>", "components": buttons(guion["start"], post)}, small)  # fmt: skip
+    save(sent["id"], {"guion": guion, "post": post, "group": group or sent["id"], "number": number, "x": True, "told": " / ".join(b["text"] for b in ready["beats"])})
     return sent["id"]
 
 
@@ -133,6 +133,13 @@ def publish(post: str, message: str) -> None:
     if done["status"] == "sent":
         drop(message, "")  # sin ficha no pueden volver los botones: así no se publica dos veces
         discord("PATCH", f"{messages()}/{message}", {"content": f"✅ **Publicado en TikTok:** {done['externalLink'] or 'lo verás en tu perfil'}", "components": []})
+        if found.get(message, {}).get("x"):  # solo los vídeos cuyo mensaje ya decía que también salían en X
+            try:
+                x = publicar.to_x(post)
+                note = f"✅ **Y en X:** {x['externalLink'] or 'lo verás en tu perfil'}" if x["status"] == "sent" else f"⚠️ En X no consta: {((x.get('error') or {}).get('message') or 'Buffer sigue en ello')[:300]}"
+            except (Exception, SystemExit) as e:  # en TikTok ya está: que X no lo estropee
+                note = f"⚠️ En X no ha salido: {str(e)[:300]}"
+            discord("POST", messages(), {"content": note})
         for other in versions(found, message):  # publicada una, las demás versiones sobran
             if other != message:
                 drop(other, found[other]["post"])

@@ -269,7 +269,7 @@ def streak_text(name: str, stat: str, side: str, line: float, hits: int, rival: 
     much, _ = _amount(stat, side, line)
     span = f"{hits} de sus últimos {STREAK_OF} partidos" if hits < STREAK_OF else f"sus últimos {STREAK_OF} partidos"
     did = f"no ha pasado de {much}" if side == "under" else f"ha llegado a {much}"
-    return f"🔥 {name} {did} en {span}.\n\n🎯 Pick: {pick_words(stat, side, line)}\n💰 Cuota {price}\n\n{when.capitalize()}, contra {rival} 👀"
+    return f"🔥 {name} {did} en {span}.\n\n🎯 Pick: {pick_words(stat, side, line)}\n💰 Cuota {price}\n\n{when.capitalize()}, contra {rival} · +18"
 
 
 def streak_detail(name: str, stat: str, side: str, line: float, season: list[float], versus: list[float], rival: str) -> str:

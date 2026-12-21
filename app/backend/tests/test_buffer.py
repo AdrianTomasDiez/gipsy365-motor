@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from bet321.models import AlertSent, Player, Team
-from bet321.notify import alerts, buffer, discord
+from bet321.notify import alerts, buffer, discord, writer
 
 DAY = datetime(2026, 12, 18, tzinfo=UTC)
 TEN, HALF_PAST_ONE, SEVEN, LATE = (DAY + timedelta(hours=h, minutes=m) for h, m in ((9, 5), (12, 30), (18, 0), (21, 0)))  # 10:05, 13:30, 19:00 y 22:00
@@ -48,16 +48,41 @@ def picks(session, monkeypatch):
 def test_one_pick_at_each_hour_without_repeating_the_player(session, out, picks):
     assert buffer.publish(HALF_PAST_ONE - timedelta(minutes=5)) == 0
     assert buffer.publish(HALF_PAST_ONE) == 1 and buffer.publish(HALF_PAST_ONE + timedelta(minutes=2)) == 0
-    tweet, link = out["threads"][0]
+    (tweet,) = out["threads"][0]  # los enlaces, solo debajo del de las 19:00
     assert tweet == (
-        "🔥 Cedric Coward ha llegado a 7 rebotes en 8 de sus últimos 10 partidos.\n\n🎯 Pick: más de 6,5 rebotes\n💰 Cuota 1,85 en Paf\n\nEsta noche, contra Houston Rockets 👀\n\n#NBA #Grizzlies",
+        "🔥 Cedric Coward ha llegado a 7 rebotes en 8 de sus últimos 10 partidos.\n\n🎯 Pick: más de 6,5 rebotes\n💰 Cuota 1,85 en Paf\n\nEsta noche, contra Houston Rockets · +18\n\n#NBA #Grizzlies",
         [("racha.png", b"P")])
-    assert link[0] == ("Coward promedia 8,5 rebotes esta temporada y la última vez contra Houston Rockets hizo 9.\n\n"
-                       "Aparte de Coward, hoy hay 11 picks gratis más (18/12):\n🌐 https://gipsy365.com\n📲 https://t.me/Gipsy365\n\n"
-                       "+18 · Juega con responsabilidad")  # fmt: skip
     assert buffer.publish(HALF_PAST_ONE + timedelta(hours=3)) == 0  # entre horas, nada
     assert buffer.publish(SEVEN + timedelta(minutes=40)) == 1 and "Ja Morant" in out["threads"][1][0][0]  # los picks salieron tarde y aún vale
+    assert out["threads"][1][1][0] == ("Morant promedia 8,5 rebotes esta temporada y la última vez contra Houston Rockets hizo 9.\n\n"
+                                       "Aparte de Morant, hoy hay 11 picks gratis más (18/12):\n🌐 https://gipsy365.com\n📲 https://t.me/Gipsy365\n\n"
+                                       "+18 · Juega con responsabilidad")  # fmt: skip
     assert buffer.publish(LATE) == 0 and picks[-1] == {10, 11}  # ya no queda otro jugador
+
+
+def test_the_ai_opens_the_tweet_and_the_code_writes_the_pick(session, monkeypatch, out, picks):
+    monkeypatch.setattr(buffer, "pick_facts", lambda *a: ["datos"])
+    monkeypatch.setattr(buffer, "_gql", lambda q, **k: {"edges": [{"node": {"text": "El de ayer\n\nresto"}}]})
+    asked = []
+    monkeypatch.setattr(writer, "opening", lambda *a: asked.append(a) or "Contra estos mismos cogió 9.")
+    assert buffer.publish(HALF_PAST_ONE) == 1 and asked == [(["datos"], ["El de ayer"], False)]
+    assert out["threads"][0][0][0] == ("Contra estos mismos cogió 9.\n\n🎯 Cedric Coward, más de 6,5 rebotes\n💰 Cuota 1,85 en Paf\n\n"
+                                       "Esta noche, contra Houston Rockets · +18\n\n#NBA #Grizzlies")  # fmt: skip
+
+
+def test_writer_only_lets_true_and_clean_lines_through(monkeypatch):
+    facts = "Santi Aldama, de Dallas Mavericks. Hace 2 días, contra Philadelphia 76ers: 37 entre puntos, rebotes y asistencias. Media 11,8."
+    fine = "Contra Philadelphia se fue a 37 entre todo, y eso no pasa cada noche."
+    assert not writer.wrong(fine, facts, True)
+    for bad in ("Contra Philadelphia metió 37, y eso no pasa cada noche.", "Contra Philadelphia se fue a 38 entre todo, y no repite.", "El otro día contra Boston se fue a 37 entre todo.",
+                "Esta es segura: contra Philadelphia se fue a 37.", "Lleva cuatro partidos seguidos quedándose muy corto.", "Corto."):  # fmt: skip
+        assert writer.wrong(bad, facts, True), bad
+    assert writer.opening([facts]) == ""  # sin clave
+    monkeypatch.setenv("GEMINI_API_KEY", "x")
+    said = {"frase": [{"frase": "Contra Philadelphia se fue a 99 entre todo, menuda noche."}, {"frase": fine}, {"frase": "Viene de una noche rara contra Philadelphia, ojo."}],
+            "numero": [{"numero": 0, "cierta": False, "gancho": 9}, {"numero": 1, "cierta": True, "gancho": 5}]}  # fmt: skip
+    monkeypatch.setattr(writer, "_ask", lambda model, prompt, heat, item: said[next(iter(item))])
+    assert writer.opening([facts]) == "Viene de una noche rara contra Philadelphia, ojo."
 
 
 def test_silent_without_key(session, monkeypatch, out, picks):

@@ -38,16 +38,18 @@ def gql(query: str, **variables) -> dict:
     return r["data"]
 
 
+def channel(service: str) -> tuple[str, dict]:
+    org = gql("query { account { organizations { id } } }")["account"]["organizations"][0]["id"]
+    channels = gql("query($o: OrganizationId!) { channels(input: {organizationId: $o}) { id service name isDisconnected } }", o=org)["channels"]
+    return org, next((c for c in channels if c["service"] == service and not c["isDisconnected"]), None) or sys.exit(f"{service} no está conectado en Buffer")
+
+
 def draft(path: str) -> str:
     guion = json.loads(Path(path).read_text(encoding="utf-8"))
     caption, video = guion["caption"], Path(f"out/tiktok-{guion['slug']}.mp4")
     if bad := BANNED.search(caption):
         sys.exit(f"El texto lleva «{bad[0]}», que en TikTok no puede ir")
-    org = gql("query { account { organizations { id } } }")["account"]["organizations"][0]["id"]
-    channels = gql("query($o: OrganizationId!) { channels(input: {organizationId: $o}) { id service name isDisconnected } }", o=org)["channels"]
-    tiktok = next((c for c in channels if c["service"] == "tiktok" and not c["isDisconnected"]), None)
-    if not tiktok:
-        sys.exit("TikTok no está conectado en Buffer")
+    org, tiktok = channel("tiktok")
     b64 = lambda s: base64.b64encode(s.encode()).decode()
     data = video.read_bytes()  # shortcut: de una vez caben 100 MB; si un vídeo pesa más, subirlo por partes (tus)
     asset = call("https://uploads.buffer.com/uploads", data, {
@@ -69,6 +71,22 @@ def remove(post_id: str) -> None:
 
 def publish(post_id: str) -> dict:
     gql("mutation($i: EditPostInput!) { editPost(input: $i) { " + POST + " } }", i={"id": post_id, "mode": "shareNow", "saveToDraft": False})
+    return wait(post_id)
+
+
+def to_x(post_id: str) -> dict:
+    """Publica en X el mismo vídeo que ya ha salido en TikTok, con dos hashtags como mucho."""
+    post = gql("query($i: PostInput!) { post(input: $i) { text assets { id } } }", i={"id": post_id})["post"]
+    tags = re.findall(r"#\w+", post["text"])
+    text = " ".join([re.sub(r"\s*#\w+", "", post["text"]).strip(), *tags[:2]])
+    made = gql("mutation($i: CreatePostInput!) { createPost(input: $i) { " + POST + " } }", i={
+        "channelId": channel("twitter")[1]["id"], "text": text, "schedulingType": "automatic", "mode": "shareNow",
+        "assets": [{"video": {"id": post["assets"][0]["id"]}}], "metadata": {"twitter": {"isAiGenerated": True}}})  # fmt: skip
+    return wait(made["createPost"]["post"]["id"])
+
+
+def wait(post_id: str) -> dict:
+    """Hasta que la red lo acepta o lo rechaza."""
     for _ in range(20):
         time.sleep(6)
         p = gql("query($i: PostInput!) { post(input: $i) { status externalLink error { message } } }", i={"id": post_id})["post"]
