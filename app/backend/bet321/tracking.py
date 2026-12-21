@@ -576,6 +576,7 @@ SHADOW = "shadow:"  # props de fútbol apuntadas sin enviar: se liquidan con el 
 
 
 TEST = "prueba:"  # props de la NBA de listón amplio (picks.secret_nba), solo para probar reglas más adelante
+PROJECTED = "proy:"  # las de la proyección del 22/12: score = proyección − probabilidad justa; prudent_ev = ventaja de precio
 
 
 def log_shadow(session: Session, rows: list[dict], now: datetime, prefix: str = SHADOW) -> int:

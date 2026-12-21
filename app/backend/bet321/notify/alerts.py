@@ -442,9 +442,10 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
                 s.rollback()
                 log.exception("Shadow football props failed")
             try:
-                study, test = secret_nba(s)
+                study, test, projected = secret_nba(s)
                 tracking.log_study(s, study, datetime.now(UTC))
                 tracking.log_shadow(s, test, datetime.now(UTC), tracking.TEST)
+                tracking.log_shadow(s, projected, datetime.now(UTC), tracking.PROJECTED)
             except Exception:  # solo es para medir: nunca debe parar la pasada
                 s.rollback()
                 log.exception("NBA study and test picks failed")

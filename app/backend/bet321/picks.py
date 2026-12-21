@@ -4,7 +4,7 @@ import math
 from collections import defaultdict
 from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
-from statistics import mean
+from statistics import NormalDist, mean
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -180,6 +180,29 @@ def missing_share(boxes: list[dict[int, dict]], player_id: int, stat: str, out: 
     return free / max(mean(stat_value(b[player_id], stat) for b in mine), 1)
 
 
+# 22/12: lo que se espera que haga hoy un jugador, no lo que suele hacer. Pesos ajustados con 27.000 partidos de jugador
+# (error un 4-7 % menor que la media de 20 en partidos no vistos): su media, si juega más o menos minutos que antes, lo
+# que concede el rival y lo que dejan libre las bajas. En casa/fuera, rival concreto (H2H), días de descanso y rachas no
+# añadían nada a la cuota. Varianza = media × factor de cada stat
+PROJ_BASE, PROJ_MINUTES, PROJ_RIVAL, PROJ_MISSING = 0.96, 0.55, 0.8, 0.08
+PROJ_SPREAD = {"pts": 3.0, "reb": 1.45, "ast": 1.3, "pra": 3.2}
+
+
+def expected(games: list[dict], stat: str, allowed: dict[int, float], opp_id: int, missing: float) -> float:
+    """Media que se espera hoy del jugador. missing: `missing_share` con las bajas de hoy."""
+    base, mins = mean(stat_value(g["stats"], stat) for g in games[:20]), [g.get("minutes") or 0 for g in games[:20]]
+    role = max(0.6, min(1.8, mean(mins[:5]) / max(mean(mins), 5))) - 1 if any(mins) else 0
+    rival = allowed[opp_id] / mean(allowed.values()) - 1 if opp_id in allowed else 0
+    return base * (PROJ_BASE + PROJ_MINUTES * role + PROJ_RIVAL * rival + PROJ_MISSING * max(-3, min(3, missing)))
+
+
+def side_prob(expected_value: float, stat: str, side: str, line: float) -> float:
+    """Probabilidad de ese lado de la línea si de media se espera `expected_value`."""
+    mu = max(expected_value, 0.3)
+    under = NormalDist(mu, (PROJ_SPREAD[stat] * mu) ** 0.5).cdf(line)
+    return under if side == "under" else 1 - under
+
+
 def short_handed(session: Session, logs: list[PickLog]) -> list[PickLog]:
     """De esos picks, los "menos de" de la NBA que hoy ya no saldrían por las bajas de su equipo."""
     out = {i["player"]["id"] for i in list_injuries(session, "nba") if i["status"] in SKIP_STATUS}
@@ -299,7 +322,7 @@ def is_streak(a: dict, n_games: int, min_price: float | None = None) -> bool:
 def is_pick(a: dict, n_games: int) -> bool:
     """La racha sólida, si además encaja con el papel que tiene hoy el jugador (minutos y bajas de su equipo, 22/12)."""
     return (is_streak(a, n_games) and (a.get("now20") is None or a["now20"] >= PROP_L20)
-            and a.get("missing", 0) < MAX_MISSING)  # fmt: skip
+            and (a["side"] == "over" or a.get("missing", 0) < MAX_MISSING))  # fmt: skip
 
 
 def rank(p: dict) -> float:
@@ -355,7 +378,7 @@ def prop_rows(session: Session, sport: str | None = None, within: timedelta = WI
     now = datetime.now(UTC)
     out_players = {i["player"]["id"] for s in ("nba", "football") for i in list_injuries(session, s)
                    if i["status"] in SKIP_STATUS}  # fmt: skip
-    cache, tables, boxes, absent = {}, {}, {}, absent_teammates(session)
+    cache, tables, boxes, shares, absent = {}, {}, {}, {}, absent_teammates(session)
     for game, market in _upcoming_markets(session, sport):
         start = datetime.fromisoformat(game["start_time"])
         stat = (FOOTBALL_PROP_STATS if game["sport"] == "football" else PROP_STATS).get(market["market"])
@@ -377,10 +400,16 @@ def prop_rows(session: Session, sport: str | None = None, within: timedelta = WI
         for side in map(prefer_fresh, market["sides"]):
             mates = absent.get(team_id) if game["sport"] == "nba" else None
             if a := analyze(game, market, side, games, team_id, stat, season, tables[(game["sport"], stat, league)], mates):
-                if a["side"] == "under" and is_streak(a, len(games)):  # solo donde decide: leer los partidos del equipo cuesta
+                if game["sport"] == "nba" and market["market"] in PROP_MARKETS:
                     if team_id not in boxes:
                         boxes[team_id] = _box_scores(session, team_id)
-                    a["missing"] = missing_share(boxes[team_id], player["id"], stat, out_players)
+                    key = (game["id"], player["id"], stat)
+                    if key not in shares:
+                        missing = missing_share(boxes[team_id], player["id"], stat, out_players)
+                        rival = game["away" if game["home"]["id"] == team_id else "home"]["id"]
+                        shares[key] = missing, expected(games, stat, tables[(game["sport"], stat, league)], rival, missing)
+                    a["missing"], a["expected"] = shares[key]
+                    a["proj_prob"] = side_prob(a["expected"], stat, a["side"], a["line"])
                 yield a, len(games)
 
 
@@ -412,17 +441,32 @@ def shadow_football(session: Session) -> list[dict]:
 TEST_MIN_PRICE, TEST_MAX_PRICE, TEST_L20 = 1.40, 3.00, 0.5
 
 
-def secret_nba(session: Session) -> tuple[list[dict], list[dict]]:
-    """Props de la NBA de ahora: (las que cumplen la regla, para tracking.log_study; las del listón amplio, para
-    tracking.log_shadow con el prefijo de prueba). Una sola lectura de las cuotas para las dos."""
-    study, test = [], []
+def _projected(a: dict, n_games: int) -> dict | None:
+    """22/12, idea del usuario: elegir el lado por lo que se espera hoy del jugador, no por la racha. La casa que más paga
+    da más que la cuota justa y la proyección va hacia el mismo lado. En la simulación (cuotas que se podían pillar)
+    batía el cierre (+1,5 %; 87 % de 27) pero sin unidades (−1,7 u) y casi todo en 3 noches: por ahora, en secreto."""
+    if a["market"] not in PROP_MARKETS or not a["market_prob"] or not a["books"] or n_games < MIN_GAMES:
+        return None
+    best = max(a["books"], key=lambda b: b["price"])
+    edge = best["price"] * a["market_prob"] - 1
+    if not PROP_MIN_PRICE <= best["price"] <= PROP_MAX_PRICE or edge <= 0 or a["proj_prob"] <= a["market_prob"]:
+        return None
+    return a | best | {"prob": a["proj_prob"], "score": a["proj_prob"] - a["market_prob"], "prudent_ev": edge}
+
+
+def secret_nba(session: Session) -> tuple[list[dict], list[dict], list[dict]]:
+    """Props de la NBA de ahora: (las que cumplen la regla, para tracking.log_study; las del listón amplio y las de la
+    proyección, para tracking.log_shadow, cada una con su prefijo). Una sola lectura de las cuotas para las tres."""
+    study, test, projected = [], [], []
     for a, n_games in prop_rows(session, "nba"):
         if is_streak(a, n_games, STUDY_PROP_MIN_PRICE):  # la racha sola: así se sigue viendo qué quitan minutos y bajas
             study.append(a)
         if n_games >= MIN_GAMES and TEST_MIN_PRICE <= a["price"] <= TEST_MAX_PRICE and _pct(a)["L20"] >= TEST_L20:
             edge = a["price"] * a["market_prob"] - 1 if a["market_prob"] else None  # frente a la cuota justa de las casas
             test.append(a | {"score": rank(a), "prudent_ev": edge})
-    return study, test
+        if p := _projected(a, n_games):
+            projected.append(p)
+    return study, test, projected
 
 
 TEAM_MARKETS = ("h2h","totals", "spreads", "team_totals_home", "team_totals_away")

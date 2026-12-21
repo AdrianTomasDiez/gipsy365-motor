@@ -243,3 +243,26 @@ def test_missing_share_counts_who_is_out_today_and_who_is_back():
     assert picks.missing_share(boxes, 1, "pts", set()) == pytest.approx(-0.25)
     long_out = [{1: me}] * 20 + [{1: me, 2: star}] * 5  # ya faltaba en los 20: está en la racha
     assert picks.missing_share(long_out, 1, "pts", {2}) == 0
+
+
+def test_projection_moves_with_minutes_rival_and_absences():
+    games = _games([20] * 20)
+    allowed = {2: 110.0, 3: 100.0, 4: 90.0}
+    base = picks.expected(games, "pts", allowed, 3, 0)
+    assert base == pytest.approx(19.2)
+    assert picks.expected(games, "pts", allowed, 2, 0) > base > picks.expected(games, "pts", allowed, 4, 0)
+    assert picks.expected(games, "pts", allowed, 3, 2) == pytest.approx(base + 3.2)  # faltan dos como él
+    more = [g | {"minutes": 32 if i < 5 else 16} for i, g in enumerate(games)]
+    assert picks.expected(more, "pts", {}, 3, 0) > base + 5
+    assert picks.side_prob(25, "pts", "over", 22.5) > 0.6 > 0.5 > picks.side_prob(25, "pts", "under", 22.5)
+
+
+def test_projected_pick_needs_price_and_projection_on_the_same_side():
+    a = {"market": "player_points", "market_prob": 0.52, "proj_prob": 0.6, "bookmaker": "Paf", "price": 1.9,
+         "books": [{"bookmaker": "Paf", "price": 1.9}, {"bookmaker": "Bet365", "price": 2.0}]}
+    p = picks._projected(a, 20)
+    assert (p["bookmaker"], p["price"], p["prob"]) == ("Bet365", 2.0, 0.6)  # la que más paga, no la más fresca
+    assert p["prudent_ev"] == pytest.approx(0.04) and p["score"] == pytest.approx(0.08)
+    assert picks._projected(a | {"proj_prob": 0.5}, 20) is None  # la proyección va al otro lado
+    assert picks._projected(a | {"market_prob": 0.49}, 20) is None  # no paga más que la cuota justa
+    assert picks._projected(a | {"market_prob": None}, 20) is None

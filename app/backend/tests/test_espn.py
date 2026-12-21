@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from bet321 import injuries_api
 from bet321.collectors import espn
-from bet321.models import Injury, Player, Team
+from bet321.models import AlertSent, Injury, Player, Team
 
 SAMPLE = json.loads((Path(__file__).parent / "espn_injuries_sample.json").read_text(encoding="utf-8"))
 
@@ -68,6 +68,15 @@ def test_sync_and_endpoint(session, monkeypatch):
 
     assert espn.sync_injuries() == {"injuries": 4, "unmatched": 2}
     assert "old" not in session.scalars(select(Injury.comment)).all()  # la fila vieja se sustituye
+    changes = session.scalars(select(AlertSent.key).where(AlertSent.key.like("parte:%"))).all()
+    assert len(changes) == 3 and not any(k.startswith(f"parte:{ids['Jock Landale']}:") for k in changes)  # él ya estaba de baja
+    espn.sync_injuries()
+    assert len(session.scalars(select(AlertSent.key)).all()) == 3  # sin cambios no se apunta nada
+    monkeypatch.setattr(espn.httpx, "get", lambda *a, **k: httpx.Response(200, json={"injuries": []}, request=httpx.Request("GET", espn.URL)))
+    espn.sync_injuries()
+    assert sum(":-:" in k for k in session.scalars(select(AlertSent.key))) == 4  # ya no están en el parte
+    monkeypatch.setattr(espn.httpx, "get", lambda *a, **k: httpx.Response(200, json=SAMPLE, request=httpx.Request("GET", espn.URL)))
+    espn.sync_injuries()
 
     app = FastAPI()
     app.include_router(injuries_api.router)

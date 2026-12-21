@@ -1,13 +1,14 @@
 """Lesiones NBA desde la API no oficial de ESPN (gratis, sin clave, 1 petición)."""
 
 import logging
+from datetime import UTC, datetime
 
 import httpx
 from sqlalchemy import delete, select
 
 from bet321.collectors.odds import _name_key, _utc
 from bet321.db import Base, SessionLocal, engine
-from bet321.models import Injury, Player, Team
+from bet321.models import AlertSent, Injury, Player, Team
 
 log = logging.getLogger(__name__)
 
@@ -80,6 +81,19 @@ def injury_rows(data: dict, player_ids: dict[str, int], team_ids: dict[str, int]
     return rows, unmatched
 
 
+HISTORY = "parte:"  # parte:<jugador>:<estado o «-» si ya no está en el parte>:<ms>, con la hora en que lo vimos
+
+
+def _log_changes(s, rows: list[dict]) -> None:
+    """Guarda cada cambio de estado con su hora (22/12): la tabla de lesiones se sustituye entera y sin esto no se puede
+    medir cuánto tardan las casas en mover la cuota tras una baja."""
+    old = dict(s.execute(select(Injury.player_id, Injury.status).where(Injury.sport == "nba")).all())
+    new, now = {r["player_id"]: r["status"] for r in rows}, datetime.now(UTC)
+    for pid in old.keys() | new.keys():
+        if old.get(pid) != new.get(pid):
+            s.add(AlertSent(key=f"{HISTORY}{pid}:{new.get(pid, '-')}:{int(now.timestamp() * 1000)}", channel="PARTE", sent_at=now))
+
+
 def sync_injuries() -> dict:
     r = httpx.get(URL, timeout=30)
     r.raise_for_status()
@@ -89,7 +103,8 @@ def sync_injuries() -> dict:
         team_ids = dict(s.execute(select(Team.name, Team.id).where(Team.sport == "nba")).all())
         team_ids["LA Clippers"] = team_ids.get("Los Angeles Clippers")  # ESPN usa el nombre corto
         rows, unmatched = injury_rows(r.json(), player_ids, team_ids)
-        # es un estado, no un historial: se sustituye entero en la misma transacción
+        # es un estado, no un historial (los cambios van aparte): se sustituye entero en la misma transacción
+        _log_changes(s, rows)
         s.execute(delete(Injury).where(Injury.sport == "nba"))
         s.add_all(Injury(**row) for row in rows)
         s.commit()
