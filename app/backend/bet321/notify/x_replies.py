@@ -332,7 +332,8 @@ def send_guide(now: datetime | None = None) -> int:
                 "3. **Bajas de hoy:** di a quién le viene bien. Si encaja con un pick, tienes su mensaje 🚑 aquí.\n"
                 "4. **Medios NBA:** solo tuits de hace menos de 30 minutos; después hay cientos de respuestas.\n"
                 "**El tuit bueno:** de hace menos de 2 horas y con pocas respuestas. **La tuya:** una frase, sin enlaces y nunca igual dos veces. "
-                "Si te contestan, sigue tú la charla.")  # fmt: skip
+                "Si te contestan, sigue tú la charla.\n"
+                "**¿No sabes qué poner?** Comparte el tuit por privado con el bot Gipsy365 y te escribe la respuesta.")  # fmt: skip
         if top:
             names = [(s.get(Player, lg.player_id).name, lg, when_of(g), hits) for lg, g, _, hits in top]
             block = lambda title, lines: f"\n\n**{title}**\n" + "\n".join(f"```\n{x}\n```" for x in lines)

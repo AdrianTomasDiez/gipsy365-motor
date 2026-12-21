@@ -25,7 +25,7 @@ from bet321 import scheduler as sch
 from bet321.collectors import daznbet, espn, espn_football, espn_nba, kambi, kirolbet, winamax
 from bet321.db import Base, SessionLocal, add_missing_columns, engine
 from bet321.models import AlertSent, Game, Odds, PickBet, PickLog, ValueLog
-from bet321.notify import alerts, bet_buttons, buffer, images, own_bets, tg_channel, tiktok, worker, x_radar, x_replies
+from bet321.notify import alerts, bet_buttons, buffer, images, own_bets, tg_channel, tiktok, worker, x_answers, x_replies
 
 log = logging.getLogger(__name__)
 
@@ -259,6 +259,7 @@ def tick(now: datetime | None = None) -> list[str]:
     now = now or datetime.now(UTC)
     madrid = now.astimezone(sch.MADRID)
     did = []
+    sch._step(x_answers.send, now)  # lo primero, que corre prisa: respuestas a los tuits que el dueño manda por privado al bot
     key = f"cloud:morning:{madrid.date()}"
     if madrid.time() >= MORNING and not _done(key):
         morning(now)
@@ -303,7 +304,7 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(alerts.explain_rises)  # si la cuota de un pick sube: por qué y si sigue valiendo
     sch._step(alerts.update_values)  # avisos de value: si su cuota cambia, se dice encima
     sch._step(x_replies.send)  # 🚑 respuestas para X: una baja que beneficia a un pick que ya está en la web
-    sch._step(x_radar.send)  # 🎯 tuits a los que responder (sin X_BEARER_TOKEN, nada)
+    sch._step(x_answers.send)  # otra vez, por si ha mandado un tuit mientras tanto
     sch._step(x_replies.send_guide)  # 📋 y la guía diaria para responder en X
     sch._step(alerts.safe_send_alerts)  # picks nuevos en cada pasada (los de Bet365, Betway o bwin, confirmados con OddsPapi)
     sch._step(buffer.publish, now)  # tuits con Buffer: resumen y tres picks al día (sin BUFFER_API_KEY, nada)

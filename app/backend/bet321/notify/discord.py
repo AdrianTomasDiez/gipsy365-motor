@@ -521,17 +521,15 @@ def x_search(query: str) -> str:
     return f"https://x.com/search?{urlencode({'q': query, 'f': 'live'})}"
 
 
-def send_tweet(url: str, content: str, images: list[tuple[str, bytes]], searches: list[tuple[str, str]] = (), links: list[tuple[str, str]] = ()) -> str | None:
+def send_tweet(url: str, content: str, images: list[tuple[str, bytes]], searches: list[tuple[str, str]] = ()) -> str | None:
     """Como send_files, pero con el bot y el botón "Ya tuiteado" (un webhook no puede llevar botones): al pulsarlo, el
     Worker de Cloudflare borra el mensaje y en el canal solo queda lo que falta por tuitear. Devuelve el id o None.
-    searches: (texto del botón, búsqueda de X); cada botón abre la suya, con lo último primero.
-    links: (texto del botón, dirección)."""
+    searches: (texto del botón, búsqueda de X); cada botón abre la suya, con lo último primero."""
     if not (channel := channel_of(url)):
         return None
     buttons = list(TWEETED["components"])
     for label, query in searches:
         buttons.append({"type": 2, "style": 5, "label": label, "emoji": {"name": "🔎"}, "url": x_search(query)})
-    buttons += [{"type": 2, "style": 5, "label": label, "emoji": {"name": "💬"}, "url": link} for label, link in links]
     rows = [{"type": 1, "components": buttons[i : i + 5]} for i in range(0, len(buttons), 5)]  # Discord: 5 por fila
     body = {"content": content, "components": rows} | ({"flags": SILENT} if quiet() else {})
     files = {f"files[{i}]": (name, data, "image/png") for i, (name, data) in enumerate(images)}
