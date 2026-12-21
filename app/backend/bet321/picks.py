@@ -454,10 +454,42 @@ def _projected(a: dict, n_games: int) -> dict | None:
     return a | best | {"prob": a["proj_prob"], "score": a["proj_prob"] - a["market_prob"], "prudent_ev": edge}
 
 
-def secret_nba(session: Session) -> tuple[list[dict], list[dict], list[dict]]:
+# 22/12, el usuario: dos versiones en secreto que compiten con la publicada, una a por el mejor CLV y otra a por las
+# unidades sin mirar el CLV. Comparar con tracking.study_record (un pick por jugador y partido en cada una).
+# "unidades": elegida entre 8.640 reglas con lo apuntado del 13 al 20/12 (106 picks, +21,6 u) y comprobada en las noches
+# del 5 al 12/12, que no se usaron para elegirla (45 picks, +13,4 u; CLV −5 %). Ojo: elegir así la mejor regla suele
+# engañar (en noches no vistas, de media, −10 %); por eso no se publica
+UNITS_MIN_PRICE, UNITS_MAX_PRICE, UNITS_L20, UNITS_NOW20 = 1.90, 2.60, 0.5, 0.6
+# "clv": en casas que se leen cada pocos minutos, paga más que la cuota justa y la proyección va claramente a favor
+# (30 picks: CLV +2,7 %, 88 % baten el cierre, −1,1 u)
+CLV_MIN_PRICE, CLV_MAX_PRICE, CLV_LEAD = 1.50, 3.00, 0.025
+
+
+def versions(a: dict, n_games: int) -> dict[str, dict]:
+    """Las versiones en estudio que darían este pick; `score` ordena los de un mismo jugador."""
+    if a["game"]["sport"] != "nba" or a["market"] not in PROP_MARKETS or n_games < MIN_GAMES:
+        return {}
+    out, pct, fair = {}, _pct(a), a["market_prob"]
+    edge = a["price"] * fair - 1 if fair else None
+    if is_pick(a, n_games):
+        out["publicada"] = a | {"score": rank(a), "prudent_ev": edge}
+    if (UNITS_MIN_PRICE <= a["price"] <= UNITS_MAX_PRICE and PROP_L5 <= pct["L5"] < 1 and pct["L20"] >= UNITS_L20
+            and (a["now20"] is None or a["now20"] >= UNITS_NOW20) and (a["side"] == "over" or a["missing"] < MAX_MISSING)
+            and a["proj_prob"] > (fair or 1 / a["price"])):  # fmt: skip
+        out["unidades"] = a | {"prob": a["proj_prob"], "score": rank(a), "prudent_ev": edge}
+    fresh = max((b for b in a["books"] if b["bookmaker"] in FRESH_BOOKS), key=lambda b: b["price"], default=None)
+    if fair and fresh and CLV_MIN_PRICE <= fresh["price"] <= CLV_MAX_PRICE and a["proj_prob"] >= fair + CLV_LEAD:
+        edge = fresh["price"] * fair - 1
+        if edge > 0:
+            out["clv"] = a | fresh | {"prob": a["proj_prob"], "score": edge, "prudent_ev": edge}
+    return out
+
+
+def secret_nba(session: Session) -> tuple[list[dict], list[dict], list[dict], dict[str, list[dict]]]:
     """Props de la NBA de ahora: (las que cumplen la regla, para tracking.log_study; las del listón amplio y las de la
-    proyección, para tracking.log_shadow, cada una con su prefijo). Una sola lectura de las cuotas para las tres."""
-    study, test, projected = [], [], []
+    proyección, para tracking.log_shadow, cada una con su prefijo; las de cada versión en estudio, para
+    tracking.log_versions). Una sola lectura de las cuotas para todas."""
+    study, test, projected, rival = [], [], [], defaultdict(list)
     for a, n_games in prop_rows(session, "nba"):
         if is_streak(a, n_games, STUDY_PROP_MIN_PRICE):  # la racha sola: así se sigue viendo qué quitan minutos y bajas
             study.append(a)
@@ -466,7 +498,9 @@ def secret_nba(session: Session) -> tuple[list[dict], list[dict], list[dict]]:
             test.append(a | {"score": rank(a), "prudent_ev": edge})
         if p := _projected(a, n_games):
             projected.append(p)
-    return study, test, projected
+        for name, row in versions(a, n_games).items():
+            rival[name].append(row)
+    return study, test, projected, rival
 
 
 TEAM_MARKETS = ("h2h","totals", "spreads", "team_totals_home", "team_totals_away")

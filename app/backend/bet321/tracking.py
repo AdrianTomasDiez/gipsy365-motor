@@ -699,6 +699,27 @@ STUDY_WINDOWS = {"36h": timedelta(hours=36), "6h": timedelta(hours=6), "1h": tim
 STUDY_MIN_PRICE = 0.97  # cuota × probabilidad justa (1 = precio justo); en la simulación del 12/12, el mejor corte
 
 
+def _study_log(key: str, a: dict, now: datetime, score: float, edge: float | None) -> ValueLog:
+    return ValueLog(key=key, sent_at=now, game_id=a["game"]["id"], sport="nba", market=a["market"],
+                    player_id=a["player"]["id"], stat=a["stat"], side=a["side"], line=a["line"], bookmaker=a["bookmaker"],
+                    price=a["price"], prob=round(a["prob"], 4), score=score, prudent_ev=edge)  # fmt: skip
+
+
+def log_versions(session: Session, rows: dict[str, list[dict]], now: datetime) -> int:
+    """Apunta (con commit) el primer pick de cada jugador y partido en cada versión de `picks.versions`."""
+    seen = set(session.scalars(select(ValueLog.key).where(ValueLog.key.like(f"{STUDY}%"))))
+    new = 0
+    for name, found in rows.items():
+        for a in sorted(found, key=lambda r: -r["score"]):
+            key = f"{STUDY}{name}:{a['game']['id']}:{a['player']['id']}"
+            if key not in seen:
+                seen.add(key)
+                session.add(_study_log(key, a, now, a["score"], a["prudent_ev"]))
+                new += 1
+    session.commit()
+    return new
+
+
 def log_study(session: Session, rows: list[dict], now: datetime) -> int:
     """Apunta (con commit) el pick de cada jugador y partido en cada variante: plazo, y plazo + "precio".
     rows: `picks.study_nba`. En `prudent_ev` va la ventaja frente a la cuota justa del mercado en ese momento."""
@@ -717,11 +738,7 @@ def log_study(session: Session, rows: list[dict], now: datetime) -> int:
                 if key in seen or (variant != window and (edge is None or edge < STUDY_MIN_PRICE - 1)):
                     continue
                 seen.add(key)
-                session.add(ValueLog(
-                    key=key, sent_at=now, game_id=a["game"]["id"], sport="nba", market=a["market"],
-                    player_id=a["player"]["id"], stat=a["stat"], side=a["side"], line=a["line"], bookmaker=a["bookmaker"],
-                    price=a["price"], prob=round(a["prob"], 4), score=rank(a), prudent_ev=edge,
-                ))  # fmt: skip
+                session.add(_study_log(key, a, now, rank(a), edge))
                 new += 1
     session.commit()
     return new

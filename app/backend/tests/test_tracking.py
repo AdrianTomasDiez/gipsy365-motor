@@ -780,6 +780,11 @@ def test_timing_study_logs_each_window_once_and_apart(session):
     assert tracking.value_record(session)["n"] == 0  # no cuenta en el repaso del value
     r = tracking.study_record(session)["36h"]
     assert (r["won"], r["lost"], r["units"], r["clv"]) == (1, 0, 0.65, None)
+    two = [row(2.0, line=10.5) | {"score": 0.7, "prudent_ev": None}, row(2.1) | {"score": 0.8, "prudent_ev": 0.02}]
+    assert tracking.log_versions(session, {"unidades": two, "clv": two[:1]}, NOW) == 2  # uno por jugador en cada versión
+    assert tracking.log_versions(session, {"unidades": two}, NOW) == 0
+    tracking.settle_values(session, NOW)
+    assert tracking.study_record(session)["unidades"]["units"] == 1.1  # el de más nota; sale sola en el repaso
 
 
 def test_nba_test_picks_are_apart_from_football_shadow_and_value(session):

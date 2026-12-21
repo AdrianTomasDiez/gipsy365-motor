@@ -266,3 +266,17 @@ def test_projected_pick_needs_price_and_projection_on_the_same_side():
     assert picks._projected(a | {"proj_prob": 0.5}, 20) is None  # la proyección va al otro lado
     assert picks._projected(a | {"market_prob": 0.49}, 20) is None  # no paga más que la cuota justa
     assert picks._projected(a | {"market_prob": None}, 20) is None
+
+
+def test_secret_versions_compete_with_the_published_rule():
+    a = {"game": {"sport": "nba"}, "market": "player_points", "side": "under", "price": 2.0, "bookmaker": "Bet365", "prob": 0.7,
+         "rates": [("L5", 4, 5), ("L10", 6, 10), ("L20", 12, 20)], "now20": 0.6, "missing": 0.0, "market_prob": 0.5,
+         "proj_prob": 0.53, "books": [{"bookmaker": "Bet365", "price": 2.2}, {"bookmaker": "Paf", "price": 2.02}]}
+    v = picks.versions(a, 20)
+    assert set(v) == {"unidades", "clv"}  # 12 de 20: la publicada pide 14
+    assert (v["unidades"]["bookmaker"], v["clv"]["bookmaker"], v["clv"]["price"]) == ("Bet365", "Paf", 2.02)  # clv: casa rápida
+    assert set(picks.versions(a | {"rates": [("L5", 4, 5), ("L20", 14, 20)], "now20": 0.7}, 20)) == {"publicada", "unidades", "clv"}
+    assert set(picks.versions(a | {"missing": 0.3}, 20)) == {"clv"}  # "menos de" sin compañeros
+    assert set(picks.versions(a | {"proj_prob": 0.51}, 20)) == {"unidades"}  # a favor, pero por poco
+    assert set(picks.versions(a | {"price": 1.8, "market_prob": 0.49}, 20)) == set()
+    assert picks.versions(a, 9) == {} and picks.versions(a | {"market": "player_threes"}, 20) == {}
