@@ -71,7 +71,9 @@ def test_the_ai_opens_the_tweet_and_the_code_writes_the_pick(session, monkeypatc
 
 
 def test_writer_only_lets_true_and_clean_lines_through(monkeypatch):
-    facts = "Santi Aldama, de Dallas Mavericks. Hace 2 días, contra Philadelphia 76ers: 37 entre puntos, rebotes y asistencias. Media 11,8."
+    facts = "Santi Aldama, de Dallas Mavericks. Hace 2 días, contra Philadelphia 76ers: 37 entre puntos, rebotes y asistencias (20 puntos, 9 rebotes, 8 asistencias). Media 11,8."
+    assert not writer.wrong("Contra Philadelphia metió 20 puntos, y eso no pasa cada noche.", facts, True)
+    assert writer.wrong("Contra Philadelphia metió 37 puntos, y eso no pasa cada noche.", facts, True)
     fine = "Contra Philadelphia se fue a 37 entre todo, y eso no pasa cada noche."
     assert not writer.wrong(fine, facts, True)
     for bad in ("Contra Philadelphia metió 37, y eso no pasa cada noche.", "Contra Philadelphia se fue a 38 entre todo, y no repite.", "El otro día contra Boston se fue a 37 entre todo.",

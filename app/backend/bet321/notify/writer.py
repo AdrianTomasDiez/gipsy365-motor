@@ -19,7 +19,8 @@ log = logging.getLogger(__name__)
 MODELS = ("gemini-3.5-flash", "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-3.5-flash-lite")
 CHECKER = "gemini-3.5-flash-lite"  # casi sin tope
 LONGEST = 170
-SCORED = re.compile(r"\b(met[eií]|anot|encest)", re.I)
+SCORED = re.compile(r"\b(?:met[eií]|anot|encest)\w*\D{0,12}\d+(?!\d|,\d| punto)", re.I)  # «metió 37», sin decir de qué
+UNITS = re.compile(r"\d+(?:,\d+)? (?:punto|rebote|asistencia|triple|minuto)")
 # un número en letra se le escaparía a `wrong`; «uno» y «una» son también formas de hablar
 SPELLED = re.compile(r"\b(dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|veint\w+|treinta|mitad|doble|triple de)\b", re.I)
 BANNED = re.compile(r"apuest|apost|segur[ao]s?\b|fij[ao]s?\b|gratis|garantiza|dinero|regal|brutal|increíble|épic|bestia|#|https?:|@|[<>*_\[\]\n]", re.I)
@@ -35,7 +36,7 @@ Escribe CUATRO frases distintas para abrir un tuit sobre el jugador de DATOS. De
 - No inventes nada: ni motivos, ni lesiones, ni récords, ni lo que piensa nadie. No prometas que va a salir.
 - Sin emojis, hashtags, preguntas al lector, «brutal», «increíble» ni frases de anuncio. No repitas el pronóstico ni digas la palabra apuesta."""
 CHECK = """Te doy DATOS ciertos y unas FRASES numeradas. Para cada una, di en `cierta` si todo lo que afirma como hecho sale de los datos (número, partido, rival, orden y si es casa o fuera).
-Las opiniones de quien escribe valen. Si algo está inventado, exagerado o es de otro partido, `cierta` es false; si le falta una tilde o tiene una falta, también. En `gancho`, del 1 al 10, cuánto daría ganas de seguir leyendo a un aficionado y lo natural que suena."""
+Las opiniones de quien escribe valen. Si algo está inventado, exagerado, es de otro partido o llama reciente («hace poco», «el otro día») a lo de hace más de 10 días, `cierta` es false; si le falta una tilde o tiene una falta, también. En `gancho`, del 1 al 10, cuánto daría ganas de seguir leyendo a un aficionado y lo natural que suena."""
 
 
 def _plain(text: str) -> str:
@@ -52,7 +53,7 @@ def wrong(text: str, facts: str, total: bool = False) -> str:
         return "largo"
     if bad := BANNED.search(text) or SPELLED.search(text) or (total and SCORED.search(text)):
         return bad[0]
-    if bad := _numbers(text) - _numbers(facts):
+    if bad := (_numbers(text) - _numbers(facts)) or {x for x in UNITS.findall(text) if x not in facts}:
         return ", ".join(bad)
     # nombres propios: las mayúsculas que no abren frase
     words = set(re.findall(r"\w+", _plain(facts)))
@@ -74,7 +75,7 @@ def opening(facts: list[str], before: list[str] = (), total: bool = False) -> st
     if not os.environ.get("GEMINI_API_KEY"):
         return ""
     data = "\n".join(facts)
-    prompt = PROMPT + ("\n- Las cifras son la suma de varias cosas: di «se fue a 37 entre todo», nunca «metió 37»." if total else "") + f"\n\nDATOS\n{data}" + ("\n\nTUS ÚLTIMOS TUITS. No empieces igual ni uses la misma razón:\n" + "\n".join(before) if before else "")
+    prompt = PROMPT + ("\n- Las cifras son la suma de varias cosas: di «se fue a 37 entre todo», nunca «metió 37», o usa los puntos, los rebotes o las asistencias que van entre paréntesis." if total else "") + f"\n\nDATOS\n{data}" + ("\n\nTUS ÚLTIMOS TUITS. No empieces igual ni uses la misma razón:\n" + "\n".join(before) if before else "")
     for model in MODELS:
         try:
             lines = [x["frase"].strip() for x in _ask(model, prompt, 1.0, {"frase": {"type": "STRING"}})]

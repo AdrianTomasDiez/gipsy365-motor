@@ -32,7 +32,7 @@ def _no_discord_bot(monkeypatch):
 
     monkeypatch.setattr(discord, "_bot", lambda *a, **k: None)
     # ni webhooks, Worker ni Telegram reales: un envío que se escape no tiene adónde ir
-    for key in [k for k in os.environ if k.startswith(("DISCORD_WEBHOOK_", "WORKER_", "TELEGRAM_", "WHOP_", "BUFFER_", "GEMINI_"))]:
+    for key in [k for k in os.environ if k.startswith(("DISCORD_WEBHOOK_", "WORKER_", "TELEGRAM_", "WHOP_", "BUFFER_", "GEMINI_", "X_BEARER"))]:
         monkeypatch.delenv(key)
 
 

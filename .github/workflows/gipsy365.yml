@@ -54,6 +54,7 @@ jobs:
       TELEGRAM_PRIVATE_CHAT_ID: ${{ secrets.TELEGRAM_PRIVATE_CHAT_ID }}
       WHOP_URL: ${{ secrets.WHOP_URL }}
       BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}  # publicar en X (buffer.py); sin él no se publica nada
+      X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}  # buscar tuits a los que responder (x_radar.py); de pago, sin él no busca
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}  # la frase con la que abren los tuits (writer.py); sin ella sale la de siempre
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}  # solo para desplegar la web (Worker gipsy365-web)
     steps:
