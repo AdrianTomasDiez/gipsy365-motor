@@ -223,3 +223,23 @@ def test_team_streaks_rows_for_both_teams(session):
                                                   "Deja la portería a cero"]
     assert home["rows"][0]["rates"]["L5"] == [5, 5] and home["rows"][0]["rates"]["H2H"] == [6, 6]
     assert away["rows"][0]["rates"]["L5"] == [0, 5] and away["home"] is False
+
+
+def test_a_streak_from_when_he_played_less_is_not_a_pick():
+    # Coby White, 12/2026: de 16-20 minutos a más de 30, y la racha de "menos de" era de cuando jugaba poco
+    games = [g | {"minutes": 32 if i < 5 else 16} for i, g in enumerate(_games([8] * 4 + [20] + [6] * 15))]
+    a = picks.analyze(GAME, MARKET, _side(1.90, "under"), games, 1, "pts", "2025-26", {})
+    assert picks.is_streak(a, 20) and a["now20"] < 0.3 and not picks.is_pick(a, 20)
+    same = [g | {"minutes": 16} for g in games]
+    a = picks.analyze(GAME, MARKET, _side(1.90, "under"), same, 1, "pts", "2025-26", {})
+    assert picks.is_pick(a, 20) and not picks.is_pick(a | {"missing": 0.3}, 20)  # sin sus compañeros, tampoco
+    assert any("Más minutos" in c for c in picks.analyze(GAME, MARKET, _side(1.90, "under"), games, 1, "pts", "2025-26", {})["cons"])
+
+
+def test_missing_share_counts_who_is_out_today_and_who_is_back():
+    me, star, back = {"pts": 20}, {"pts": 20}, {"pts": 10}
+    boxes = [{1: me, 2: star, 3: back}] * 5 + [{1: me, 2: star}] * 5  # la 3 ha vuelto hace 5 partidos
+    assert picks.missing_share(boxes, 1, "pts", {2}) == pytest.approx(1 - 0.25)  # falta la estrella; la otra, media vuelta
+    assert picks.missing_share(boxes, 1, "pts", set()) == pytest.approx(-0.25)
+    long_out = [{1: me}] * 20 + [{1: me, 2: star}] * 5  # ya faltaba en los 20: está en la racha
+    assert picks.missing_share(long_out, 1, "pts", {2}) == 0

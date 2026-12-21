@@ -21,7 +21,7 @@ from bet321.odds_api import (
     value_bets,
 )
 from bet321 import tracking
-from bet321.picks import find_picks, rank, secret_nba, shadow_football
+from bet321.picks import find_picks, rank, secret_nba, shadow_football, short_handed
 from bet321.players_api import player_games
 
 log = logging.getLogger(__name__)
@@ -824,6 +824,9 @@ def _post_name(lg: PickLog) -> str:
     return f"{lg.bet or lg.title} · {_c(lg.price)} {lg.bookmaker}"
 
 
+ROLE_SINCE = datetime(2026, 12, 22)  # picks de antes de la regla de bajas: salieron sin ella y no se retiran por ella
+
+
 def withdraw_lost(now: datetime | None = None) -> int:
     """Marca los picks cuya cuota ha bajado de la mínima con valor, o cuya casa ya no ofrece la apuesta: siguen
     publicados, sin tachar y con el aviso (18/12), y dejan hueco para otro pick."""
@@ -851,6 +854,16 @@ def withdraw_lost(now: datetime | None = None) -> int:
                 s.commit()
                 _drop_star(s, lg)
                 done.append(lg)
+        for lg in short_handed(s, [lg for lg in tracking.pending(s, now) if lg.sent_at >= ROLE_SINCE]):
+            if not lg.message_id:
+                continue
+            reason = ("🚑 **Con las bajas de su equipo ya no lo recomendamos.** Faltan compañeros importantes y a este jugador le toca "
+                      "hacer más, malo para un «menos de». Si ya lo apostaste, márcalo con ✅ y seguirá contando.")
+            if discord.note_pick(lg.channel_id, lg.message_id, f"🚑 {_post_name(lg)}", reason):
+                lg.withdrawn_at = now
+                s.commit()
+                _drop_star(s, lg)
+                done.append(lg)
         if done:
             _refresh_days(s, done)
     if done:
@@ -864,8 +877,9 @@ def restore_back(now: datetime | None = None) -> int:
     now = now or datetime.now(UTC)
     done = []
     with SessionLocal() as s:
+        blocked = {lg.id for lg in short_handed(s, tracking.pending(s, now, withdrawn=True))}
         for lg, price in tracking.back_in_value(s, now):
-            if not lg.message_id:
+            if not lg.message_id or lg.id in blocked:  # la cuota vuelve, pero las bajas siguen
                 continue
             reason = (f"✅ **Vuelve a valer: {lg.bookmaker} paga {_c(price)}**"
                       + (f" (mínimo {_c(lg.min_price)})" if lg.min_price else "") + ". Se puede apostar otra vez.")

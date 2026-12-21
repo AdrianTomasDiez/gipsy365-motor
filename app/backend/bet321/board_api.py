@@ -14,7 +14,7 @@ from bet321.analysis.value import SPANISH_BOOKS
 from bet321.db import SessionLocal
 from bet321.models import Game, PickLog, Player, Team
 from bet321.notify.images import nba_photo_url, team_logo_url
-from bet321.picks import find_team_picks, is_pick, prop_rows, team_insight_cards
+from bet321.picks import find_team_picks, is_pick, prop_rows, short_handed, team_insight_cards
 from bet321.players_api import SessionDep
 
 router = APIRouter(prefix="/api")
@@ -159,7 +159,8 @@ def _sent_row(session, lg: PickLog, rows: list[dict]) -> dict:
 def todays_picks(session: SessionDep):
     """Los picks enviados a Discord de partidos sin empezar, con la cuota y la hora a la que se publicaron (`sent`) y la
     cuota de ahora en cada casa con la hora en que se comprobó (`books`). Los que han perdido valor o línea no se quitan
-    (18/12): llevan `withdrawn` con lo que paga ahora su casa (`price` None: ya no tiene la línea)."""
+    (18/12): llevan `withdrawn` con lo que paga ahora su casa (`price` None: ya no tiene la línea) y si es por
+    las bajas de su equipo (`injuries`)."""
     now = datetime.now(UTC)
     found = session.execute(odds_api._games_query().join(PickLog, PickLog.game_id == Game.id).add_columns(PickLog)
                             .where(PickLog.result.is_(None), Game.start_time > tracking._naive(now))).all()  # fmt: skip
@@ -174,7 +175,7 @@ def todays_picks(session: SessionDep):
         a = _sent_row(session, lg, _rows(session, lg.sport) if lg.player_id else team_rows)
         bet = {"game": game, "player": a["player"], "market": lg.market, "side": lg.side, "line": lg.line,
                "bookmaker": lg.bookmaker}  # la apuesta tal cual se envió, para buscar sus cuotas de ahora
-        withdrawn = {"price": tracking.price_now(session, lg, now)} if lg.withdrawn_at else None
+        withdrawn = {"price": tracking.price_now(session, lg, now), "injuries": bool(short_handed(session, [lg]))} if lg.withdrawn_at else None
         gone = withdrawn and withdrawn["price"] is None  # su última cuota en esa casa ya no existe: ni cuota ni enlace
         out.append({
             "id": lg.id, "game": _game(game), "player": a["player"], "title": a.get("title"), "market": lg.market,

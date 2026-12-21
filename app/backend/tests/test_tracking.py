@@ -5,6 +5,7 @@ from sqlalchemy import select
 
 from bet321 import tracking
 from bet321.models import (
+    Injury,
     AlertSent,
     Game,
     Odds,
@@ -327,6 +328,25 @@ def test_pick_that_loses_value_is_marked_and_counts_only_if_placed(session, monk
     session.commit()
     assert alerts._units_by_matchday(session)[day] == 1.0  # retirado pero apostado: sigue contando
     assert alerts.withdraw_lost(datetime.now(UTC) + timedelta(minutes=2)) == 0  # una sola vez
+
+
+def test_under_is_withdrawn_when_a_key_mate_is_ruled_out(session, monkeypatch):
+    calls, now = [], datetime.now(UTC)
+    monkeypatch.setattr(discord, "_bot", lambda method, path, body=None: calls.append(body) or type("R", (), {"is_success": True})())
+    monkeypatch.setattr(alerts, "ROLE_SINCE", datetime(2020, 1, 1))
+    _setup(session, start=now + timedelta(hours=3))
+    session.add(Player(id=2, name="Estrella", team_id=1))
+    for i in range(2, 8):
+        session.add(Game(id=i, sport="nba", league="nba", start_time=now - timedelta(days=i), home_team_id=1, away_team_id=2,
+                         status="final", home_score=100, away_score=90))
+        session.flush()
+        session.add_all(PlayerGameStats(player_id=p, game_id=i, team_id=1, minutes=30, stats={"pts": 20}) for p in (1, 2))
+    _log(session, channel_id="t1", message_id="t1", side="under", sent_at=now, bet="−8,5 puntos P")
+    assert alerts.withdraw_lost(now) == 0
+    session.add(Injury(sport="nba", player_id=2, team_id=1, status="Out", reported_at=now, source="espn"))
+    session.commit()
+    assert alerts.withdraw_lost(now) == 1 and "bajas de su equipo" in calls[0]["content"]
+    assert alerts.withdraw_lost(now) == 0  # una sola vez
 
 
 def test_pick_whose_line_is_gone_is_withdrawn(session, monkeypatch):

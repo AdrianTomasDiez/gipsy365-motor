@@ -212,6 +212,14 @@ def bet_price(session: Session, lg: PickLog, at: datetime) -> float | None:
     return (o := _last_odds(session, lg, at)) and o.price
 
 
+def pending(session: Session, now: datetime, withdrawn: bool = False) -> list[PickLog]:
+    """Picks aún no empezados: los que siguen en pie o, con `withdrawn`, los retirados."""
+    return list(session.scalars(
+        select(PickLog).join(Game, Game.id == PickLog.game_id)
+        .where(PickLog.result.is_(None), Game.start_time > _naive(now),
+               PickLog.withdrawn_at.is_not(None) if withdrawn else PickLog.withdrawn_at.is_(None))))  # fmt: skip
+
+
 def lost_value(session: Session, now: datetime) -> list[tuple[PickLog, float]]:
     """Picks aún no empezados ni retirados cuya casa ya paga menos de min_price: [(pick, cuota de ahora)].
     Solo con la cuota de la última descarga de esa casa: si ya no ofrece la línea, su cuota vieja no cuenta."""

@@ -105,8 +105,8 @@ def test_picks_are_the_sent_ones_with_sent_and_current_prices(client, session, m
     full, bare, low, gone, team = (picks[m] for m in ("player_points", "player_rebounds", "player_assists", "player_threes", "team_totals"))
     assert len({p["id"] for p in picks.values()}) == 5  # el de PickLog: la web lo cruza con las apuestas de cada uno
     assert len(picks) == 5 and full["withdrawn"] is None  # 18/12: los retirados también salen, con su cuota de salida
-    assert low["withdrawn"] == {"price": 1.6} and low["price"] == 1.92 and low["books"][0]["price"] == 1.6
-    assert gone["withdrawn"] == {"price": None} and gone["price"] == 1.92 and gone["url"] is None
+    assert low["withdrawn"] == {"price": 1.6, "injuries": False} and low["price"] == 1.92 and low["books"][0]["price"] == 1.6
+    assert gone["withdrawn"] == {"price": None, "injuries": False} and gone["price"] == 1.92 and gone["url"] is None
     assert gone["label"] == "Más de 8.5"  # sin repetir el nombre del jugador
     assert [b["bookmaker"] for b in gone["books"]] == ["Paf"]  # la cuota vieja de la casa que la quitó, fuera
     assert team["espn"]["bet"] == {"market": "team_totals", "side": "over", "line": 8.5}  # sin fila en caché (13/12)

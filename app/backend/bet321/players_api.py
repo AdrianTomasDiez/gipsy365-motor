@@ -81,6 +81,8 @@ def player_games(
         .order_by(Game.start_time.desc())
         .limit(limit)
     )
+    if player["sport"] == "nba":  # ESPN deja a veces una fila a cero de quien no jugó: contaba como un "menos de" acertado
+        query = query.where(PlayerGameStats.minutes > 0)
     games = []
     for stats, game, opp in session.execute(query):
         home = stats.team_id == game.home_team_id

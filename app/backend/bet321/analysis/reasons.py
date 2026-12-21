@@ -81,9 +81,9 @@ def reasons(*, stat_es: str, side: str, line: float, splits: dict[str, list[floa
     if len(mins) >= 10:
         m5, m20 = mean(mins[:5]), mean(mins[:20])
         if m5 - m20 >= 3:
-            pros.append((0.5, f"Más minutos: {_num(m5)} en los últimos 5 ({_num(m20)} de media en 20)."))
+            (pros if over else cons).append((0.5, f"Más minutos: {_num(m5)} en los últimos 5 ({_num(m20)} de media en 20)."))
         elif m20 - m5 >= 3:
-            cons.append((0.6, f"Menos minutos: {_num(m5)} en los últimos 5 ({_num(m20)} de media en 20)."))
+            (cons if over else pros).append((0.6, f"Menos minutos: {_num(m5)} en los últimos 5 ({_num(m20)} de media en 20)."))
 
     if sport == "nba" and last_game and start - last_game <= timedelta(hours=30):
         cons.append((0.65, "Juega el segundo de dos días seguidos (back-to-back): suele haber cansancio o descansos."))
