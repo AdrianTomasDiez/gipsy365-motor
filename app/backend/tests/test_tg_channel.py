@@ -106,6 +106,19 @@ def test_player_out_corrects_the_pick_of_the_day_and_the_list_once(session, chan
     assert lists[-1].count("🚑 no juega") == 1 and "J2" in lists[-1].split("🚑 no juega")[1]
 
 
+def test_a_closed_week_sends_its_calendar_once(session, channel, monkeypatch):
+    sent, _ = channel
+    monkeypatch.setattr(tg_channel.x_replies, "pick_streak", lambda *a: None)
+    _log(session, 1, 1, result="win", market="h2h", player_id=None)
+    _log(session, 2, 1, result="loss", market="h2h", player_id=None)
+    noon = at(12) + timedelta(days=2)
+    assert tg_channel.publish(at(12) + timedelta(days=1)) == 0  # el 21 la semana sigue abierta
+    sent.clear()
+    assert tg_channel.publish(noon) == 1 and tg_channel.publish(noon + timedelta(minutes=2)) == 0
+    text, _, silent = sent[0]
+    assert "Semana del 15/12 al 21/12" in text and "✅ 1 aciertos · ❌ 1 fallos" in text and "-0,20 u" in text and silent
+
+
 def test_no_pick_no_message(session, channel, monkeypatch):
     monkeypatch.setattr(tg_channel.x_replies, "pick_streak", lambda *a: None)
     assert tg_channel.publish(at(15)) == 0 and channel[0] == []

@@ -323,6 +323,7 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(tg_channel.publish, now)  # Telegram gratis: a las 10:00 los resultados de ayer y a las 14:00 el pick del día
     sch._step(tiktok.send, now)  # 🎬 y el vídeo del día para TikTok: lo hace otro workflow y lo publica el dueño
     sch._step(tiktok.warn_out, now)  # 🚑 si un vídeo sin publicar habla de alguien que al final no juega
+    sch._step(tiktok.publish_timed, now)  # ⏰ el que el dueño haya pedido que salga solo a una hora
     sch._step(tiktok.clean, now)  # y fuera de su canal los publicados y los caducados
     sch._step(bet_buttons.post_buttons, now)  # botón ✏️ Mi apuesta en los picks nuevos
     sch._step(own_bets.post_button, now)  # botón ➕ Apuesta propia en cada canal de balance (una vez)

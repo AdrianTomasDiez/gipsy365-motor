@@ -320,9 +320,9 @@ def edit_message(chat_id: str, message_id: int, text: str, reply_markup: dict | 
     return False if "not found" in r.text else None
 
 
-def public_day_text(sport: str, day, rows: list, out: set[int] = frozenset()) -> str:
-    """El mensaje del canal público con los picks de una jornada. rows: [(PickLog, inicio, "LAL-BOS")] por hora; out: los
-    picks cuyo jugador es baja."""
+def public_day_text(sport: str, day, rows: list, out: set[int] = frozenset(), title: str = "📋 Picks de hoy", limit: int = 4096) -> str:
+    """El mensaje del canal público con los picks de una jornada, o lo que va debajo de unas tarjetas. rows: [(PickLog, inicio,
+    "LAL-BOS")] por hora; out: los picks cuyo jugador es baja."""
     lines = []
     for lg, start, match in rows:
         at = start.replace(tzinfo=start.tzinfo or UTC).astimezone(MADRID)
@@ -335,11 +335,11 @@ def public_day_text(sport: str, day, rows: list, out: set[int] = frozenset()) ->
         if lg.result:
             line = f"{RESULT_ICON[lg.result]} {line}"
         lines.append(line)
-    head = f"<b>📋 Picks de hoy · {_sport_label(sport)} · {day:%d/%m}</b>\n\n"
+    head = f"<b>{title} · {_sport_label(sport)} · {day:%d/%m}</b>\n\n"
     foot = f"\n\n<i>{LEGAL_PUBLIC}</i>"
-    for shown in range(len(lines), 0, -1):  # si no cabe en los 4096 de Telegram, los últimos van a la web
+    for shown in range(len(lines), 0, -1):  # si no cabe en lo que deja Telegram, los últimos van a la web
         more = [f"…y {len(lines) - shown} más en la web"] if shown < len(lines) else []
-        if len(text := head + "\n".join(lines[:shown] + more) + foot) <= 4096:
+        if len(text := head + "\n".join(lines[:shown] + more) + foot) <= limit:
             return text
     return head + f"{len(lines)} picks en la web" + foot
 
@@ -354,6 +354,32 @@ def send_public_day(text: str, message_id: int | None, silent: bool = False) -> 
         if ok is not False:  # editado, o fallo pasajero: no duplicar el mensaje
             return message_id if ok else False
     return send_message(pub, text, reply_markup=history_markup(), silent=silent, token=token)
+
+
+def send_cards(pngs: list[bytes], text: str) -> int | bool:
+    """Las tarjetas de unos picks en el canal gratis, juntas (hasta 10) y en silencio, con `text` debajo. Devuelve el id del mensaje del texto."""
+    token, pub, _, _ = _cfg()
+    if not token or not pub:
+        return False
+    if len(pngs) == 1:  # un álbum tiene que llevar dos fotos o más
+        return send_photo(pub, pngs[0], text, silent=True, token=token)
+    media = [{"type": "photo", "media": f"attach://{i}"} for i in range(len(pngs))]
+    media[0] |= {"caption": text, "parse_mode": "HTML"}
+    try:
+        r = httpx.post(API.format(token=token, method="sendMediaGroup"), timeout=60,
+                       data={"chat_id": pub, "media": json.dumps(media), "disable_notification": "true"},
+                       files={str(i): (f"{i}.png", png, "image/png") for i, png in enumerate(pngs)})  # fmt: skip
+    except httpx.HTTPError as exc:
+        log.warning("Error HTTP al enviar a Telegram (%s)", type(exc).__name__)
+        return False
+    if r.status_code != 200:
+        log.warning("Telegram sendMediaGroup %s -> %s", r.status_code, r.text[:200])
+        return False
+    return r.json()["result"][0]["message_id"]
+
+
+def edit_cards(message_id: int, text: str) -> bool | None:
+    return edit_message(_cfg()[1], message_id, text, photo=True)
 
 
 def delete_message(chat_id: str, message_id: int, token: str | None = None) -> bool:
@@ -412,6 +438,16 @@ def send_results(done: list, label: str, png: bytes | None, silent: bool = False
     if png:
         return send_photo(pub, png, results_caption(done, label), reply_markup=markup, silent=silent, token=token)
     return send_message(pub, jornada_summary_text(done, label), reply_markup=markup, silent=silent, token=token)
+
+
+def send_recap(logs: list, title: str, png: bytes) -> int | bool:
+    """El balance de una semana o de un mes al canal gratis, con su calendario y en silencio."""
+    from bet321.tracking import units_profit
+
+    won, lost = (sum(lg.result == r for lg in logs) for r in ("win", "loss"))
+    text = f"<b>📅 {_esc(title)}</b>\n\n✅ {won} aciertos · ❌ {lost} fallos\n💰 <b>{_units(sum(map(units_profit, logs)))}</b>\n\n<i>{LEGAL_PUBLIC}</i>"
+    token, pub, _, _ = _cfg()
+    return bool(pub) and send_photo(pub, png, text, reply_markup=history_markup(), silent=True, token=token)
 
 
 def send_vip_result(lg, record: dict | None = None, silent: bool = False) -> list[tuple[str, int]]:

@@ -20,7 +20,7 @@ import httpx
 from sqlalchemy import select
 
 from bet321.db import SessionLocal
-from bet321.models import AlertSent, Game, PickLog, Player, Team
+from bet321.models import AlertSent, Game, Injury, PickLog, Player, Team
 from bet321.notify import alerts, buffer, card, clips, discord, dossier, x_replies
 from bet321.notify.clips import (
     Night,
@@ -44,6 +44,7 @@ REPEAT_DAYS = 5  # en las predicciones, un jugador no vuelve a salir en estos d�
 RESTS = 14  # y en los demás vídeos, en estos
 LASTS = timedelta(hours=20)  # lo que se puede tardar en publicar un vídeo que no habla de un partido de hoy
 BANNED = re.compile(r"apuest|apost|cuota|\bpicks?\b|\bvip\b|telegram|t\.me|unidades|bet365|winamax|stake", re.IGNORECASE)  # como en app/video/publicar.py
+TIMED = re.compile(r"⏰ Sale solo <t:(\d+):")
 WEB = {"kind": "web", "url": "gipsy365.com", "rows": ["DATOS DE CADA JUGADOR", "LESIONES", "PARTIDOS EN DIRECTO"]}
 CLOSE = 3  # un fallo por más que esto no tiene gracia (o por más del 15 %, en los números grandes)
 CHANNEL = "6b258b22b77058c04015b020"  # TikTok en Buffer; no es secreto
@@ -357,11 +358,17 @@ def with_web(guion: dict) -> dict:
     return guion | {"beats": [*beats, either(WEB_LINES, "green", "wink", WEB), last], "caption": guion["caption"].replace(" 🏀", f" {WEB_TEXT} 🏀", 1)}
 
 
+def _launch(**inputs: str) -> None:
+    httpx.post(f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/actions/workflows/tiktok.yml/dispatches", timeout=30,
+               headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}", "Accept": "application/vnd.github+json"},
+               json={"ref": "main", "inputs": inputs}).raise_for_status()  # fmt: skip
+
+
 def send(now: datetime | None = None) -> int:
     """Lanza el vídeo de la franja que toca, una vez. Solo en la nube (GITHUB_REPOSITORY)."""
     now = now or datetime.now(UTC)
-    madrid, repo = now.astimezone(alerts.MADRID), os.environ.get("GITHUB_REPOSITORY")
-    if not repo or not os.environ.get("BUFFER_API_KEY"):
+    madrid = now.astimezone(alerts.MADRID)
+    if not os.environ.get("GITHUB_REPOSITORY") or not os.environ.get("BUFFER_API_KEY"):
         return 0
     with SessionLocal() as s:
         if not (slot := slot_at(s, madrid)):
@@ -382,9 +389,7 @@ def send(now: datetime | None = None) -> int:
             guion = with_web(guion)
         name, players = (guion["format"], guion["players"]) if guion else ("nada", [])
         if guion:
-            httpx.post(f"https://api.github.com/repos/{repo}/actions/workflows/tiktok.yml/dispatches", timeout=30,
-                       headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}", "Accept": "application/vnd.github+json"},
-                       json={"ref": "main", "inputs": {"action": "make", "guion": json.dumps(guion, ensure_ascii=False)}}).raise_for_status()  # fmt: skip
+            _launch(action="make", guion=json.dumps(guion, ensure_ascii=False))
         alerts._store(s, "TIKTOK", [f"tiktok:{madrid.date()}:{slot}:{name}:{'-'.join(map(str, players))}"])
     return int(guion is not None)
 
@@ -413,6 +418,36 @@ def warn_out(now: datetime | None = None) -> int:
                 if r and r.is_success:
                     alerts._store(s, "TIKTOK", [key])
                     sent += 1
+    return sent
+
+
+def publish_timed(now: datetime | None = None) -> int:
+    """Un vídeo solo sale sin que el dueño pulse el botón si él ha pedido una hora y Claude la ha escrito en su mensaje («⏰ Sale solo <t:…:f>»).
+    Si alguien que sale en él está de baja en ese momento, no se publica: se le avisa y decide él con su botón. Una vez por vídeo."""
+    now, channel, sent = now or datetime.now(UTC), os.environ.get("DISCORD_TIKTOK_CHANNEL"), 0
+    if not channel or not os.environ.get("GITHUB_REPOSITORY"):
+        return 0
+    due = [m for m, end in _open(channel) if end > now.timestamp() and (at := TIMED.search(m["content"])) and int(at[1]) <= now.timestamp()]
+    if not due:
+        return 0
+    with SessionLocal() as s:
+        hurt = [plain_name(name) for name in s.scalars(select(Player.name).join(Injury, Injury.player_id == Player.id).where(Injury.status == "Out"))]
+        for m in due:
+            if s.scalar(select(AlertSent.id).where(AlertSent.key == (key := f"tiktok-timed:{m['id']}"))):
+                continue
+            alerts._store(s, "TIKTOK", [key])  # antes de lanzarlo: mejor que no salga a que salga dos veces
+            tell = lambda text, mid=m["id"]: discord._bot("POST", f"/channels/{channel}/messages", {"content": f"<@{OWNER}> {text}", "message_reference": {"message_id": mid, "fail_if_not_exists": False}})
+            if out := next((name for name in hurt if name in plain_name(m["content"])), None):
+                tell(f"🚑 **{out} está de baja ahora mismo**, así que no lo he publicado solo. Si crees que llega al partido, dale tú a «Publicar».")
+                continue
+            try:
+                _launch(action="publish", post=re.search(r"tt:ok:\d+:([0-9a-f]{24})", json.dumps(m["components"]))[1], message=m["id"])
+            except httpx.HTTPError:
+                log.exception("Timed TikTok failed")
+                tell("⚠️ No he podido publicarlo a su hora. Dale tú a «Publicar».")
+                continue
+            discord._bot("PATCH", f"/channels/{channel}/messages/{m['id']}", {"content": f"{m['content']}\n\n⏳ Publicando en TikTok… (un par de minutos)", "components": []})  # como el botón
+            sent += 1
     return sent
 
 

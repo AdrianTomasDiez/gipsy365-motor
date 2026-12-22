@@ -66,7 +66,9 @@ def nick(team: Team) -> str:
 
 
 def tags(*words: str) -> str:
-    return " ".join(f"#{re.sub(r'[^A-Za-z0-9]', '', w)}" for w in ("NBA", *words, "baloncesto"))
+    """Cinco: los que deja TikTok, y con los que más lejos llega un vídeo (Buffer, 9,5 millones de vídeos). #nbaespaña es el de NBA en español
+    con más visitas por vídeo: 67.000, contra 28.000 de #baloncesto (TikTok, 22/12)."""
+    return " ".join(["#NBA", *(f"#{re.sub(r'[^A-Za-z0-9]', '', w)}" for w in words[:3]), "#nbaespaña", "#baloncesto"][:5])
 
 
 def game_score(r: dict) -> float:
@@ -911,7 +913,7 @@ def who_am_i(n: Night) -> dict | None:
         beat(f"¡{name}! ¿Lo tenías?", "green", "hopeful", dolls(n.who(pid, pose="cheer", value=dec(pts), label="PUNTOS DE MEDIA"), title=f"¡{name.upper()}!"), fixed=True),
         shout([("¿Con qué pista lo has sacado? Dímelo en los comentarios.", ["¿CON QUÉ PISTA", "LO HAS SACADO?"]), ("¿Lo has sacado antes de la última? Sé sincero.", ["¿ANTES DE", "LA ÚLTIMA?"])], "purple", "wink"),
     ]  # fmt: skip
-    return _guion(n, "quien-soy", "¿QUIÉN SOY?", name, "¿Adivinas el jugador? 🤔 Cinco pistas, de difícil a fácil. Dime con cuál lo has sacado 👇 #NBA #adivinaeljugador #quiz #baloncesto", beats, [pid], set="quiz", cut="push", wear="bow")  # fmt: skip
+    return _guion(n, "quien-soy", "¿QUIÉN SOY?", name, "¿Adivinas el jugador? 🤔 Cinco pistas, de difícil a fácil. Dime con cuál lo has sacado 👇 #NBA #nbaespaña #adivinaeljugador #quiz #baloncesto", beats, [pid], set="quiz", cut="push", wear="bow")  # fmt: skip
 
 
 def more_or_less(n: Night) -> dict | None:
@@ -1052,7 +1054,7 @@ def guess_team(n: Night) -> dict | None:
         beat(f"¡Los {T}! Los de {n.name(star)}.", "green", "hopeful", dolls(n.who(star, pose="cheer", value=dec(mean(n.logs[star])), label="PUNTOS DE MEDIA"), title=f"¡LOS {T.upper()}!"), fixed=True),
         shout([("¿Con qué pista lo has sacado?", ["¿CON QUÉ PISTA", "LO HAS SACADO?"]), ("¿Lo has sacado antes de la última?", ["¿ANTES DE", "LA ÚLTIMA?"])], "purple", "wink"),
     ]  # fmt: skip
-    return _guion(n, "que-equipo", "¿QUÉ EQUIPO SOY?", T, "¿Adivinas el equipo? 🤔 Cinco pistas, de difícil a fácil. Dime con cuál lo has sacado 👇 #NBA #adivinaelequipo #quiz #baloncesto", beats, best, set="quiz", cut="push", wear="bow")  # fmt: skip
+    return _guion(n, "que-equipo", "¿QUÉ EQUIPO SOY?", T, "¿Adivinas el equipo? 🤔 Cinco pistas, de difícil a fácil. Dime con cuál lo has sacado 👇 #NBA #nbaespaña #adivinaelequipo #quiz #baloncesto", beats, best, set="quiz", cut="push", wear="bow")  # fmt: skip
 
 
 def number(n: Night) -> dict | None:

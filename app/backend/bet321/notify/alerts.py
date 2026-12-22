@@ -399,7 +399,7 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
             is_pick = channel in PICK_CHANNELS.values()
             now = datetime.now(UTC)
             if is_pick:  # un mensaje por pick, con la reacción del bot para que el usuario marque si lo apuesta
-                result[channel] = []
+                result[channel], cards = [], defaultdict(list)
                 for key, _, pick in shown:
                     # foro: cada pick es una publicación con lo sencillo; los detalles, dentro
                     img = _image(s, channel, pick)
@@ -412,9 +412,12 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
                     pick["log_id"] = s.scalar(select(PickLog.id).where(PickLog.key == key))  # para #tweets
                     result[channel].append(key)
                     sent_picks.append((channel, pick))
+                    if img:
+                        cards[pick["game"]["sport"], matchday(pick["game"]["start_time"])].append((pick["log_id"], img))
                 _store(s, channel, result[channel])  # su commit guarda también los picks
                 for sport, day in {(p["game"]["sport"], matchday(p["game"]["start_time"])) for c, p in sent_picks if c == channel}:
                     refresh_telegram_day(s, sport, day)
+                    send_telegram_cards(s, sport, day, cards[sport, day])
                 _register(s)  # que el Worker lea las ✅ aunque el PC se duerma
                 continue
             # value y surebets: un mensaje por aviso, con su tarjeta, como en los canales de picks
@@ -655,9 +658,8 @@ def post_history(session, done: list, now: datetime | None = None) -> bool:
     return True  # en Telegram, los resultados salen a las 10:00 (tg_channel)
 
 
-def refresh_telegram_day(session, sport: str, day: date) -> bool:
-    """Canal público de Telegram: un mensaje por deporte y jornada con todos sus picks (no VIP), que se rehace desde
-    PickLog y se edita cada vez que sale, se retira, vuelve o se liquida uno (antes, una foto por pick)."""
+def _day_rows(session, sport: str, day: date) -> tuple[list[tuple[PickLog, datetime, str]], set[int]]:
+    """Los picks de una jornada que no son VIP, [(pick, inicio, "LAL-BOS")] por hora, y los ids de los que no juegan."""
     home, away = aliased(Team), aliased(Team)
     lo = datetime.combine(day, time(8), MADRID)  # la jornada va de las 8:00 de Madrid a las 8:00 del día siguiente
     hi = datetime.combine(day + timedelta(days=1), time(8), MADRID)
@@ -669,11 +671,37 @@ def refresh_telegram_day(session, sport: str, day: date) -> bool:
                Game.start_time < tracking._naive(hi))
         .order_by(Game.start_time, PickLog.id)
     ).all()  # fmt: skip
+    hurt = set(session.scalars(select(Injury.player_id).where(Injury.status == "Out")))
+    return [(lg, start, f"{h}-{a}") for lg, start, h, a in rows], {lg.id for lg, *_ in rows if lg.player_id in hurt and not lg.result}
+
+
+ALBUM = 8  # tarjetas por mensaje: el texto de debajo va hasta 1024 letras
+
+
+def _cards_text(sport: str, day: date, rows: list, out: set[int], ids: set[int]) -> str:
+    return telegram.public_day_text(sport, day, [r for r in rows if r[0].id in ids], out, "🆕 Picks nuevos", 1024)
+
+
+def send_telegram_cards(session, sport: str, day: date, cards: list[tuple[int, bytes]]) -> None:
+    """Los picks recién salidos en Discord, también en el canal gratis de Telegram (22/12, lo pidió el usuario): sus tarjetas [(pick, png)], las
+    de cada pasada juntas y sin sonido. Su clave: tg-cards:<deporte>:<día>:<mensaje>:<picks>."""
+    rows, out = _day_rows(session, sport, day)
+    for i in range(0, len(cards), ALBUM):
+        ids, pngs = zip(*cards[i:i + ALBUM], strict=True)
+        if mid := telegram.send_cards(list(pngs), _cards_text(sport, day, rows, out, set(ids))):
+            _store(session, "TELEGRAM", [f"tg-cards:{sport}:{day}:{mid}:{','.join(map(str, ids))}"])
+
+
+def refresh_telegram_day(session, sport: str, day: date) -> bool:
+    """Canal público de Telegram: un mensaje por deporte y jornada con todos sus picks (no VIP), que se rehace desde PickLog y se
+    edita cada vez que sale, se retira, vuelve o se liquida uno; el texto de las tarjetas, igual."""
+    rows, out = _day_rows(session, sport, day)
     if not rows:
         return False
-    hurt = set(session.scalars(select(Injury.player_id).where(Injury.status == "Out")))
-    out = {lg.id for lg, *_ in rows if lg.player_id in hurt and not lg.result}
-    text = telegram.public_day_text(sport, day, [(lg, start, f"{h}-{a}") for lg, start, h, a in rows], out)
+    for key in session.scalars(select(AlertSent.key).where(AlertSent.key.like(f"tg-cards:{sport}:{day}:%")).order_by(AlertSent.id)):
+        _, _, _, album, ids = key.split(":")
+        telegram.edit_cards(int(album), _cards_text(sport, day, rows, out, {int(i) for i in ids.split(",")}))
+    text = telegram.public_day_text(sport, day, rows, out)
     prefix = f"tg-day:{sport}:{day}:"
     old = session.scalar(select(AlertSent.key).where(AlertSent.key.like(f"{prefix}%")).order_by(AlertSent.id.desc()).limit(1))
     mid = old and int(old.rsplit(":", 1)[-1])
@@ -701,6 +729,17 @@ def open_from(day: date) -> date:
     return day.replace(day=7 * min((day.day - 1) // 7, WEEKS) + 1)
 
 
+def just_closed(day: date) -> tuple[date, date, str] | None:
+    """La semana o el mes que acabó el día antes de `day`: (primer día, último, título). None si no acabó ninguno."""
+    if open_from(day) != day:
+        return None
+    end = day - timedelta(days=1)
+    if day.day == 1:
+        return end.replace(day=1), end, f"{MONTHS_ES[end.month - 1]} {end.year}"
+    start = open_from(end)
+    return start, end, f"Semana del {start:%d/%m} al {end:%d/%m}"
+
+
 def _period_logs(session, start: date, end: date) -> list[PickLog]:
     """Picks liquidados cuyo partido acabó entre `start` y `end` (hora de Madrid), por orden de inicio."""
     since = datetime.combine(start - timedelta(days=1), time(), UTC)
@@ -715,6 +754,19 @@ def _is_inside(key: str, start: date, end: date) -> bool:
     """¿Es de ese tramo el resumen diario de la clave history:dd/mm[–dd/mm]:id? (cuenta su primer día)"""
     label = key.split(":")[1]
     return int(label[3:5]) == start.month and start.day <= int(label[:2]) <= end.day
+
+
+def period_calendar(session, logs: list[PickLog], start: date, title: str) -> list[tuple[str, bytes]]:
+    """El calendario con las unidades de cada día de un tramo; [] si no sale (el texto sigue valiendo sin él)."""
+    days = defaultdict(float)
+    starts = dict(session.execute(select(Game.id, Game.start_time).where(Game.id.in_({lg.game_id for lg in logs}))).all())
+    for lg in logs:
+        days[tracking.end_day(lg.sport, starts[lg.game_id]).day] += tracking.units_profit(lg)
+    try:
+        return [("calendario.png", card.render_calendar(start.year, start.month, dict(days), sum(days.values()), title))]
+    except Exception:
+        log.exception("History close image failed")
+        return []
 
 
 def close_history(now: datetime | None = None) -> int:
@@ -742,17 +794,7 @@ def close_history(now: datetime | None = None) -> int:
                 continue
             mid = "-"  # tramo sin picks: no se publica nada, pero queda cerrado
             if logs := _period_logs(s, start, end):
-                days = defaultdict(float)
-                starts = dict(s.execute(select(Game.id, Game.start_time).where(Game.id.in_({lg.game_id for lg in logs}))).all())
-                for lg in logs:
-                    days[tracking.end_day(lg.sport, starts[lg.game_id]).day] += tracking.units_profit(lg)
-                files = []
-                try:
-                    files.append(("calendario.png", card.render_calendar(start.year, start.month, dict(days), sum(days.values()),
-                                                                         f"Gipsy365 · {title}")))  # fmt: skip
-                except Exception:  # sin imagen el texto sigue valiendo
-                    log.exception("History close image failed")
-                if not (mid := discord.send_files(url, f"```\n{discord.period_text(logs, title)}\n```", files)):
+                if not (mid := discord.send_files(url, f"```\n{discord.period_text(logs, title)}\n```", period_calendar(s, logs, start, title))):
                     continue  # se reintenta en la próxima pasada
             # fuera lo que este cierre resume: los diarios del tramo y, si es el mes, sus cierres semanales
             olds = [k for k in s.scalars(select(AlertSent.key).where(AlertSent.key.like("history:%"))) if _is_inside(k, start, end)]

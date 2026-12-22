@@ -57,6 +57,14 @@ Di «nosotros» o «yo», nunca «vosotros».
 EL TONO (inventado: no copies ni la estructura ni las frases)
 «Un rebote. Nos faltó un rebote y el tío se fue a sentar.»
 «Noche para apagar el móvil. Menos mal que alguien defendió.»"""
+WEEK = VOICE + """
+Escribe CUATRO principios de tuit distintos sobre cómo nos ha ido esta semana con los pronósticos de DATOS, que van del más antiguo al más reciente. Debajo irán ya puestos los aciertos, los fallos y el balance: no los repitas.
+Cuenta la semana por uno o dos pronósticos: el que se escapó por uno, el que nadie veía, en el que más nos equivocamos. No digas de qué día o noche fue cada uno, que no está en los datos.
+Si ha ido mal, se dice sin excusas y con gracia; si ha ido bien, sin chulería. Fallamos nosotros, no el jugador. Di «nosotros» o «yo», nunca «vosotros».
+
+EL TONO (inventado: no copies ni la estructura ni las frases)
+«Semana de las de mirar al techo. Un rebote, un triple y otra vez un rebote.»"""
+MONTH = WEEK.replace("esta semana", "este mes").replace("la semana", "el mes").replace("Semana de las", "Mes de los")
 CHECK = """Te doy DATOS ciertos y unas FRASES numeradas. Para cada una, di en `cierta` si todo lo que afirma como hecho sale de los datos (número, partido, rival, orden, cuándo fue y si es casa o fuera).
 Las opiniones y bromas de quien escribe valen. Si algo está inventado, exagerado, es de otro partido o llama reciente («hace poco», «el otro día») a lo de hace más de 10 días, `cierta` es false; si le falta una tilde, tiene una falta o no se entiende, también.
 En `gancho`, del 1 al 10: 9 o 10 si cuenta algo que le pasó a alguien y dan ganas de seguir; 5 o menos si es una estadística contada o una lista de jugadas, si suena a anuncio o a robot, o si la podría decir cualquiera de cualquier jugador."""

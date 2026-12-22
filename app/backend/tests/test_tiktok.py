@@ -90,7 +90,8 @@ def test_tonight_says_the_real_streak_and_the_last_miss(s):
     assert _texts(beats)[:5] == ["Hoy voy con Trey Murphy, de los Nets.", "Y digo que llega a 10 puntos.", "¿Por qué? Pues porque ha llegado en 9 de sus últimos 10.",
                                  "Y en casa, como hoy, en 5 de 6.", "Eso sí, ojo: hace 2 partidos metió 8 puntos."]  # fmt: skip
     assert beats[2]["viz"]["values"] == [11, 18, 12, 13, 10, 15, 14, 11, 8, 12] and beats[2]["viz"]["goal"] is True
-    assert caption == "Hoy voy con Trey Murphy: 10 puntos o más. ¿Llega o no llega? 🏀 #NBA #TreyMurphy #Nets #baloncesto"
+    assert caption == "Hoy voy con Trey Murphy: 10 puntos o más. ¿Llega o no llega? 🏀 #NBA #TreyMurphy #Nets #nbaespaña #baloncesto"
+    assert clips.tags("Cooper Flagg", "Mavericks", "Los Angeles Lakers", "Nets") == "#NBA #CooperFlagg #Mavericks #LosAngelesLakers #nbaespaña"  # TikTok deja cinco
     both = json.dumps(beats, ensure_ascii=False) + caption
     assert not re.search(r"apuest|cuota|pick\b(?!\")|winamax|vip|telegram", both, re.IGNORECASE)
 
@@ -240,6 +241,24 @@ def test_a_video_about_someone_who_is_out_is_warned_once(s, monkeypatch):
     s.commit()
     assert tiktok.warn_out(now) == 1 and tiktok.warn_out(now) == 0
     assert "**Goga Bitadze es baja** en este partido (Rodilla)" in said[0]["content"] and said[0]["message_reference"]["message_id"] == "suyo"
+
+
+def test_a_timed_video_goes_out_once_at_its_hour_unless_someone_is_out(cloud, monkeypatch):
+    s, _, _, _, calls = cloud
+    at, ends = datetime(2026, 12, 19, 16, 30, tzinfo=UTC), int(datetime(2026, 12, 20, 22, tzinfo=UTC).timestamp())
+    video = lambda mid, text: {"id": mid, "content": text, "components": [{"components": [{"custom_id": f"tt:ok:{ends}:{'a' * 24}"}]}]}
+    timed = f"\n⏰ Sale solo <t:{int(at.timestamp())}:f>"
+    messages, said = [video("1", "Trey Murphy" + timed), video("2", "Goga Bitadze" + timed), video("3", "Se puede publicar hasta <t:1:f>")], []
+    monkeypatch.setenv("DISCORD_TIKTOK_CHANNEL", "7")
+    monkeypatch.setattr(tiktok.discord, "_bot", lambda method, path, body=None: said.append((method, path, body)) or httpx.Response(200, json=messages))
+    s.add(Injury(sport="nba", player_id=10, team_id=2, status="Out", reported_at=at, source="espn"))
+    s.commit()
+    assert tiktok.publish_timed(at - timedelta(minutes=2)) == 0 and not calls
+    assert tiktok.publish_timed(at) == 1 and tiktok.publish_timed(at + timedelta(minutes=2)) == 0
+    assert [c[1]["inputs"] for c in calls] == [{"action": "publish", "post": "a" * 24, "message": "1"}]
+    (patch, path, body), (post, _, warning) = [x for x in said if x[0] != "GET"]
+    assert patch == "PATCH" and path.endswith("/1") and body["components"] == [] and "⏳ Publicando" in body["content"]
+    assert post == "POST" and "Goga Bitadze está de baja" in warning["content"] and warning["message_reference"]["message_id"] == "2"
 
 
 def test_real_formats_never_say_what_tiktok_forbids():

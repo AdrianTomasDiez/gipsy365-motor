@@ -1,10 +1,11 @@
 """Lo que suena en el canal gratis de Telegram, a horas en las que se puede leer (Madrid):
 
 - 10:00 los resultados de la jornada de ayer en un solo mensaje con su imagen, también el del VIP;
+- 12:00, al acabar una semana o un mes, su balance con el calendario, en silencio;
 - 14:00 el pick del día: el gratis que más viene cumpliendo, con su tarjeta y el porqué. Si luego el jugador es baja, su mensaje
   se corrige solo (y en la lista del día sale que no juega).
 
-La lista con todos los picks del día (alerts.refresh_telegram_day) va en silencio. Antes cada cosa llegaba cuando acababa,
+La lista con todos los picks del día (alerts.refresh_telegram_day) y sus tarjetas, según salen en Discord (alerts.send_telegram_cards), van en silencio. Antes cada cosa llegaba cuando acababa,
 entre la 1:00 y las 5:30, y casi nadie lo leía (20/12/2026: 38 miembros, de 2 a 7 visitas por mensaje).
 """
 
@@ -111,6 +112,18 @@ def results(s, now: datetime) -> bool:
     return True
 
 
+def recap(s, now: datetime) -> bool:
+    """El balance de la semana o del mes que acabó ayer, con su calendario. Su clave: tg-recap:<día>:<mensaje>."""
+    today = now.astimezone(alerts.MADRID).date()
+    if not (closed := alerts.just_closed(today)) or _keys(s, f"tg-recap:{today}:") or not (logs := alerts._period_logs(s, *closed[:2])):
+        return False
+    start, _, title = closed
+    if not (images := alerts.period_calendar(s, logs, start, title)) or not (mid := telegram.send_recap(logs, title, images[0][1])):
+        return False
+    alerts._store(s, "TELEGRAM", [f"tg-recap:{today}:{mid}"])
+    return True
+
+
 def publish(now: datetime | None = None) -> int:
     """Lo que toque a esta hora. Se llama en cada pasada; devuelve cuántos mensajes salen."""
     now = now or datetime.now(UTC)
@@ -119,6 +132,8 @@ def publish(now: datetime | None = None) -> int:
         correct_out(s, now)
         if madrid.time() >= RESULTS_AT:  # todo el día, por si se liquida otro
             sent += results(s, now)
+        if RESULTS_LATEST <= madrid.time() < PICK_AT:
+            sent += recap(s, now)
         if PICK_AT <= madrid.time() < PICK_UNTIL:
             sent += pick_of_day(s, now)
     return sent

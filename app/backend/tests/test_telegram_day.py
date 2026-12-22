@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 
@@ -98,3 +99,36 @@ def test_vip_messages_are_stored_and_dropped(session, monkeypatch):
     assert [(c, j["chat_id"], j["message_id"]) for c, j in calls[1:]] == [("deleteMessage", "-100priv", 11),
                                                                           ("deleteMessage", "-100pub", 12)]
     assert list(session.scalars(select(AlertSent.key))) == ["tg:pick:1:22:-100pub:99"]
+
+
+def test_new_picks_go_out_as_silent_albums_that_follow_their_result(session, monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_PUBLIC_CHAT_ID", "pub")
+    calls = []
+
+    def post(url, json=None, data=None, files=None, timeout=0):
+        calls.append((url.rsplit("/", 1)[-1], json or data, files))
+        return _Resp(200, {"ok": True, "result": [{"message_id": 90}, {"message_id": 91}] if files and len(files) > 1 else {"message_id": 50 + len(calls)}})
+
+    monkeypatch.setattr(telegram.httpx, "post", post)
+    session.add_all([Team(id=1, sport="nba", league="nba", name="Lakers", short_name="LAL"), Team(id=2, sport="nba", league="nba", name="Celtics", short_name="BOS")])
+    session.flush()
+    session.add(Game(id=1, sport="nba", league="nba", start_time=START.replace(tzinfo=None), home_team_id=1, away_team_id=2, status="scheduled"))
+    session.add_all([PickLog(id=i, key=f"k{i}", bet=f"apuesta {i}.", sent_at=START, game_id=1, sport="nba", market="player_points", side="over", title="P", bookmaker="Winamax",
+                             price=1.92, prob=0.6, units=1.0, stake=0.0) for i in range(1, 11)])  # fmt: skip
+    session.commit()
+    day = alerts.matchday(START)
+    alerts.send_telegram_cards(session, "nba", day, [(i, b"png") for i in range(1, 10)])
+    (album, data, files), (single, one, _) = calls
+    first = json.loads(data["media"])[0]["caption"]
+    assert (album, len(files), data["disable_notification"]) == ("sendMediaGroup", 8, "true") and "apuesta 8." in first and "apuesta 9." not in first
+    assert (single, one["disable_notification"]) == ("sendPhoto", "true") and "apuesta 9." in one["caption"] and "apuesta 10." not in one["caption"]
+    assert len(first) <= 1024 and "más en la web" not in first
+    assert session.scalars(select(AlertSent.key).order_by(AlertSent.id)).all() == [f"tg-cards:nba:{day}:90:1,2,3,4,5,6,7,8", f"tg-cards:nba:{day}:52:9"]
+
+    session.get(PickLog, 3).result = "win"
+    session.commit()
+    calls.clear()
+    assert alerts.refresh_telegram_day(session, "nba", day)
+    assert [c[0] for c in calls] == ["editMessageCaption", "editMessageCaption", "sendMessage"]
+    assert calls[0][1]["message_id"] == 90 and calls[0][1]["caption"].count("✅") == 1 and "✅" not in calls[1][1]["caption"]

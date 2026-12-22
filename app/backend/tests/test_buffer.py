@@ -52,7 +52,7 @@ def test_one_pick_at_each_hour_without_repeating_the_player(session, out, picks)
     assert buffer.publish(HALF_PAST_ONE - timedelta(minutes=5)) == 0
     assert buffer.publish(HALF_PAST_ONE) == 1 and buffer.publish(HALF_PAST_ONE + timedelta(minutes=2)) == 0
     (tweet,) = out["threads"][0]  # uno solo: sin respuesta con enlaces
-    assert tweet == ("Contra estos mismos cogió 9.\n\n🎯 Cedric Coward, más de 6,5 rebotes\n💰 1,85 en Paf\n\nEsta noche, contra Houston Rockets · +18", [("racha.png", b"P")])
+    assert tweet == ("Contra estos mismos cogió 9.\n\n🎯 Cedric Coward, más de 6,5 rebotes\n💰 1,85 en Paf\n\nEsta noche, contra Houston Rockets · +18\n\n#NBA #Grizzlies", [("racha.png", b"P")])
     assert buffer.publish(HALF_PAST_ONE + timedelta(hours=3)) == 0  # entre horas, nada
     assert buffer.publish(SEVEN + timedelta(minutes=31)) == 1 and "Ja Morant" in out["threads"][1][0][0]  # los picks salieron tarde y aún vale
     assert buffer.publish(LATE) == 0 and picks[-1] == {10, 11}  # ya no queda otro jugador
@@ -108,17 +108,35 @@ def test_summary_waits_for_the_night_to_end_and_says_what_was_not_tweeted(sessio
     monkeypatch.setattr(writer, "opening", lambda *a: "Un rebote. Nos faltó un rebote." if a[-1] == writer.NIGHT else "")
     night = [SimpleNamespace(id=i, vip=i == 9) for i in range(1, 10)]  # 8 gratis y uno del VIP
     monkeypatch.setattr(alerts, "_period_logs", lambda s, a, b: night)
-    monkeypatch.setattr(alerts, "history_tweet", lambda s, done, now: ("18/12", "📊 Resumen\n\n✅ 5\n\n#NBA #apuestas", [("resumen.png", b"P")]))
+    monkeypatch.setattr(alerts, "history_tweet", lambda s, done, now: ("18/12", "📊 Resumen\n\n✅ 5\n\n#NBA #apuestas", [("resumen.png", b"P"), ("calendario.png", b"C")]))
     assert buffer.publish(TEN) == 0  # aún no hay resumen en #historial
     session.add_all([AlertSent(key=k, channel="x", sent_at=DAY) for k in
                      ("history:18/12:99", "buffer:racha:10:2026-12-17", "buffer:racha:10:2026-12-17:2", "buffer:racha:11:2026-12-17:5")])  # fmt: skip
     session.commit()
     assert buffer.publish(TEN) == 1
-    rest = "\n\n✅ 5\n\n👀 Aquí viste 2. Había 6 gratis más en la web y en Telegram"
+    rest = "\n\n✅ 5\n\n👀 Aquí viste 2. Había 6 gratis más en la web y en Telegram\n\n#NBA #apuestas"
     assert out["threads"][0] == [("Un rebote. Nos faltó un rebote." + rest, [("resumen.png", b"P")])]
     monkeypatch.setattr(writer, "opening", lambda *a: "")
     with buffer.SessionLocal() as s:
         assert buffer.summary(s, TEN)[0][0][0] == "📊 Resumen" + rest  # el balance sale siempre, gane o pierda
+
+
+@pytest.mark.parametrize(("day", "title", "span"), [
+    (22, "Semana del 15/12 al 21/12", (15, 21)), (15, "Semana del 08/12 al 14/12", (8, 14)), (21, None, None), (29, None, None), (32, "Diciembre 2026", (1, 31))])  # fmt: skip
+def test_the_calendar_goes_alone_when_a_week_or_a_month_ends(session, monkeypatch, out, day, title, span):
+    asked = []
+    monkeypatch.setattr(buffer, "_gql", lambda q, **k: {"edges": []})
+    monkeypatch.setattr(writer, "opening", lambda *a: asked.append(a[-1]) or "Un rebote.")
+    monkeypatch.setattr(alerts, "period_calendar", lambda s, logs, start, title: [("calendario.png", b"C")])
+    log = SimpleNamespace(sport="fútbol", result="win", units=1, price=1.9)
+    monkeypatch.setattr(alerts, "_period_logs", lambda s, a, b: [log] * 2 if (a.day, b.day) == span else [])
+    monkeypatch.setattr(buffer, "night_facts", lambda s, logs: ["datos"])
+    noon = datetime(2026, 12, 1, 11, 5, tzinfo=UTC) + timedelta(days=day - 1)
+    assert buffer.publish(noon) == (title is not None) and buffer.publish(noon + timedelta(minutes=2)) == 0
+    if title:
+        ((text, images),) = out["threads"][0]
+        assert text.startswith(f"Un rebote.\n\n📊 {title}\n\n✅ 2 aciertos · ❌ 0 fallos\n💰 ") and text.endswith("#NBA #apuestas")
+        assert images == [("calendario.png", b"C")] and asked == [writer.MONTH if day == 32 else writer.WEEK]
 
 
 def test_night_facts_say_by_how_much(session):
@@ -195,7 +213,7 @@ def test_a_late_tweet_never_meets_the_next_one(session, monkeypatch, out):
     _christmas(session)
     asked = []
     monkeypatch.setattr(buffer, "streak", lambda s, now: asked.append(now) or None)
-    monkeypatch.setattr(buffer, "SLOTS", tuple((at, buffer.streak if job is not buffer.summary else job) for at, job in buffer.SLOTS))
+    monkeypatch.setattr(buffer, "SLOTS", tuple((at, buffer.streak if job is buffer.streak else job) for at, job in buffer.SLOTS))
     for minutes in range(0, 12 * 60, 30):
         before = len(asked)
         buffer.publish(XMAS + timedelta(hours=11, minutes=minutes))

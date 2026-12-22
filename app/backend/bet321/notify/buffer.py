@@ -1,6 +1,7 @@
 """Tuits de @Gipsy365 con Buffer (plan gratis; publicar por la API de X es de pago). Hora de Madrid:
 
-- 10:00 resumen de la noche (el mismo de #historial, gane o pierda) y cuántos picks gratis había solo en la web y en Telegram;
+- 10:00 resumen de la noche (el mismo de #historial, gane o pierda), solo con su imagen, y cuántos picks gratis había solo en la web y en Telegram;
+- 12:00 del día siguiente a cerrar una semana o un mes, su balance con el calendario (recap);
 - 13:30, 19:00 y 22:00, un pick gratis cada vez: el que más viene cumpliendo, con su cuota y su casa. Los días que se juega por la
   tarde (Navidad, algunos fines de semana), 90 min antes de cada partido, con un pick suyo si lo hay (slots);
 - cuando acaba un partido de la tarde, cómo quedó lo que tuiteamos, acierto o fallo, citando ese tuit (results).
@@ -125,12 +126,23 @@ def summary(s, now: datetime):
     here = {int(k.rsplit(":", 1)[1]) for k in s.scalars(select(AlertSent.key).where(AlertSent.key.like("buffer:racha:%:%:%")))}
     free = [lg for lg in done if not lg.vip]
     seen = sum(lg.id in here for lg in free)
-    text = text.partition("\n\n#")[0]
+    text, _, tags = text.partition("\n\n#")
     if seen and len(free) > seen:
         text += f"\n\n👀 Aquí viste {seen}. Había {len(free) - seen} gratis más en la web y en Telegram"
-    title, _, numbers = text.partition("\n\n")
+    title, _, numbers = (f"{text}\n\n#{tags}" if tags else text).partition("\n\n")
     first = _opening(lambda: night_facts(s, done), discord.TWEET_MAX - discord.tweet_len(numbers) - 2, task=writer.NIGHT)
-    return [(f"{first or title}\n\n{numbers}", images)], []
+    return [(f"{first or title}\n\n{numbers}", images[:1])], []  # la segunda es el calendario: va aparte, en recap
+
+
+def recap(s, now: datetime):
+    """El balance de la semana o del mes que acabó ayer, con su calendario. Los tramos son los de #historial (alerts.close_history)."""
+    if not (closed := alerts.just_closed(now.astimezone(alerts.MADRID).date())) or not (logs := alerts._period_logs(s, *closed[:2])):
+        return None
+    start, _, title = closed
+    won, lost = (sum(lg.result == r for lg in logs) for r in ("win", "loss"))
+    text = f"📊 {title}\n\n✅ {won} aciertos · ❌ {lost} fallos\n💰 {discord._ue(sum(map(tracking.units_profit, logs)))}\n\n#NBA #apuestas"
+    first = _opening(lambda: night_facts(s, logs), discord.TWEET_MAX - discord.tweet_len(text) - 2, task=writer.WEEK if title.startswith("Semana") else writer.MONTH)
+    return [(f"{first}\n\n{text}".strip(), alerts.period_calendar(s, logs, start, title))], []
 
 
 def night_facts(s, done: list) -> list[str]:
@@ -243,14 +255,15 @@ def streak(s, now: datetime):
     player = s.get(Player, lg.player_id)
     rival = s.get(Team, game.away_team_id if game.home_team_id == player.team_id else game.home_team_id).name
     price = x_replies.price_words(s, lg, now)
-    pick = f"🎯 {x_replies.plain_name(player.name)}, {x_replies.pick_words(lg.stat, lg.side, lg.line)}\n💰 {price}\n\n{x_replies.when_of(game).capitalize()}, contra {rival} · +18"
+    pick = (f"🎯 {x_replies.plain_name(player.name)}, {x_replies.pick_words(lg.stat, lg.side, lg.line)}\n💰 {price}\n\n"
+            f"{x_replies.when_of(game).capitalize()}, contra {rival} · +18\n\n#NBA #{clips.nick(s.get(Team, player.team_id))}")  # dos como mucho: con más, X lo enseña menos
     if not (first := _opening(lambda: story_facts(s, found, player, now), discord.TWEET_MAX - discord.tweet_len(pick) - 2, lg.stat in x_replies.SUMS)):
         return None
     png = x_replies._pick_card(s, lg, game, games, price=price)
     return [(f"{first}\n\n{pick}", [("racha.png", png)] if png else [])], [f"buffer:racha:{player.id}:{today}:{lg.id}"]
 
 
-SLOTS = ((time(10), summary), (time(13, 30), streak), (time(19), streak), (time(22), streak))
+SLOTS = ((time(10), summary), (time(12), recap), (time(13, 30), streak), (time(19), streak), (time(22), streak))
 
 
 def slots(s, day: date) -> list[tuple[datetime, Callable]]:
@@ -262,7 +275,7 @@ def slots(s, day: date) -> list[tuple[datetime, Callable]]:
             tips.append(t)
     early = [t - LEAD for t in tips]
     fixed = [(datetime.combine(day, at, alerts.MADRID), job) for at, job in SLOTS]
-    return sorted([(at, job) for at, job in fixed if job is summary or all(abs(at - e) > HOUR for e in early)] + [(e, streak) for e in early], key=lambda x: x[0])
+    return sorted([(at, job) for at, job in fixed if job is not streak or all(abs(at - e) > HOUR for e in early)] + [(e, streak) for e in early], key=lambda x: x[0])
 
 
 def _seen(s, key: str) -> bool:
