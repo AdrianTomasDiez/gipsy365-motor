@@ -7,8 +7,8 @@
 - cuando acaba un partido de la tarde, cómo quedó lo que tuiteamos, acierto o fallo, citando ese tuit (results).
 
 El resumen y los picks empiezan contando algo que pasó, escrito por una IA con los datos (writer.py). Si no le sale nada bueno, el pick no se
-tuitea: el 22/12 el usuario borró de X los de plantilla y las respuestas con los enlaces, porque eran todos iguales. Los enlaces
-están en la biografía y en el tuit fijado. Los demás picks están en la web y en el Telegram. Nunca sale un pick VIP
+tuitea: el 22/12 el usuario borró de X los de plantilla y las respuestas con los enlaces, porque eran todos iguales. Esa misma tarde
+echó en falta los enlaces: cada pick lleva debajo una respuesta con ellos que nombra a otros jugadores con pick (_more). Nunca sale un pick VIP
 sin liquidar, uno retirado ni uno de un partido empezado. Sin BUFFER_API_KEY no hace nada. No responde a otras cuentas: X
 lo prohíbe y suspende.
 
@@ -245,6 +245,25 @@ def story_facts(s, found: tuple, player: Player, now: datetime) -> list[str]:
     return pick_facts(s, found, player, now) + dossier.build(n, {"players": [player.id], "start": True})["facts"] + plays + dossier._game(n, r["game"])
 
 
+def _more(s, player: Player, hits: int, now: datetime, turn: int) -> str:
+    """La respuesta a nuestro pick, con los enlaces: quién más tiene pick hoy o, si no hay nadie, en cuántos de sus últimos partidos lo
+    cumplió. turn: los picks tuiteados hasta ahora; cambia la frase de uno al siguiente y a quién nombra."""
+    who = lambda p: x_replies.NICKNAMES.get(p.name) or x_replies.plain_name(p.name)
+    me, of = who(player), x_replies.STREAK_OF
+    ids = list(dict.fromkeys(lg.player_id for lg, _ in x_replies.live_picks(s, now) if lg.player_id != player.id))
+    if ids:
+        cut = turn * 3 % len(ids)
+        *some, last = [who(s.get(Player, i)) for i in (ids[cut:] + ids[:cut])[:3]]
+        names = f"{', '.join(some)} y {last}" if some else last
+        texts = (f"¿No te convence {me}? Hoy también hay pick de {names}, gratis", f"Hoy también hay pick de {names}. Gratis, con la casa que mejor lo paga",
+                 f"De {names} también hay pick hoy. Están todos aquí, gratis", f"Si esperabas algo de {names}, hoy también hay pick. Y gratis")  # fmt: skip
+    else:
+        texts = (f"{me} lo ha cumplido en {hits} de sus últimos {of} partidos. Los tienes uno a uno en la web, y lo que salga luego, en Telegram",
+                 f"¿Por qué {me}? Por {hits} de sus últimos {of} partidos. Están todos en la web. El próximo pick, en Telegram antes que aquí",
+                 f"{hits} de los últimos {of} partidos de {me} habrían entrado. Míralos en la web. Y si sale otro pick, lo pongo en Telegram")  # fmt: skip
+    return f"{texts[turn % len(texts)]}\n\n👉 t.me/Gipsy365\n🌐 gipsy365.com"
+
+
 def streak(s, now: datetime):
     if now.minute % 30 >= TRY:
         return None
@@ -262,7 +281,8 @@ def streak(s, now: datetime):
     if not (first := _opening(lambda: story_facts(s, found, player, now), discord.TWEET_MAX - discord.tweet_len(pick) - 2, lg.stat in x_replies.SUMS)):
         return None
     png = x_replies._pick_card(s, lg, game, games, price=price)
-    return [(f"{first}\n\n{pick}", [("racha.png", png)] if png else [])], [f"buffer:racha:{player.id}:{today}:{lg.id}"]
+    more = _more(s, player, hits, now, len(keys))
+    return [(f"{first}\n\n{pick}", [("racha.png", png)] if png else []), (more, [])], [f"buffer:racha:{player.id}:{today}:{lg.id}"]
 
 
 def week_report(now: datetime | None = None) -> bool:

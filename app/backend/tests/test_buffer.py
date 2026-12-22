@@ -39,7 +39,7 @@ def picks(session, monkeypatch):
                      for pid in (10, 11) if pid not in recent), None)  # fmt: skip
 
     monkeypatch.setattr(buffer.x_replies, "pick_streak", best)
-    monkeypatch.setattr(buffer.x_replies, "live_picks", lambda s, now: [None] * 12)
+    monkeypatch.setattr(buffer.x_replies, "live_picks", lambda s, now: [(SimpleNamespace(player_id=i), None) for i in (10, 11, 11)])
     monkeypatch.setattr(buffer.x_replies, "_pick_card", lambda *a, **k: b"P")
     monkeypatch.setattr(buffer.x_replies.tracking, "price_now", lambda *a: 1.85)
     monkeypatch.setattr(buffer, "story_facts", lambda *a: ["datos"])
@@ -51,10 +51,12 @@ def picks(session, monkeypatch):
 def test_one_pick_at_each_hour_without_repeating_the_player(session, out, picks):
     assert buffer.publish(HALF_PAST_ONE - timedelta(minutes=5)) == 0
     assert buffer.publish(HALF_PAST_ONE) == 1 and buffer.publish(HALF_PAST_ONE + timedelta(minutes=2)) == 0
-    (tweet,) = out["threads"][0]  # uno solo: sin respuesta con enlaces
+    tweet, (more, no_images) = out["threads"][0]  # debajo, los enlaces y quién más tiene pick
+    assert more == "¿No te convence Cedric Coward? Hoy también hay pick de Ja Morant, gratis\n\n👉 t.me/Gipsy365\n🌐 gipsy365.com" and not no_images
     assert tweet == ("Contra estos mismos cogió 9.\n\n🎯 Cedric Coward, más de 6,5 rebotes\n💰 1,85 en Paf\n\nEsta noche, contra Houston Rockets · +18\n\n#NBA #Grizzlies", [("racha.png", b"P")])
     assert buffer.publish(HALF_PAST_ONE + timedelta(hours=3)) == 0  # entre horas, nada
     assert buffer.publish(SEVEN + timedelta(minutes=31)) == 1 and "Ja Morant" in out["threads"][1][0][0]  # los picks salieron tarde y aún vale
+    assert out["threads"][1][1][0].startswith("Hoy también hay pick de Cedric Coward. ")  # la frase no se repite de un tuit al siguiente
     assert buffer.publish(LATE) == 0 and picks[-1] == {10, 11}  # ya no queda otro jugador
 
 
@@ -259,3 +261,14 @@ def test_week_report_compares_with_the_week_before_once_each_monday(session, out
     (text,) = said
     assert "del 21/12 al 27/12" in text and "**200 visitas por tuit** (la anterior, 160: +25%)" in text
     assert "2 tuits · 400 visitas · ❤️ 4" in text and "El mejor, 300: «el bueno…»" in text and "El peor, 100: «el malo…»" in text
+
+
+def test_the_links_name_other_players_or_say_how_often_he_did_it(session, picks, monkeypatch):
+    session.add_all([Player(id=i, team_id=1, name=n) for i, n in ((12, "Luka Dončić"), (13, "Cade Cunningham"), (14, "Stephen Curry"))])
+    session.commit()
+    ja, live = session.get(Player, 11), lambda *ids: monkeypatch.setattr(buffer.x_replies, "live_picks", lambda s, now: [(SimpleNamespace(player_id=i), None) for i in ids])
+    live(10, 11, 12, 13, 14)
+    assert "pick de Cedric Coward, Luka y Cade Cunningham, gratis" in buffer._more(session, ja, 8, SEVEN, 0)
+    assert "pick de Stephen Curry, Cedric Coward y Luka. " in buffer._more(session, ja, 8, SEVEN, 1)
+    live(11)
+    assert buffer._more(session, ja, 8, SEVEN, 0).startswith("Ja Morant lo ha cumplido en 8 de sus últimos 10 partidos. ")

@@ -43,15 +43,15 @@ const LEGAL = "Solo mayores de 18 años. Juega con responsabilidad.";
 
 // vista → [título, descripción]; textos sin prometer ganancias (la publicidad del juego está regulada en España)
 export const VIEWS = {
-  home: ["Picks NBA y fútbol gratis, sacados de estadísticas", "Los picks de NBA y fútbol de hoy, con su cuota y su casa. Gratis y con los fallos a la vista: todos los picks, ganados y perdidos, en el historial."],
-  picks: ["Picks NBA y fútbol de hoy", "Las apuestas del día que pasan nuestros filtros de racha, cuota y mercado, con la mejor cuota de las casas españolas."],
-  insights: ["Rachas e insights", "Rachas y datos de jugadores y equipos para los próximos partidos de NBA y fútbol."],
+  home: ["Picks NBA gratis, en la casa que mejor los paga", "La misma apuesta de NBA paga 2,90 en una casa y 2,10 en otra. Te digo en cuál. Los picks de hoy, gratis y con los fallos a la vista."],
+  picks: ["Picks NBA de hoy", "Las apuestas del día que pasan nuestros filtros de racha, cuota y mercado, con la mejor cuota de las casas españolas."],
+  insights: ["Rachas e insights", "Rachas y datos de jugadores y equipos para los próximos partidos de la NBA."],
   props: ["Props de jugadores", "Todas las apuestas de jugadores con su cuota y cuántas veces se cumplen."],
   games: ["Partidos y cuotas", "Los partidos de los próximos 3 días y las cuotas de cada casa de apuestas española."],
-  live: ["Partidos en directo", "El marcador, el tiempo y cómo van nuestros picks en los partidos de NBA y fútbol que se están jugando."],
+  live: ["Partidos en directo", "El marcador, el tiempo y cómo van nuestros picks en los partidos que se están jugando."],
   value: ["Cuotas de valor y surebets", "Cuotas que pagan más de lo que deberían y surebets entre casas de apuestas."],
   players: ["Jugadores", "Busca un jugador: sus partidos, sus líneas y cuántas veces las supera."],
-  news: ["Noticias y lesionados", "Últimas noticias y lesionados de NBA y fútbol."],
+  news: ["Noticias y lesionados", "Últimas noticias y lesionados de la NBA."],
   bank: ["Resultados e historial", "Cómo les va a nuestros picks: aciertos, unidades y el historial de cada pick, ganados y perdidos."],
   health: ["Nuestras cuotas frente al cierre", "Si nuestras cuotas baten a las de cierre (CLV), por casa y por mercado."],
   help: ["Ayuda", "Cómo funciona Gipsy365 y cómo leer cada sección."],
@@ -146,7 +146,7 @@ export function headHtml(meta) {
     `<meta property="og:image" content="${SITE_URL}/og.png">`,
     `<meta property="og:image:width" content="1200">`,
     `<meta property="og:image:height" content="630">`,
-    `<meta property="og:image:alt" content="Gipsy365: picks de NBA y fútbol con estadísticas">`,
+    `<meta property="og:image:alt" content="Gipsy365: picks de NBA en la casa que mejor los paga">`,
     `<meta property="og:locale" content="es_ES">`,
     `<meta property="og:site_name" content="Gipsy365">`,
     `<meta name="twitter:card" content="summary_large_image">`, // 17/12: imagen grande al compartir en X
