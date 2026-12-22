@@ -3,6 +3,7 @@
 import React from 'react'
 import { interpolate, random, spring } from 'remotion'
 import { Doll, Shirt } from './Doll'
+import { HEART } from './Sonido'
 import type { Set, Viz } from './types'
 
 void React
@@ -231,7 +232,7 @@ const Clue = ({ viz, t }: { viz: V<'clue'>; t: number }) => (
     <div style={{ position: 'absolute', top: 560, left: 90, right: 90, height: 470, perspective: 1600 }}>
       <div style={{ height: '100%', background: CREAM, border: `12px solid ${INK}`, borderRadius: 48, boxShadow: `0 20px 0 ${INK}`, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', transform: `rotateY(${(1 - pop(t - 3, 12)) * -90}deg) rotate(${viz.n % 2 ? -2 : 2}deg)` }}>
         {viz.lines.map((l, i) => (
-          <div key={l} style={{ ...big(fit(l, 190, 780), i ? INK : RED), textShadow: 'none' }}>{l}</div>
+          <div key={l} style={{ ...big(fit(l, Math.min(190, 390 / viz.lines.length), 780), i ? INK : RED), textShadow: 'none' }}>{l}</div>
         ))}
       </div>
     </div>
@@ -353,7 +354,7 @@ const Last = ({ viz, t, dur }: { viz: V<'last'>; t: number; dur: number }) => {
   const net = end === 'in' && t > 4 ? Math.sin(t * 1.4) * 30 * Math.exp(-(t - 4) / 9) : 0
   const shake = end === 'out' ? Math.sin(t * 2.6) * 12 * Math.exp(-t / 5) : 0 // el aro, del golpe
   const zoom = end ? 1.12 : 1 + 0.32 * q * q
-  const beat = Math.exp(-(t % 22) / 7) // al ritmo del latido (sfx/heart.wav en Partido.tsx)
+  const beat = Math.exp(-(t % HEART) / 7) // al ritmo del latido
   const s = viz.clock && viz.clock[0] + (viz.clock[1] - viz.clock[0]) * q
   const w = 300
   const top = end ? 480 : rim ? interpolate(1 - (1 - q) ** 2, [0, 1], [930, 600]) : 817
@@ -408,7 +409,39 @@ const Last = ({ viz, t, dur }: { viz: V<'last'>; t: number; dur: number }) => {
   )
 }
 
-const FULL = ['last', 'dolls', 'upset', 'count', 'rain', 'clue', 'board', 'split', 'web', 'tries']
+// El regalo sin abrir, para dejar en el aire lo que aún no se sabe. Salta con los golpes de sfx/gift.wav (dura 45 fotogramas)
+const Gift = ({ viz, t }: { viz: V<'gift'>; t: number }) => {
+  const k = t % 45
+  const hop = Math.max(0, ...[0, 4, 8, 19, 23, 26].map((at) => (k >= at && k < at + 4 ? Math.sin(((k - at) / 4) * Math.PI) : 0)))
+  const open = k > 18 && k < 34 ? Math.sin(((k - 18) / 16) * Math.PI) : 0 // la tapa se levanta un poco y sale luz, pero no se ve qué hay
+  return (
+    <>
+      {viz.title && (
+        <div style={row(295, 130)}>
+          <div style={{ ...tag(fit(viz.title, 84, 820), YELLOW, INK), transform: `scale(${pop(t, 10)}) rotate(-2deg)` }}>{viz.title}</div>
+        </div>
+      )}
+      <svg width={1080} height={1920} style={{ position: 'absolute', transform: `translateY(${(1 - pop(t, 12)) * 900 - hop * 24}px) rotate(${hop * Math.sin(t * 2) * 3}deg)`, transformOrigin: '540px 1160px' }}>
+        <path d={`M300 780L${120 - open * 60} 470H${960 + open * 60}L780 780Z`} fill="#fff3b0" opacity={0.75 * open} />
+        <g stroke={INK} strokeWidth={14} strokeLinejoin="round">
+          <path d="M250 780H830V1180H250Z" fill={RED} />
+          <path d="M490 780H590V1180H490Z" fill={YELLOW} />
+          <g transform={`translate(0 ${-70 * open}) rotate(${-7 * open} 250 780)`}>
+            <path d="M215 670H865V790H215Z" fill={RED} />
+            <path d="M490 670H590V790H490Z" fill={YELLOW} />
+            <path d="M540 670Q380 470 330 580T540 670Q700 470 750 580T540 670Z" fill={YELLOW} />
+            <circle cx={540} cy={655} r={36} fill={YELLOW} />
+          </g>
+        </g>
+      </svg>
+      <div style={row(1235, 110)}>
+        <div style={{ ...tag(fit(viz.label, 76, 820)), transform: `scale(${pop(t - 8, 9)})` }}>{viz.label}</div>
+      </div>
+    </>
+  )
+}
+
+const FULL = ['last', 'dolls', 'upset', 'count', 'rain', 'clue', 'board', 'split', 'web', 'tries', 'gift']
 export const isFull = (v: Viz) => FULL.includes(v.kind)
 // dónde se pone el balón narrador (mide 210) para no tapar nada: izquierda y arriba
 export const seat = (v: Viz): [number, number] =>
@@ -425,5 +458,6 @@ export const Full = ({ viz, t, dur }: { viz: Viz; t: number; dur: number }) => {
   if (viz.kind === 'split') return <Split viz={viz} t={t} />
   if (viz.kind === 'web') return <Web viz={viz} t={t} />
   if (viz.kind === 'tries') return <Tries viz={viz} t={t} />
+  if (viz.kind === 'gift') return <Gift viz={viz} t={t} />
   return null
 }

@@ -1,10 +1,11 @@
 // Vídeo diario de la predicción NBA (9:16) para TikTok, Reels y Shorts, en 2D: un balón con cara cuenta qué pasó ayer y
 // a quién miramos hoy. El movimiento va donde hay emoción (el grito, el chasco); el resto se lee tranquilo.
 import React from 'react'
-import { AbsoluteFill, Html5Audio, Sequence, interpolate, random, spring, staticFile, useCurrentFrame } from 'remotion'
+import { AbsoluteFill, interpolate, random, spring, staticFile, useCurrentFrame } from 'remotion'
 import actual from './actual.json'
 import { Ball } from './Ball'
 import { Decor, Full, isFull, seat } from './Escenas'
+import { Sonido } from './Sonido'
 import type { Beat, Partido as P, Viz } from './types'
 
 void React
@@ -111,7 +112,8 @@ const Clock = ({ viz, t }: { viz: Extract<Viz, { kind: 'clock' }>; t: number }) 
         {Math.floor(s / 60)}:{String(Math.floor(s % 60)).padStart(2, '0')}
       </div>
       <div style={{ width: 780, height: 40, borderRadius: 20, background: '#e4d8be' }}>
-        <div style={{ width: `${100 - t * 1.6}%`, height: '100%', borderRadius: 20, background: RED }} />
+        {/* va con el número y se para con él, sin vaciarse: un ancho por debajo de 0 no vale en CSS y la barra parpadeaba */}
+        <div style={{ width: `${interpolate(s, [viz.to, viz.from], [7, 100], clamp)}%`, height: '100%', borderRadius: 20, background: RED }} />
       </div>
     </>
   )
@@ -250,13 +252,6 @@ const Subtitles = ({ f, b }: { f: number; b: Beat }) => {
   )
 }
 
-// lo que va en tensión: el tiro en el aire y el reloj de justo antes. Baja la música y suena el corazón
-const tense = partido.beats.map((b, i, all) => (b.viz.kind === 'last' && !b.viz.end) || (b.viz.kind === 'clock' && all[i + 1]?.viz.kind === 'last'))
-const endOf = (n: number) => partido.beats[n + 1]?.from ?? partido.total
-// de la primera tensión a la escena de después de la canasta, casi sin música: solo la voz, el corazón y el pabellón
-const hush = partido.beats.map((b, i, all) => tense[i] || b.viz.kind === 'last' || all[i - 1]?.viz.kind === 'last')
-const quiet = (x: number) => (hush[partido.beats.filter((b) => b.from <= x).length - 1] ? 0.15 : 1)
-
 export const Partido = () => {
   const f = useCurrentFrame()
   const { beats, total } = partido
@@ -270,29 +265,7 @@ export const Partido = () => {
       <Scene b={beats[i]} k={i} t={i ? t : t + 6} f={f} />
       <div style={{ position: 'absolute', top: 120, left: 0, right: 0, textAlign: 'center', ...raj(40, CREAM), letterSpacing: 4 }}>GIPSY365 · {partido.title ?? 'PREDICCIONES NBA'}</div>
       <Subtitles f={f} b={beats[i]} />
-      <Html5Audio src={staticFile('voz.wav')} />
-      <Html5Audio src={staticFile('music.mp3')} loop playbackRate={partido.tempo ?? 1} volume={(x) => quiet(x) * interpolate(x, [0, 8, total - 12, total], [0.02, 0.1, 0.1, 0.02], clamp)} />
-      {beats.map((b, n) => {
-        if (b.viz.kind === 'last' || tense[n])
-          return (
-            <React.Fragment key={n}>
-              {tense[n] && Array.from({ length: Math.ceil((endOf(n) - b.from) / 22) }, (_, h) => (
-                <Sequence key={h} from={b.from + h * 22} durationInFrames={22} layout="none"><Html5Audio src={staticFile('sfx/heart.wav')} volume={b.viz.kind === 'last' ? Math.min(0.7, 0.4 + 0.1 * h) : 0.45} /></Sequence>
-              ))}
-              {b.viz.kind === 'last' && b.viz.end && (
-                <Sequence from={b.from} durationInFrames={b.viz.end === 'in' ? 150 : endOf(n) - b.from + 12} layout="none"><Html5Audio src={staticFile(`sfx/${b.viz.end === 'in' ? 'crowd' : 'clank'}.wav`)} volume={0.6} /></Sequence>
-              )}
-            </React.Fragment>
-          )
-        const own = b.viz.kind === 'board' ? 'tap' : b.viz.kind === 'clue' ? 'pop' : undefined // fichas y pistas suenan siempre, aunque no cambie el fondo
-        const same = n > 0 && b.bg === beats[n - 1].bg && (!partido.cut || b.viz.kind === beats[n - 1].viz.kind)
-        if (same && !raging(b) && !own) return null
-        return (
-          <Sequence key={n} from={b.from} durationInFrames={40} layout="none">
-            <Html5Audio src={staticFile(`sfx/${raging(b) ? 'impact' : own ?? (b.viz.kind === 'shout' && b.viz.fx ? 'ding' : 'whoosh')}.wav`)} volume={b.mood === 'shocked' ? 0.45 : own ? 0.4 : 0.2} />
-          </Sequence>
-        )
-      })}
+      <Sonido p={partido} />
     </AbsoluteFill>
   )
 }

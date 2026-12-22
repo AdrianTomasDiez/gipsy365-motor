@@ -5,8 +5,9 @@ Uso, desde app/video:  python tiktok.py guiones/<slug>.json [--voz]   →  out/t
    El plan gratis da 3 audios por minuto y 10 al día por modelo; si uno se acaba, se prueba con el otro.
    Si ya existe no se repite; para otra toma, bórrala. Con --voz se queda aquí, para escucharla antes de montar.
 2. Whisper, en el PC, dice cuándo suena cada palabra; con eso se colocan escenas y subtítulos (src/tiktok/actual.json).
-3. Remotion pinta el vídeo con la voz, la música y los golpes.
-En el guion, `style` es el tono desde esa escena: en español, corto y con pocos cambios, que si no suena forzado. Dentro de
+3. Remotion pinta el vídeo con la voz, la música y los efectos (src/tiktok/Sonido.tsx), y se deja al volumen de TikTok.
+En el guion, `band` es el estilo de la música (carpeta de public/music, hecha con musica.py), `music` la que suena desde esa escena y `sfx`, efectos
+sueltos (public/sfx, hechos con sfx.py). `style` es el tono desde esa escena: en español, corto y con pocos cambios, que si no suena forzado. Dentro de
 `text` valen etiquetas de voz como <scream> o <exhales>, que no salen escritas. `say`: los nombres que la voz lee mal.
 """
 import array, base64, difflib, json, math, os, re, subprocess, sys, unicodedata, urllib.error, urllib.request, wave
@@ -135,6 +136,9 @@ def write_wav(pcm: array.array, rate: int) -> None:
 
 def main(path: str, only_voice: bool = False) -> None:
     guion = json.loads(Path(path).read_text(encoding="utf-8"))
+    sounds = {f"music/{guion.get('band', 'cine')}/{b['music']}.mp3" for b in guion["beats"] if b.get("music", "nada") != "nada"} | {f"sfx/{s}.wav" for b in guion["beats"] for s in b.get("sfx", [])}
+    if lost := [s for s in sounds if not Path("public", s).exists()]:  # antes de gastar una toma de voz
+        sys.exit(f"faltan sonidos: {', '.join(lost)}")
     take = Path(f"out/voz-{guion['slug']}.wav")
     take.parent.mkdir(exist_ok=True)
     if not take.exists():
@@ -179,8 +183,14 @@ def main(path: str, only_voice: bool = False) -> None:
     partido = {**guion, "total": len(loud), "amp": amp, "beats": beats, "cues": cues}
     Path("src/tiktok/actual.json").write_text(json.dumps(partido, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
-    out = f"out/tiktok-{guion['slug']}.mp4"
-    subprocess.run(["npx", "remotion", "render", "src/index.ts", "Partido", out, "--crf=18", "--color-space=bt709", "--log=error"], check=True, shell=ON_PC)
+    raw, out = f"out/bruto-{guion['slug']}.mp4", f"out/tiktok-{guion['slug']}.mp4"
+    subprocess.run(["npx", "remotion", "render", "src/index.ts", "Partido", raw, "--crf=18", "--color-space=bt709", "--log=error"], check=True, shell=ON_PC)
+    # -14 LUFS, como lo demás de TikTok. Con LRA alto solo sube y sujeta los picos: con uno normal igualaría susurros y gritos
+    louder = subprocess.run(["npx", "remotion", "ffmpeg", "-y", "-loglevel", "error", "-i", raw, "-c:v", "copy", "-af", "loudnorm=I=-14:TP=-1.5:LRA=20", "-ar", "48000", "-c:a", "aac", "-b:a", "192k", out], shell=ON_PC)
+    if louder.returncode:  # más vale un vídeo algo bajito que ninguno
+        print("AVISO: el volumen se queda sin igualar")
+        Path(raw).replace(out)
+    Path(raw).unlink(missing_ok=True)
     print(f"{out}: {len(loud) / FPS:.1f} s")
 
 

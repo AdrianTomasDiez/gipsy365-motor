@@ -217,7 +217,7 @@ def calm(n: Night) -> dict | None:
         return None
     lg, game, games, _ = found
     beats, caption = tonight(n.s, lg, game, games, False, CALM, web=True)
-    return _guion(n, "prediccion", "LA PREDICCIÓN DE HOY", n.name(lg.player_id), caption, beats, [found], set="rays", cut="push", tempo=1.0)
+    return _guion(n, "prediccion", "LA PREDICCIÓN DE HOY", n.name(lg.player_id), caption, beats, [found], set="rays", cut="push")
 
 
 def two_faces(n: Night) -> dict | None:
@@ -257,7 +257,7 @@ def two_faces(n: Night) -> dict | None:
             shout([(f"¿Tú qué dices? ¿{'Pasa o no pasa' if under else 'Llega o no llega'}?", [f"¿{'PASA' if under else 'LLEGA'}", f"O NO {'PASA' if under else 'LLEGA'}?"])], "blue", "wink"),
         ]  # fmt: skip
         return _guion(n, "dos-caras", "LA PREDICCIÓN DE HOY", f"{name}, {mine} contra los {rival}", f"{mine.capitalize()} es uno. {other.capitalize()}, otro 👀 {x_replies.when_of(game).capitalize()} digo esto de {name}: {x_replies._amount(lg.stat, lg.side, lg.line)[1]}. ¿Tú qué dices? {WEB_TEXT} 🏀 {tags(name, team)}",
-                      beats, [found], cut="slice", tempo=1.0)  # fmt: skip
+                      beats, [found], cut="slice")  # fmt: skip
     return None
 
 
@@ -279,7 +279,7 @@ def three(n: Night) -> dict | None:
                           "limit": top, "goal": not under, "note": f"{(SUMS.get(lg.stat) or WORDS[lg.stat][1]).upper()} · {'TOPE' if under else 'META'} {top}"}))  # fmt: skip
     beats.append(shout([("¿Cuántas acierto? Di un número.", ["¿CUÁNTAS", "ACIERTO?"]), ("¿Cuál ves más difícil?", ["¿CUÁL VES", "MÁS DIFÍCIL?"])], "navy", "wink"))
     names = [n.name(f[0].player_id) for f in found]
-    return _guion(n, "tres", "TRES COSAS PARA HOY", ", ".join(names), f"Esta noche: {'; '.join(f'{m}, {x_replies._amount(f[0].stat, f[0].side, f[0].line)[1]}' for m, f in zip(names, found))}. ¿Cuántas acierto? 👀 🏀 {tags(*names)}", beats, found, set="rays", cut="zoom", wear="band", tempo=1.1)  # fmt: skip
+    return _guion(n, "tres", "TRES COSAS PARA HOY", ", ".join(names), f"Esta noche: {'; '.join(f'{m}, {x_replies._amount(f[0].stat, f[0].side, f[0].line)[1]}' for m, f in zip(names, found))}. ¿Cuántas acierto? 👀 🏀 {tags(*names)}", beats, found, set="rays", cut="zoom", wear="band")  # fmt: skip
 
 
 def results(n: Night) -> dict | None:
@@ -308,7 +308,7 @@ def results(n: Night) -> dict | None:
         shout([("¿Esta la acierto, o no?", ["¿LA ACIERTO,", "O NO?"]), ("¿Tú qué nota me pones?", ["¿QUÉ NOTA", "ME PONES?"])], "navy", "wink"),
     ]  # fmt: skip
     return _guion(n, "cuentas", "MIS CUENTAS", f"{len(won)} aciertos y {len(lost)} fallos en 7 días; hoy, {n.name(lg.player_id)}",
-                  f"{len(won)} aciertos y {len(lost)} fallos esta semana. Las malas también se cuentan 😅 ¿Qué nota me pones? 🏀 {tags(n.name(lg.player_id))}", beats, [found], set="news", cut="push", wear="tie", tempo=1.0,
+                  f"{len(won)} aciertos y {len(lost)} fallos esta semana. Las malas también se cuentan 😅 ¿Qué nota me pones? 🏀 {tags(n.name(lg.player_id))}", beats, [found], set="news", cut="push", wear="tie",
                   ticker=f"{len(won)} ACIERTOS  ·  {len(lost)} FALLOS  ·  ESTA SEMANA")  # fmt: skip
 
 

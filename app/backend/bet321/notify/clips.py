@@ -382,7 +382,7 @@ def recap(n: Night) -> dict | None:
     teams = [nick(_sides(n, h[2])[0]) for h in picked]
     return _guion(n, "resumen", "RESUMEN DE LA NOCHE", f"{', '.join(teams)} y {n.name(star['pid'])}",
                   f"{'Se cayeron los favoritos 🤯' if falls > 1 else 'Lo que te has perdido esta noche en la NBA 🌙'} Ganan {', '.join(teams[:2])} y {teams[2]}, y {n.name(star['pid'])} se sale. ¿Con qué te quedas? 🏀 {tags(*teams)}",
-                  beats, set="news", cut="slice", wear="tie", tempo=1.1, ticker=_ticker(n))  # fmt: skip
+                  beats, set="news", cut="slice", wear="tie", ticker=_ticker(n))  # fmt: skip
 
 
 # (estadística, mínimo para dar premio, rótulo, cómo se anuncia, por qué, postura)
@@ -414,7 +414,7 @@ def awards(n: Night) -> dict | None:
     beats.append(shout([("¿Y tú a quién le das un premio?", ["¿Y TÚ A QUIÉN", "SE LO DAS?"]), ("¿Cuál te parece el más merecido?", ["¿EL MÁS", "MERECIDO?"])], "purple", "wink"))
     names = [n.name(f[-1]["pid"]) for f in found]
     return _guion(n, "premios", "PREMIOS ABSURDOS", ", ".join(names), f"Los premios absurdos de la noche 🏆 {found[0][2].capitalize()}: {names[0]}. {found[1][2].capitalize()}: {names[1]}. ¿A quién le das tú uno? 🏀 {tags(*names[:2])}",
-                  beats, [], set="quiz", cut="push", wear="bow", tempo=1.15) | {"names": names}  # fmt: skip
+                  beats, [], set="quiz", cut="push", wear="bow") | {"names": names}  # fmt: skip
 
 
 def top_five(n: Night) -> dict | None:
@@ -431,7 +431,7 @@ def top_five(n: Night) -> dict | None:
     beats.append(shout([("¿A quién he dejado fuera?", ["¿A QUIÉN HE", "DEJADO FUERA?"]), ("¿Cambiarías el orden?", ["¿CAMBIARÍAS", "EL ORDEN?"])], "navy", "wink"))
     names = [n.name(r["pid"]) for r in best]
     return _guion(n, "top5", "TOP 5 DE LA NOCHE", ", ".join(names), f"El top 5 de la noche, con {names[0]} en lo más alto 👑 ¿A quién he dejado fuera? 🏀 {tags(*names[:3])}", beats,
-                  set="court", cut="zoom", wear="band", tempo=1.2) | {"names": names}  # fmt: skip
+                  set="court", cut="zoom", wear="band") | {"names": names}  # fmt: skip
 
 
 def thriller(n: Night) -> dict | None:
@@ -470,7 +470,7 @@ def thriller(n: Night) -> dict | None:
             shout([("¿Tú se la habrías dado?", ["¿SE LA", "HABRÍAS DADO?"]), ("¿A quién le das tú la última bola?", ["¿A QUIÉN LE DAS", "LA ÚLTIMA?"])], "navy", "wink"),
         ]  # fmt: skip
         return _guion(n, "final", "FINAL DE INFARTO", f"{W}-{L}, {how} de {name}", f"{left} segundos, y {name} mete {how} que decide el partido 🥶 ¿A quién le darías tú la última? 🏀 {tags(name, W, L)}", beats, [hero["pid"]],
-                      set="court", cut="zoom", wear="band", tempo=1.15)  # fmt: skip
+                      set="court", cut="zoom", wear="band")  # fmt: skip
     return None
 
 
@@ -490,7 +490,7 @@ def comeback(n: Night) -> dict | None:
         W, L, name = *(nick(t) for t in _sides(n, g)[:2]), n.name(hero["pid"])
         beats = [beat(f"Los {W} perdían de {gap}.", "navy", "worried", {"kind": "count", "from": 0, "to": gap, "label": "PUNTOS ABAJO"}),
                  beat(f"Y le dieron la vuelta a los {L}.", "green", "hopeful", _final(n, hero))]  # fmt: skip
-        return _guion(n, "remontada", "LA REMONTADA", f"los {W} perdían de {gap} y ganaron a los {L}", f"Perdían de {gap} 😳 🏀 {tags(name, W, L)}", beats, [hero["pid"]], set="court", cut="zoom", wear="band", tempo=1.1)
+        return _guion(n, "remontada", "LA REMONTADA", f"los {W} perdían de {gap} y ganaron a los {L}", f"Perdían de {gap} 😳 🏀 {tags(name, W, L)}", beats, [hero["pid"]], set="court", cut="zoom", wear="band")
     return None
 
 
@@ -505,7 +505,7 @@ def upset(n: Night) -> dict | None:
         (w1, l1), (w2, l2), W, L, name = n.record(g, lose.id), n.record(g, win.id), nick(win), nick(lose), n.name(hero["pid"])
         sides = {"kind": "upset", "big": {"team": lose.short_name, "pts": b, "rec": f"{w1}-{l1}"}, "small": {"team": win.short_name, "pts": a, "rec": f"{w2}-{l2}"}}
         beats = [beat(f"Los {L} eran los favoritos contra los {W}.", "navy", "calm", sides), beat(f"Y ganaron los {W}.", "red", "hopeful", sides | {"fall": True})]
-        return _guion(n, "sorpresa", "NADIE LO ESPERABA", f"los {W} ganan a los {L}, que eran favoritos", f"Esto no estaba en el guion 😳 🏀 {tags(name, W, L)}", beats, [hero["pid"]], set="court", cut="slice", wear="band", tempo=1.1)
+        return _guion(n, "sorpresa", "NADIE LO ESPERABA", f"los {W} ganan a los {L}, que eran favoritos", f"Esto no estaba en el guion 😳 🏀 {tags(name, W, L)}", beats, [hero["pid"]], set="court", cut="slice", wear="band")
     return None
 
 
@@ -523,7 +523,7 @@ def rematch(n: Night) -> dict | None:
         whom = "contra el mismo rival" if bad["rival"] == r["rival"] else f"contra los {nick(n.teams[bad['rival']])}"
         beats = [beat(f"{days} {'día' if days == 1 else 'días'} antes, {whom}, {name} se quedó en {qty(bad['pts'], 'pts')}.", "navy", "worried", dolls(n.who(r["pid"], pose="sad", value=bad["pts"], label="PUNTOS"))),
                  beat(f"Anoche metió {r['pts']}.", "green", "hopeful", dolls(n.who(r["pid"], pose="cheer", value=r["pts"], label="PUNTOS")))]  # fmt: skip
-        return _guion(n, "revancha", "LA REVANCHA", f"{name}, de {bad['pts']} a {qty(r['pts'], 'pts')}", f"De {bad['pts']} a {r['pts']} 🔥 🏀 {tags(name, nick(n.teams[r['team']]))}", beats, [r["pid"]], set="court", cut="zoom", wear="band", tempo=1.1)
+        return _guion(n, "revancha", "LA REVANCHA", f"{name}, de {bad['pts']} a {qty(r['pts'], 'pts')}", f"De {bad['pts']} a {r['pts']} 🔥 🏀 {tags(name, nick(n.teams[r['team']]))}", beats, [r["pid"]], set="court", cut="zoom", wear="band")
     return None
 
 
@@ -559,7 +559,7 @@ def burst(n: Night) -> dict | None:
             beats.append(beat("Su mejor partido de la temporada.", "red", "shocked", dolls(n.who(pid, pose="cheer", value=r["pts"], label="PUNTOS"))))
         beats.append(_ask())
         return _guion(n, "explosion", "JUGADOR DE LA NOCHE", f"{name}, {r['pts']} puntos (suele meter {dec(usual)})",
-                      f"De {whole(usual)} puntos por partido… a {r['pts']} en una noche 🔥 {name} se salió. ¿Noche loca o el principio de algo? 🏀 {tags(name, nick(n.teams[r['team']]))}", beats, [pid], set="court", cut="zoom", wear="band", tempo=1.15)  # fmt: skip
+                      f"De {whole(usual)} puntos por partido… a {r['pts']} en una noche 🔥 {name} se salió. ¿Noche loca o el principio de algo? 🏀 {tags(name, nick(n.teams[r['team']]))}", beats, [pid], set="court", cut="zoom", wear="band")  # fmt: skip
     return None
 
 
@@ -586,7 +586,7 @@ def back(n: Night) -> dict | None:
             shout([(f"Bienvenido de vuelta, {short}.", ["BIENVENIDO", f"{short.upper()}"]), ("¿Lo echabas de menos?", ["¿LO ECHABAS", "DE MENOS?"])], "navy", "wink"),
         ]  # fmt: skip
         return _guion(n, "vuelve", "HA VUELTO", f"{name}, {missed} partidos fuera y {r['pts']} puntos", f"{missed} partidos después… {name} ha vuelto, y con {r['pts']} puntos 🙌 ¿Lo echabas de menos? 🏀 {tags(name, nick(n.teams[r['team']]))}", beats, [pid],
-                      set="court", cut="iris", wear="band", tempo=1.0)  # fmt: skip
+                      set="court", cut="iris", wear="band")  # fmt: skip
     return None
 
 
@@ -615,7 +615,7 @@ def sidekick(n: Night) -> dict | None:
                 shout([("¿Quién fue el mejor para ti?", ["¿QUIÉN FUE", "EL MEJOR?"]), ("¿Se habla poco de él?", ["¿SE HABLA", "POCO DE ÉL?"])], "navy", "wink"),
             ]  # fmt: skip
             return _guion(n, "otro", "MIRABAS AL OTRO", f"{B} ({r['pts']}) junto a {A} ({star['pts']})", f"Todos mirando a {A}… y el que se salió fue {B}: {r['pts']} puntos 👀 ¿Se habla poco de él? 🏀 {tags(B, A, nick(n.teams[r['team']]))}", beats, [b, a],
-                          set="rays", cut="push", wear="band", tempo=1.1)  # fmt: skip
+                          set="rays", cut="push", wear="band")  # fmt: skip
     return None
 
 
@@ -637,7 +637,7 @@ def bench(n: Night) -> dict | None:
             shout([("¿Lo pondrías de titular?", ["¿LO PONDRÍAS", "DE TITULAR?"]), ("¿Tú lo sacarías desde el principio?", ["¿DESDE EL", "PRINCIPIO?"])], "navy", "wink"),
         ]  # fmt: skip
         return _guion(n, "suplente", "DESDE EL BANQUILLO", f"{name}, {r['pts']} puntos saliendo del banquillo", f"Empezó sentado… y acabó con {r['pts']} puntos en {r['min']} minutos 😳 {name}. ¿Lo pondrías de titular? 🏀 {tags(name, team)}", beats, [pid],
-                      set="court", cut="slice", wear="band", tempo=1.1)  # fmt: skip
+                      set="court", cut="slice", wear="band")  # fmt: skip
     return None
 
 
@@ -658,7 +658,7 @@ def cold(n: Night) -> dict | None:
             shout([("¿Se desquita en el próximo?", ["¿SE DESQUITA", "EN EL PRÓXIMO?"]), ("¿Cuántos mete en el siguiente?", ["¿CUÁNTOS METE", "EN EL SIGUIENTE?"])], "navy", "wink"),
         ]  # fmt: skip
         return _guion(n, "olvidar", "UNA NOCHE PARA OLVIDAR", f"{name}, {r['fgm']} de {r['fga']} en tiros", f"{r['fgm']} de {r['fga']} en tiros. Hasta {name} tiene una noche así 😅 ¿Se desquita en el próximo? 🏀 {tags(name, nick(n.teams[r['team']]))}", beats, [pid],
-                      set="dark", cut="iris", tempo=0.95)  # fmt: skip
+                      set="dark", cut="iris")  # fmt: skip
     return None
 
 
@@ -684,7 +684,7 @@ def hot(n: Night) -> dict | None:
         shout([("¿Cuánto le dura la racha?", ["¿CUÁNTO", "LE DURA?"]), ("¿Racha, o es que es así de bueno?", ["¿RACHA,", "O ES ASÍ?"])], "navy", "wink"),
     ]  # fmt: skip
     return _guion(n, "racha", "JUGADOR EN RACHA", f"{name}, de {dec(before)} a {dec(now)} puntos en los últimos 5", f"{name} metía {whole(before)}. En los últimos 5 partidos va por {whole(now)} 🔥 ¿Cuánto le dura? 🏀 {tags(name, nick(n.teams[logs[0]['team']]))}", beats, [pid],
-                  set="rays", cut="zoom", wear="band", tempo=1.2)  # fmt: skip
+                  set="rays", cut="zoom", wear="band")  # fmt: skip
 
 
 def _year_change(n: Night, sign: int) -> tuple | None:
@@ -713,7 +713,7 @@ def leap(n: Night) -> dict | None:
         beat(f"Los {team} tienen a un jugador nuevo, y es el mismo.", "green", "hopeful", dolls(n.who(pid, pose="cheer", value=f"+{dec(new - old)}", label="PUNTOS"))),
         shout([("¿Es la revelación del año?", ["¿LA REVELACIÓN", "DEL AÑO?"]), (f"¿Tú te esperabas a este {short}?", ["¿TÚ TE LO", "ESPERABAS?"])], "blue", "wink"),
     ]  # fmt: skip
-    return _guion(n, "revelacion", "LA REVELACIÓN", f"{name}, de {dec(old)} a {dec(new)} puntos", f"De {whole(old)} puntos por partido a {whole(new)} en un año 📈 {name}. ¿Es la revelación de la temporada? 🏀 {tags(name, team)}", beats, [pid], cut="slice", tempo=1.1)  # fmt: skip
+    return _guion(n, "revelacion", "LA REVELACIÓN", f"{name}, de {dec(old)} a {dec(new)} puntos", f"De {whole(old)} puntos por partido a {whole(new)} en un año 📈 {name}. ¿Es la revelación de la temporada? 🏀 {tags(name, team)}", beats, [pid], cut="slice")  # fmt: skip
 
 
 def drop(n: Night) -> dict | None:
@@ -734,7 +734,7 @@ def drop(n: Night) -> dict | None:
         beat("Queda mucha temporada. Y calidad le sobra.", "green", "hopeful", dolls(n.who(pid, value=dec(new), label="PUNTOS"))),
         shout([("¿Lo arregla, o no?", ["¿LO ARREGLA,", "O NO?"]), ("¿Tú a qué crees que se debe?", ["¿A QUÉ", "SE DEBE?"])], "navy", "wink"),
     ]  # fmt: skip
-    return _guion(n, "bajon", "¿QUÉ LE PASA?", f"{name}, de {dec(old)} a {dec(new)} puntos", f"{name}: {whole(old)} puntos el año pasado, {whole(new)} este año 🤔 ¿Lo arregla? Te leo 👇 🏀 {tags(name, team)}", beats, [pid], cut="slice", tempo=0.95)  # fmt: skip
+    return _guion(n, "bajon", "¿QUÉ LE PASA?", f"{name}, de {dec(old)} a {dec(new)} puntos", f"{name}: {whole(old)} puntos el año pasado, {whole(new)} este año 🤔 ¿Lo arregla? Te leo 👇 🏀 {tags(name, team)}", beats, [pid], cut="slice")  # fmt: skip
 
 
 def home_away(n: Night) -> dict | None:
@@ -760,7 +760,7 @@ def home_away(n: Night) -> dict | None:
         beat(f"Y estos, {low_at}.", "red", "worried", {"kind": "games", "title": low_at.upper(), "values": [r["pts"] for r in reversed(low[:8])], "note": f"PUNTOS · 20 O MÁS EN {sum(r['pts'] >= 20 for r in low)} DE {len(low)}"}),
         shout([("¿El público, la cama, el viaje? ¿Tú qué crees?", ["¿POR QUÉ", "LE PASA?"]), ("¿A qué crees que se debe?", ["¿A QUÉ", "SE DEBE?"])], "navy", "wink"),
     ]  # fmt: skip
-    return _guion(n, "casa-fuera", "EN CASA Y FUERA", f"{name}, {dec(mean(high))} {high_at} y {dec(mean(low))} {low_at}", f"{name}: {whole(mean(high))} puntos {high_at}, {whole(mean(low))} {low_at} 👀 ¿A qué se debe? 🏀 {tags(name, nick(n.teams[n.logs[pid][0]['team']]))}", beats, [pid], cut="slice", tempo=1.0)  # fmt: skip
+    return _guion(n, "casa-fuera", "EN CASA Y FUERA", f"{name}, {dec(mean(high))} {high_at} y {dec(mean(low))} {low_at}", f"{name}: {whole(mean(high))} puntos {high_at}, {whole(mean(low))} {low_at} 👀 ¿A qué se debe? 🏀 {tags(name, nick(n.teams[n.logs[pid][0]['team']]))}", beats, [pid], cut="slice")  # fmt: skip
 
 
 # ——— Un dato o un juego ———
@@ -793,7 +793,7 @@ def carbon(n: Night) -> dict | None:
             shout([("Yo no creo en las casualidades. ¿Y tú?", ["¿CASUALIDAD?", "NO ME LO CREO"]), ("¿Casualidad, o copia y pega?", ["¿CASUALIDAD", "O COPIA Y PEGA?"])], "navy", "wink"),
         ]  # fmt: skip
         return _guion(n, "calcado", "DATO CURIOSO", f"{name} repite {qty(x, a)} y {qty(y, b)}", f"{qty(x, a)} y {qty(y, b)}… dos partidos seguidos 👀 ¿{short} tiene el copia y pega? 🏀 {tags(name, nick(n.teams[new['team']]), 'datoscuriosos')}", beats, [pid],
-                      set="dark", cut="iris", wear="hat", tempo=0.85)  # fmt: skip
+                      set="dark", cut="iris", wear="hat")  # fmt: skip
     return None
 
 
@@ -825,7 +825,7 @@ def always(n: Night) -> dict | None:
         shout([("¿Casualidad? No me lo creo.", ["¿CASUALIDAD?", "NO ME LO CREO"]), ("¿Tú te lo crees?", ["¿TÚ TE", "LO CREES?"])], "navy", "wink"),
     ]  # fmt: skip
     return _guion(n, "siempre", "DATO CURIOSO", f"con {what} de {name}, {k} de {k} {'ganados' if won else 'perdidos'}", f"Cuando {name} {verb} {what}, los {team} {'no pierden' if won else 'no ganan'} nunca: {k} de {k} 👀 ¿Casualidad? 🏀 {tags(name, team, 'datoscuriosos')}", beats, [pid],
-                  set="dark", cut="iris", wear="hat", tempo=0.85)  # fmt: skip
+                  set="dark", cut="iris", wear="hat")  # fmt: skip
 
 
 # dónde nació, para las pistas (ESPN lo da en inglés); los de Estados Unidos no lo llevan: no ayuda nada
@@ -911,7 +911,7 @@ def who_am_i(n: Night) -> dict | None:
         beat(f"¡{name}! ¿Lo tenías?", "green", "hopeful", dolls(n.who(pid, pose="cheer", value=dec(pts), label="PUNTOS DE MEDIA"), title=f"¡{name.upper()}!"), fixed=True),
         shout([("¿Con qué pista lo has sacado? Dímelo en los comentarios.", ["¿CON QUÉ PISTA", "LO HAS SACADO?"]), ("¿Lo has sacado antes de la última? Sé sincero.", ["¿ANTES DE", "LA ÚLTIMA?"])], "purple", "wink"),
     ]  # fmt: skip
-    return _guion(n, "quien-soy", "¿QUIÉN SOY?", name, "¿Adivinas el jugador? 🤔 Cinco pistas, de difícil a fácil. Dime con cuál lo has sacado 👇 #NBA #adivinaeljugador #quiz #baloncesto", beats, [pid], set="quiz", cut="push", wear="bow", tempo=1.2)  # fmt: skip
+    return _guion(n, "quien-soy", "¿QUIÉN SOY?", name, "¿Adivinas el jugador? 🤔 Cinco pistas, de difícil a fácil. Dime con cuál lo has sacado 👇 #NBA #adivinaeljugador #quiz #baloncesto", beats, [pid], set="quiz", cut="push", wear="bow")  # fmt: skip
 
 
 def more_or_less(n: Night) -> dict | None:
@@ -939,7 +939,7 @@ def more_or_less(n: Night) -> dict | None:
     beats.append(shout([("¿Cuántas has acertado? Sin mentir.", ["¿CUÁNTAS", "HAS ACERTADO?"]), ("Si has sacado las dos, ya puedes presumir.", ["¿HAS SACADO", "LAS DOS?"])], "purple", "wink"))
     ids = [r["pid"] for pair in rounds for r in pair[::-1]]
     return _guion(n, "mas-o-menos", "¿QUIÉN METIÓ MÁS?", " · ".join(f"{n.name(o['pid'])} ({o['pts']}) o {n.name(st['pid'])} ({st['pts']})" for st, o in rounds), f"¿Quién metió más anoche? 🤔 Dos rondas, y las dos tienen trampa. ¿Cuántas has acertado? 👇 {tags('quiz', *(n.name(i) for i in ids[:2]))}", beats, ids,
-                  set="quiz", cut="push", wear="bow", tempo=1.2)  # fmt: skip
+                  set="quiz", cut="push", wear="bow")  # fmt: skip
 
 
 def a_or_b(n: Night) -> dict | None:
@@ -969,7 +969,7 @@ def a_or_b(n: Night) -> dict | None:
         shout([("¿Cuál habías elegido? Sé sincero.", ["¿CUÁL HABÍAS", "ELEGIDO?"]), ("¿Cambias de opinión?", ["¿CAMBIAS", "DE OPINIÓN?"])], "purple", "wink"),
     ]  # fmt: skip
     return _guion(n, "a-o-b", "¿JUGADOR A O B?", f"{n.name(other)} y {n.name(star)}", f"Jugador A: {said(other)}. Jugador B: {said(star)}. ¿Con cuál te quedas? 👀 Mira quiénes son. 🏀 {tags(n.name(other), n.name(star), 'quiz')}", beats, [other, star],
-                  set="quiz", cut="push", wear="bow", tempo=1.1)  # fmt: skip
+                  set="quiz", cut="push", wear="bow")  # fmt: skip
 
 
 PODIUM = [("fg3m", "triples", "¿Quién mete más triples en la NBA?", "shoot"), ("blk", "tapones", "¿Quién pone más tapones en la NBA?", "cheer"), ("stl", "robos", "¿Quién roba más balones en la NBA?", "cheer"),
@@ -995,7 +995,7 @@ def podium(n: Night) -> dict | None:
     beats.append(beat("Ahí tienes el podio.", "purple", "hopeful", dolls(*(n.who(best[i], pose=pose, value=val[best[i]]) for i in (1, 0, 2)))))
     beats.append(shout([("¿Te falta alguien?", ["¿TE FALTA", "ALGUIEN?"]), ("¿Cuántos habías acertado?", ["¿CUÁNTOS", "HABÍAS ACERTADO?"])], "purple", "wink"))
     names = [n.name(p) for p in best]
-    return _guion(n, "podio", "EL PODIO", f"{word}: {', '.join(names)}", f"{question} 🏆 El primero es {names[0]}. ¿Cuántos habías acertado? 🏀 {tags(*names)}", beats, best, set="quiz", cut="zoom", wear="bow", tempo=1.15)  # fmt: skip
+    return _guion(n, "podio", "EL PODIO", f"{word}: {', '.join(names)}", f"{question} 🏆 El primero es {names[0]}. ¿Cuántos habías acertado? 🏀 {tags(*names)}", beats, best, set="quiz", cut="zoom", wear="bow")  # fmt: skip
 
 
 def _halves(text: str) -> list[str]:
@@ -1026,7 +1026,7 @@ def team_streak(n: Night) -> dict | None:
         beat(f"El que tira del carro es {n.name(best)}, con unos {whole(mean(n.logs[best][:k]))} puntos por partido.", "blue", "hopeful", dolls(n.who(best, pose="cheer" if won else "shrug", value=dec(mean(n.logs[best][:k])), label="PUNTOS"))),
         shout([("¿Cuándo se acaba la racha?", ["¿CUÁNDO", "SE ACABA?"]), (f"¿{'Pierden' if won else 'Ganan'} el próximo?", [f"¿{'PIERDEN' if won else 'GANAN'}", "EL PRÓXIMO?"])], "navy", "wink"),
     ]  # fmt: skip
-    return _guion(n, "racha-equipo", "EQUIPO EN RACHA", f"{T}, {k} {'victorias' if won else 'derrotas'} seguidas", f"{k} {'victorias' if won else 'derrotas'} seguidas de los {T} {'🔥' if won else '😬'} ¿Cuándo se acaba? 🏀 {tags(T, n.name(best))}", beats, [best], set="court", cut="slice", wear="band", tempo=1.15)  # fmt: skip
+    return _guion(n, "racha-equipo", "EQUIPO EN RACHA", f"{T}, {k} {'victorias' if won else 'derrotas'} seguidas", f"{k} {'victorias' if won else 'derrotas'} seguidas de los {T} {'🔥' if won else '😬'} ¿Cuándo se acaba? 🏀 {tags(T, n.name(best))}", beats, [best], set="court", cut="slice", wear="band")  # fmt: skip
 
 
 def guess_team(n: Night) -> dict | None:
@@ -1052,7 +1052,7 @@ def guess_team(n: Night) -> dict | None:
         beat(f"¡Los {T}! Los de {n.name(star)}.", "green", "hopeful", dolls(n.who(star, pose="cheer", value=dec(mean(n.logs[star])), label="PUNTOS DE MEDIA"), title=f"¡LOS {T.upper()}!"), fixed=True),
         shout([("¿Con qué pista lo has sacado?", ["¿CON QUÉ PISTA", "LO HAS SACADO?"]), ("¿Lo has sacado antes de la última?", ["¿ANTES DE", "LA ÚLTIMA?"])], "purple", "wink"),
     ]  # fmt: skip
-    return _guion(n, "que-equipo", "¿QUÉ EQUIPO SOY?", T, "¿Adivinas el equipo? 🤔 Cinco pistas, de difícil a fácil. Dime con cuál lo has sacado 👇 #NBA #adivinaelequipo #quiz #baloncesto", beats, best, set="quiz", cut="push", wear="bow", tempo=1.2)  # fmt: skip
+    return _guion(n, "que-equipo", "¿QUÉ EQUIPO SOY?", T, "¿Adivinas el equipo? 🤔 Cinco pistas, de difícil a fácil. Dime con cuál lo has sacado 👇 #NBA #adivinaelequipo #quiz #baloncesto", beats, best, set="quiz", cut="push", wear="bow")  # fmt: skip
 
 
 def number(n: Night) -> dict | None:
@@ -1071,4 +1071,4 @@ def number(n: Night) -> dict | None:
         beat(f"El que más metió, {n.name(pid)}, con {best['fg3m']}.", "green", "hopeful", dolls(n.who(pid, pose="shoot", value=best["fg3m"], label="TRIPLES"))),
         shout([("¿Demasiados triples, o te gusta así?", ["¿DEMASIADOS", "TRIPLES?"]), ("¿Se tira demasiado de tres?", ["¿SE TIRA", "DEMASIADO?"])], "purple", "wink"),
     ]  # fmt: skip
-    return _guion(n, "numero", "EL NÚMERO DEL DÍA", f"{total} triples en {len(n.last)} partidos", f"{total} triples en una noche. Uno cada {every} segundos de juego 🤯 ¿Se tira demasiado de tres? 🏀 {tags(n.name(pid), 'triples')}", beats, [pid], set="rays", cut="zoom", tempo=1.15)  # fmt: skip
+    return _guion(n, "numero", "EL NÚMERO DEL DÍA", f"{total} triples en {len(n.last)} partidos", f"{total} triples en una noche. Uno cada {every} segundos de juego 🤯 ¿Se tira demasiado de tres? 🏀 {tags(n.name(pid), 'triples')}", beats, [pid], set="rays", cut="zoom")  # fmt: skip
