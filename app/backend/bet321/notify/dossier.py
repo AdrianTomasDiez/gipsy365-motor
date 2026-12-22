@@ -22,7 +22,7 @@ def _espn(n: Night, pid: int) -> str:
 
 def _when(n: Night, night) -> str:
     ago = (n.day - night).days
-    return "anoche" if ago == 1 else f"el {DAYS[night.weekday()]}, hace {ago} días"
+    return "hoy" if ago == 0 else "anoche" if ago == 1 else f"el {DAYS[night.weekday()]}, hace {ago} días"
 
 
 def _line(n: Night, r: dict) -> str:

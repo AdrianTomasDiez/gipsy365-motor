@@ -229,3 +229,18 @@ def test_web_is_due_every_5_minutes(tmp_path):
     for minutes in (2, 3):  # pasadas cada 2 min: no
         assert not cloud.web_due(NOW + timedelta(minutes=minutes), str(flag)) and not flag.exists()
     assert cloud.web_due(NOW + timedelta(minutes=4), str(flag)) and flag.exists()  # 5 min con 1 de holgura
+
+
+def test_early_games_move_the_rosters_and_the_cleaning(session, monkeypatch):
+    from bet321.models import Game, Team
+
+    session.add_all([Team(id=i, sport="nba", league="nba", name=n, short_name=n) for i, n in ((1, "A"), (2, "B"))])
+    session.flush()
+    session.add(Game(id=1, sport="nba", league="nba", start_time=datetime(2026, 12, 25, 17), home_team_id=1, away_team_id=2, status="scheduled"))  # 18:00
+    session.commit()
+    calls = []
+    monkeypatch.setattr(cloud.sch, "_step", lambda fn, *a: calls.append(fn.__name__))
+    monkeypatch.setattr(cloud, "_slots", lambda now: [])
+    for hour, rosters, cleans in ((5, 1, 1), (14, 1, 1), (15, 2, 2), (18, 2, 2)):  # UTC; en Madrid, una más. La primera es la de la mañana
+        cloud.tick(datetime(2026, 12, 25, hour, 5, tzinfo=UTC))
+        assert (calls.count("sync_rosters"), calls.count("clean_forum")) == (rosters, cleans)

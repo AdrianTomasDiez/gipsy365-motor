@@ -110,9 +110,9 @@ class Night:
 
     @cached_property
     def games(self) -> list[Game]:
-        """Todos los partidos acabados que tenemos, del más nuevo al más viejo."""
-        return list(self.s.scalars(select(Game).where(Game.sport == "nba", Game.home_score.is_not(None), Game.start_time < self.now.astimezone(UTC).replace(tzinfo=None))
-                                   .order_by(Game.start_time.desc())))  # fmt: skip
+        """Todos los partidos acabados hasta anoche, del más nuevo al más viejo. Los de esta tarde no: los vídeos cuentan «anoche»."""
+        return [g for g in self.s.scalars(select(Game).where(Game.sport == "nba", Game.home_score.is_not(None), Game.start_time < self.now.astimezone(UTC).replace(tzinfo=None))
+                                   .order_by(Game.start_time.desc())) if _night(g.start_time) < self.day]  # fmt: skip
 
     @cached_property
     def season(self) -> date:

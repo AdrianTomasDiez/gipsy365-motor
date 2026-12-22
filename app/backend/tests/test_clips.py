@@ -248,3 +248,14 @@ def test_triples_that_do_not_add_up_are_left_out(league, monkeypatch):
     n = _night(league)
     n.logs[10][0]["fg3m"] = 3
     assert "triples_1_los_dos" not in dossier.build(n, clips.rematch(n))["scenes"]
+
+
+def test_a_game_of_this_afternoon_is_not_last_night(league):
+    league.player(10, "Jalen Suggs", 1)
+    league.play(1, 1, 2, (100, 90), p10={"pts": 20})
+    today = league.play(0, 1, 3, (100, 90), p10={"pts": 5})
+    league.s.get(Game, today).start_time = datetime(2026, 12, 19, 13)
+    league.s.commit()
+    n = clips.Night(league.s, TODAY + timedelta(hours=8))
+    assert [g.id for g in n.games] == [1] and n.logs[10][0]["pts"] == 20
+    assert dossier._when(n, n.day) == "hoy" and dossier._when(n, n.day - timedelta(days=1)) == "anoche"

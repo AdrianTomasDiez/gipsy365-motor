@@ -18,7 +18,7 @@ También la racha del día (pick_streak), que es un tuit propio de un jugador co
 import logging
 import math
 import unicodedata
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import aliased
@@ -40,6 +40,7 @@ MIN_JUMP = 0.10  # lo que tiene que cambiar su media sin el compañero para comp
 STREAK_OF, STREAK_MIN = 10, 7  # racha del día: cumple en 7 de sus últimos 10 partidos o más
 STREAK_REPEAT_DAYS = 3
 GUIDE_FROM, GUIDE_LAST, GUIDE_PICKS = 19, 21, 3  # horas de Madrid: a las 21 sale aunque no haya picks
+SOON = timedelta(hours=2)  # un partido de la tarde que empieza en menos de esto va primero
 
 # cuentas a las que responder (Proyecto/Plan de marketing.md): aficionados que opinan y preguntan, vistos en X el 22/12/2026, y medios
 FANS = ("Heat_Spain", "SomosMavs", "KnicksMadrid", "KnicksArgentoo", "KnicksBoriken", "WarriorsLatam_", "Spurs_Latam", "TheNightMVP",
@@ -135,6 +136,26 @@ def _about(s, name: str, team_id: int) -> str:
 def when_of(game: Game) -> str:
     hour = game.start_time.replace(tzinfo=UTC).astimezone(alerts.MADRID).hour
     return "esta noche" if hour >= 20 or hour < 9 else "hoy"
+
+
+def early_tips(s, day: date) -> list[datetime]:
+    """A qué hora de Madrid empiezan los partidos de la NBA que ese día se ven sin trasnochar (de 12:00 a medianoche). Lo normal es
+    que no haya ninguno; en Navidad y algunos fines de semana, desde las 18:00."""
+    noon = datetime.combine(day, time(12), alerts.MADRID)
+    starts = select(Game.start_time).where(Game.sport == "nba", Game.start_time >= _naive(noon), Game.start_time < _naive(noon + timedelta(hours=12)))
+    return [t.replace(tzinfo=UTC).astimezone(alerts.MADRID) for t in s.scalars(starts.distinct().order_by(Game.start_time))]
+
+
+def is_time(s, madrid: datetime, at: time, lead: timedelta) -> bool:
+    """Si ya son las `at` o si, los días con partidos por la tarde, falta menos de `lead` para el primero."""
+    return madrid >= min([datetime.combine(madrid.date(), at, alerts.MADRID), *(t - lead for t in early_tips(s, madrid.date())[:1])])
+
+
+def soonest(found: list[tuple], now: datetime, within: timedelta) -> tuple | None:
+    """El primer pick de `found`, o el primero de un partido de esta tarde (antes de medianoche) que empiece en menos de `within`."""
+    midnight = datetime.combine(now.astimezone(alerts.MADRID).date() + timedelta(days=1), time(0), alerts.MADRID)
+    until = min(_naive(now + within), _naive(midnight))
+    return next((p for p in found if p[1].start_time < until), found[0] if found else None)
 
 
 def live_picks(s, now: datetime) -> list[tuple[PickLog, Game]]:
@@ -293,7 +314,7 @@ def send_out(now: datetime | None = None) -> int:
             who, when = plain_name(player.name), when_of(game)
             text = (f"Al final {who} no juega {when}, así que este no cuenta", f"Pues {who} es baja {when}. Este pick queda anulado",
                     f"Cambio de planes, {who} no juega {when}. Este lo quitamos")[lg.id % 3]  # fmt: skip
-            mid = "x" if buffer.void(player.name, text) else url and discord.send_tweet(
+            mid = "x" if buffer.quote(player.name, text) else url and discord.send_tweet(
                 url, f"⚠️ **{player.name} no juega {when}** y el bot no ha podido decirlo en X. Contesta tú a su tuit:\n```\n{text}\n```", [],
                 [("Ver el tuit", f"from:Gipsy365 {who.split()[-1]}")])  # fmt: skip
             if mid:
@@ -316,7 +337,7 @@ def best_picks(s, now: datetime) -> list[tuple[PickLog, Game, list[dict], int]]:
 
 def pick_streak(s, now: datetime, recent: set[int]) -> tuple[PickLog, Game, list[dict], int] | None:
     """El pick de la racha del día, sin los jugadores de `recent`."""
-    return next((p for p in best_picks(s, now) if p[0].player_id not in recent), None)
+    return soonest([p for p in best_picks(s, now) if p[0].player_id not in recent], now, SOON)
 
 
 def streak_detail(name: str, stat: str, side: str, line: float, season: list[float], versus: list[float], rival: str) -> str:
@@ -348,14 +369,15 @@ def same_text(name: str, stat: str, side: str, line: float, hits: int, turn: int
 
 
 def send_guide(now: datetime | None = None) -> int:
-    """La guía del día: a partir de las 19:00, si hay partidos esta noche. Se cambia por otra si se retira uno de sus picks y
+    """La guía del día: a partir de las 19:00 (o antes, si se juega por la tarde), si hay partidos esta noche. Se cambia por otra si se retira uno de sus picks y
     se borra al día siguiente."""
     now = now or datetime.now(UTC)
     if not (url := alerts._webhook(CHANNEL)):
         return 0
     madrid = now.astimezone(alerts.MADRID)
-    night, open_ = f"{(madrid - timedelta(hours=12)).date()}", madrid.hour >= GUIDE_FROM
+    night = f"{(madrid - timedelta(hours=12)).date()}"
     with SessionLocal() as s:
+        open_ = is_time(s, madrid, time(GUIDE_FROM), SOON)
         for key in list(s.scalars(select(AlertSent.key).where(AlertSent.key.like("xguia:%")))):
             _, day, mid, ids = key.split(":")
             if day == night:

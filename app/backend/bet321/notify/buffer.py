@@ -1,15 +1,17 @@
 """Tuits de @Gipsy365 con Buffer (plan gratis; publicar por la API de X es de pago). Hora de Madrid:
 
 - 10:00 resumen de la noche (el mismo de #historial, gane o pierda) y cuántos picks gratis había solo en la web y en Telegram;
-- 13:30, 19:00 y 22:00, un pick gratis cada vez: el que más viene cumpliendo, con su cuota y su casa.
+- 13:30, 19:00 y 22:00, un pick gratis cada vez: el que más viene cumpliendo, con su cuota y su casa. Los días que se juega por la
+  tarde (Navidad, algunos fines de semana), 90 min antes de cada partido, con un pick suyo si lo hay (slots);
+- cuando acaba un partido de la tarde, cómo quedó lo que tuiteamos, acierto o fallo, citando ese tuit (results).
 
-Los dos empiezan contando algo que pasó, escrito por una IA con los datos (writer.py). Si no le sale nada bueno, el pick no se
+El resumen y los picks empiezan contando algo que pasó, escrito por una IA con los datos (writer.py). Si no le sale nada bueno, el pick no se
 tuitea: el 22/12 el usuario borró de X los de plantilla y las respuestas con los enlaces, porque eran todos iguales. Los enlaces
 están en la biografía y en el tuit fijado. Los demás picks están en la web y en el Telegram. Nunca sale un pick VIP
 sin liquidar, uno retirado ni uno de un partido empezado. Sin BUFFER_API_KEY no hace nada. No responde a otras cuentas: X
 lo prohíbe y suspende.
 
-Si un jugador ya tuiteado es baja, void cita nuestro tuit para decirlo (22/12): Buffer no deja responder a un tuit propio.
+Si un jugador ya tuiteado es baja, x_replies.send_out cita nuestro tuit para decirlo (22/12): Buffer no deja responder a uno propio.
 """
 
 import base64
@@ -17,13 +19,15 @@ import logging
 import math
 import os
 import time as clock
-from datetime import UTC, datetime, time, timedelta
+from collections.abc import Callable
+from datetime import UTC, date, datetime, time, timedelta
 
 import httpx
 from sqlalchemy import select
 
+from bet321 import tracking
 from bet321.db import SessionLocal
-from bet321.models import AlertSent, Player, Team
+from bet321.models import AlertSent, Game, PickLog, Player, Team
 from bet321.notify import alerts, card, clips, discord, dossier, writer, x_replies
 
 log = logging.getLogger(__name__)
@@ -37,6 +41,8 @@ CREATE = "mutation($i: CreatePostInput!) { createPost(input: $i) { ... on PostAc
 LAST = "query($i: PostsInput!) { posts(first: 8, input: $i) { edges { node { text externalLink } } } }"
 TRY = 4  # solo se le pide a la IA en los primeros minutos de cada media hora: su cupo gratis es de 20 al día y lo usan los vídeos
 STORY = 190  # letras del principio, como mucho
+LEAD = timedelta(minutes=90)  # lo que sale un pick antes de un partido de la tarde
+HOUR = timedelta(hours=1)  # los partidos (o los tuits) con menos de esto entre ellos van juntos
 STATUS = "query($i: PostInput!) { post(input: $i) { status error { message } } }"
 
 
@@ -87,9 +93,9 @@ def _send(thread: list, **extra) -> None:
             return
 
 
-def void(name: str, text: str) -> bool:
-    """Dice en X que un jugador que ya tuiteamos no juega, citando su tuit. Si ese tuit ya está borrado no dice nada (True): suelto no
-    se entendería. False: no ha salido."""
+def quote(name: str, text: str) -> bool:
+    """Dice algo en X de un jugador que ya tuiteamos (que no juega, cómo acabó) citando su tuit. Si ese tuit ya está borrado no dice nada
+    (True): suelto no se entendería. False: no ha salido."""
     if not os.environ.get("BUFFER_API_KEY"):
         return False
     try:
@@ -102,7 +108,7 @@ def void(name: str, text: str) -> bool:
             _send([(text, [])], metadata={"twitter": {"retweet": {"id": tweet, "comment": text}}})
         return True
     except Exception:
-        log.exception("Void tweet failed")
+        log.exception("Quote tweet failed")
         return False
 
 
@@ -136,6 +142,44 @@ def night_facts(s, done: list) -> list[str]:
         short = lg.value - math.floor(lg.line) if lg.side == "under" else math.ceil(lg.line) - lg.value
         out.append(f"{x_replies.plain_name(s.get(Player, lg.player_id).name)}: dijimos {x_replies.pick_words(lg.stat, lg.side, lg.line)} e hizo {lg.value:g}. "
                    + ("Acertado." if lg.result == "win" else f"Fallado por {short:g}."))  # fmt: skip
+    return out
+
+
+RESULT = writer.VOICE + """
+Escribe CUATRO principios de tuit distintos sobre cómo ha acabado hoy el pronóstico de DATOS, que publicamos hace unas horas. El partido acaba de terminar: di «hoy», nunca «anoche».
+Debajo irá ya puesto si acertamos o fallamos: lo tuyo es contar el momento en que se decidió. Si salió mal, se dice sin excusas y con gracia; si salió bien, sin chulería.
+Fallamos nosotros, no el jugador: nada de «nos dejó tirados» ni «nos hundió». Di «nosotros» o «yo», nunca «vosotros».
+
+EL TONO (inventado: no copies ni la estructura ni las frases)
+«Un rebote. Nos faltó un rebote y el tío se fue a sentar.»
+«En el descanso llevaba 3 y yo ya estaba buscando excusas. Las guardo para otro día.»"""
+
+
+def result_facts(s, lg: PickLog, game: Game, now: datetime) -> list[str]:
+    n = clips.Night(s, now - LEAD)  # el que acaba pasada la medianoche también es de hoy
+    return night_facts(s, [lg]) + [f"{n.name(lg.player_id)}, hoy: {p}" for p in dossier._plays(n, {"game": game, "pid": lg.player_id})[:45]] + dossier._game(n, game)
+
+
+def results(s, now: datetime) -> list[tuple[str, str, str]]:
+    """[(jugador, texto, clave)] de los partidos de la tarde que ya han acabado y de los que tuiteamos un pick, para citarlo: uno por
+    partido, cuando están resueltos todos sus picks gratis. Los que acaban más tarde de la 1:30 van en el resumen de las 10:00."""
+    day = (now.astimezone(alerts.MADRID) - LEAD).date()
+    noon = datetime.combine(day, time(12), alerts.MADRID)
+    tweeted = [int(k.rsplit(":", 1)[1]) for k in s.scalars(select(AlertSent.key).where(AlertSent.key.like(f"buffer:racha:%:{day}:%")).order_by(AlertSent.id))]
+    rows = s.execute(select(PickLog, Game).join(Game, Game.id == PickLog.game_id).where(
+        PickLog.id.in_(tweeted), PickLog.result.in_(("win", "loss")), PickLog.value.is_not(None),
+        Game.start_time >= tracking._naive(noon), Game.start_time < tracking._naive(noon + timedelta(hours=12)))).all()  # fmt: skip
+    out = []
+    for lg, game in {g.id: (lg, g) for lg, g in sorted(rows, key=lambda r: tweeted.index(r[0].id))}.values():  # de cada partido, el último
+        free = list(s.scalars(select(PickLog).where(PickLog.game_id == game.id, PickLog.vip.is_not(True))))
+        if _seen(s, mark := f"buffer:acaba:{game.id}") or any(p.result is None for p in free):
+            continue
+        won, lost = (sum(p.result == r for p in free) for r in ("win", "loss"))
+        home, away = (clips.nick(s.get(Team, t)) for t in (game.home_team_id, game.away_team_id))
+        name = x_replies.plain_name(s.get(Player, lg.player_id).name)
+        tail = f"En el {home} - {away}: ✅ {won} · ❌ {lost}" if won + lost > 1 else "✅ Acertado" if won else "❌ Fallado"
+        first = _opening(lambda lg=lg, game=game: result_facts(s, lg, game, now), STORY, lg.stat in x_replies.SUMS, RESULT)
+        out.append((name, f"{first or f'{name} ha acabado con {lg.value:g} {x_replies._word(lg.stat, lg.value)}.'}\n\n{tail}", mark))
     return out
 
 
@@ -209,6 +253,18 @@ def streak(s, now: datetime):
 SLOTS = ((time(10), summary), (time(13, 30), streak), (time(19), streak), (time(22), streak))
 
 
+def slots(s, day: date) -> list[tuple[datetime, Callable]]:
+    """[(hora de Madrid, qué sale)]. Los días con partidos por la tarde sale un pick LEAD antes de cada uno (los que empiezan casi a la vez,
+    juntos) en lugar del de hora fija que le caiga al lado."""
+    tips = []
+    for t in x_replies.early_tips(s, day):
+        if not tips or t - tips[-1] > HOUR:
+            tips.append(t)
+    early = [t - LEAD for t in tips]
+    fixed = [(datetime.combine(day, at, alerts.MADRID), job) for at, job in SLOTS]
+    return sorted([(at, job) for at, job in fixed if job is summary or all(abs(at - e) > HOUR for e in early)] + [(e, streak) for e in early], key=lambda x: x[0])
+
+
 def _seen(s, key: str) -> bool:
     return s.scalar(select(AlertSent.id).where(AlertSent.key == key)) is not None
 
@@ -221,11 +277,11 @@ def publish(now: datetime | None = None) -> int:
     madrid, sent = now.astimezone(alerts.MADRID), 0
     url = os.environ.get("DISCORD_WEBHOOK_TWEETS_NBA")
     with SessionLocal() as s:
-        todo = []
-        for at, job in SLOTS:
-            slot = datetime.combine(madrid.date(), at, alerts.MADRID)
+        lost = lambda text, why: url and discord.send_one(url, {"content": f"⚠️ Este tuit no ha salido ({why}). Hay que ponerlo a mano:\n```\n{text}\n```"})
+        todo, today = [], slots(s, madrid.date())
+        for (at, job), (then, _) in zip(today, [*today[1:], (today[-1][0] + LATE, None)], strict=True):
             mark = f"buffer:{at:%H%M}:{madrid.date()}"
-            if slot <= madrid < slot + LATE and not _seen(s, mark) and (made := job(s, now)):
+            if at <= madrid < min(at + LATE, then) and not _seen(s, mark) and (made := job(s, now)):  # nunca dos a la vez
                 todo.append((made[0], [mark, *made[1]]))
         for thread, marks in todo:
             alerts._store(s, "BUFFER", marks)  # antes de publicar: mejor perder un tuit que repetirlo
@@ -233,8 +289,13 @@ def publish(now: datetime | None = None) -> int:
                 _send(thread)
             except Exception as e:
                 log.exception("Buffer post failed")
-                if url:
-                    discord.send_one(url, {"content": f"⚠️ Este tuit no ha salido ({str(e)[:200]}). Hay que ponerlo a mano:\n```\n{thread[0][0]}\n```"})
+                lost(thread[0][0], str(e)[:200])
                 continue
             sent += 1
+        for name, text, mark in results(s, now):
+            alerts._store(s, "BUFFER", [mark])
+            if quote(name, text):
+                sent += 1
+            else:
+                lost(text, f"es la cita del tuit de {name}")
     return sent

@@ -190,7 +190,8 @@ def pick_yesterday(s, now: datetime, captions: str) -> tuple[PickLog, Game] | No
 
 
 def pick_today(s, now: datetime, skip: set[int]) -> tuple[PickLog, Game, list[dict], int] | None:
-    return next((p for p in x_replies.best_picks(s, now) if p[0].player_id not in skip and p[1].start_time > _naive(now + AHEAD)), None)
+    found = [p for p in x_replies.best_picks(s, now) if p[0].player_id not in skip and p[1].start_time > _naive(now + AHEAD)]
+    return x_replies.soonest(found, now, timedelta(days=1))  # si hoy se juega por la tarde, de esos partidos
 
 
 def _guion(n: Night, kind: str, title: str, about: str, caption: str, beats: list[dict], found: list[tuple], **look) -> dict:
@@ -321,6 +322,14 @@ SLOTS = {
 }  # fmt: skip
 
 
+def slot_at(s, madrid: datetime) -> str | None:
+    """La franja de esta hora. Si hoy se juega por la tarde, la previa y la del jugador se cambian la hora: así llega antes del partido."""
+    hours = {k: v[:2] for k, v in SLOTS.items()}
+    if x_replies.early_tips(s, madrid.date()):
+        hours["previa"], hours["jugador"] = hours["jugador"], hours["previa"]
+    return next((k for k, (a, b) in hours.items() if a <= madrid.time() < b), None)
+
+
 def choose(n: Night, slot: str, used: dict[str, str]) -> dict | None:
     """El guion de esta franja: el formato que más lleva sin salir, entre los que hoy dan para un vídeo. `used`: {formato: último día}."""
     formats = SLOTS[slot][2]
@@ -352,10 +361,11 @@ def send(now: datetime | None = None) -> int:
     """Lanza el vídeo de la franja que toca, una vez. Solo en la nube (GITHUB_REPOSITORY)."""
     now = now or datetime.now(UTC)
     madrid, repo = now.astimezone(alerts.MADRID), os.environ.get("GITHUB_REPOSITORY")
-    slot = next((k for k, (a, b, _) in SLOTS.items() if a <= madrid.time() < b), None)
-    if not slot or not repo or not os.environ.get("BUFFER_API_KEY"):
+    if not repo or not os.environ.get("BUFFER_API_KEY"):
         return 0
     with SessionLocal() as s:
+        if not (slot := slot_at(s, madrid)):
+            return 0
         # tiktok:<día>:<franja>:<formato>:<jugadores>; hasta el 19/12/2026, tiktok:<día>:<jugador>:<pick>, siempre del enfadado (rage)
         done = [k.split(":") for k in s.scalars(select(AlertSent.key).where(AlertSent.key.like("tiktok:%")))]
         if any(k[1:3] == [f"{madrid.date()}", slot] for k in done):

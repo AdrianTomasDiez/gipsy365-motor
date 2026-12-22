@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from bet321.models import AlertSent, Player, Team
+from bet321.models import AlertSent, Game, PickLog, Player, Team
 from bet321.notify import alerts, buffer, discord, writer
 
 DAY = datetime(2026, 12, 18, tzinfo=UTC)
@@ -140,8 +140,8 @@ def test_create_sends_one_thread_with_its_images(monkeypatch):
     assert [t["text"] for t in i["metadata"]["twitter"]["thread"]] == ["uno", "dos"]
 
 
-def test_void_quotes_our_tweet_only_if_it_is_still_there(monkeypatch):
-    assert not buffer.void("Jabari Smith Jr.", "no juega")  # sin clave
+def test_quote_is_for_our_tweet_only_if_it_is_still_there(monkeypatch):
+    assert not buffer.quote("Jabari Smith Jr.", "no juega")  # sin clave
     monkeypatch.setenv("BUFFER_API_KEY", "clave")
     x = "https://x.com/1/status/"
     monkeypatch.setattr(buffer, "_last", lambda: [{"text": "Lo de Jabari Smith fue feo.\n\n✅ 6 aciertos · ❌ 7 fallos", "externalLink": x + "3"},
@@ -150,12 +150,78 @@ def test_void_quotes_our_tweet_only_if_it_is_still_there(monkeypatch):
     sent, status = [], [200]
     monkeypatch.setattr(buffer.httpx, "get", lambda url, params, **k: SimpleNamespace(status_code=status[0]))
     monkeypatch.setattr(buffer, "_send", lambda thread, metadata: sent.append((thread[0][0], metadata["twitter"]["retweet"]["id"])))
-    assert buffer.void("Jabari Smith Jr.", "no juega") and buffer.void("Nikola Vučević", "tampoco")
+    assert buffer.quote("Jabari Smith Jr.", "no juega") and buffer.quote("Nikola Vučević", "tampoco")
     assert sent == [("no juega", "2"), ("tampoco", "1")]
-    assert buffer.void("Dru Smith", "este sí") and sent.pop() == ("este sí", "0")  # hay otro Smith más nuevo
-    assert not buffer.void("Otro", "nada")  # no lo encuentra: que se entere el dueño
+    assert buffer.quote("Dru Smith", "este sí") and sent.pop() == ("este sí", "0")  # hay otro Smith más nuevo
+    assert not buffer.quote("Otro", "nada")  # no lo encuentra: que se entere el dueño
     status[0] = 404  # borrado: no hay nada que corregir
-    assert buffer.void("Jabari Smith Jr.", "no juega") and len(sent) == 2
+    assert buffer.quote("Jabari Smith Jr.", "no juega") and len(sent) == 2
     status[0] = 200
     monkeypatch.setattr(buffer, "_send", lambda *a, **k: 1 / 0)
-    assert not buffer.void("Jabari Smith Jr.", "no juega")
+    assert not buffer.quote("Jabari Smith Jr.", "no juega")
+
+
+XMAS = datetime(2026, 12, 25, tzinfo=UTC)
+
+
+def _christmas(session):
+    """Knicks - Spurs a las 18:00, Celtics - Heat a las 20:30 y otro a las 2:00, con un jugador en cada uno."""
+    names = ("New York Knicks", "San Antonio Spurs", "Boston Celtics", "Miami Heat")
+    session.add_all([Team(id=i, sport="nba", league="nba", name=n, short_name=n[:3]) for i, n in enumerate(names, 1)])
+    session.flush()
+    session.add_all([Player(id=10, team_id=2, name="Victor Wembanyama"), Player(id=11, team_id=1, name="Jalen Brunson"), Player(id=12, team_id=3, name="Jaylen Brown")])
+    for gid, home, away, hour in ((1, 1, 2, 17), (2, 3, 4, 19.5), (3, 1, 3, 25)):
+        session.add(Game(id=gid, sport="nba", league="nba", start_time=(XMAS + timedelta(hours=hour)).replace(tzinfo=None), home_team_id=home, away_team_id=away, status="scheduled"))
+    session.commit()
+
+
+def _log(i, pid, game, **kw):
+    base = {"key": f"k{i}", "sent_at": XMAS.replace(tzinfo=None), "sport": "nba", "market": "player_points", "stat": "pts", "side": "over", "line": 25.5,
+            "title": "t", "bet": "b", "bookmaker": "Paf", "price": 1.9, "prob": 0.6, "units": 1, "stake": 1}  # fmt: skip
+    return PickLog(id=i, player_id=pid, game_id=game, **base | kw)
+
+
+def test_picks_go_out_before_each_early_game(session):
+    _christmas(session)
+    hours = lambda day: [f"{at:%H:%M}" for at, job in buffer.slots(session, day) if job is buffer.streak]
+    assert hours(XMAS.date()) == ["13:30", "16:30", "19:00", "22:00"]
+    assert hours(DAY.date()) == ["13:30", "19:00", "22:00"]  # un día normal, como siempre
+    session.add(Game(id=4, sport="nba", league="nba", start_time=datetime(2026, 12, 25, 20), home_team_id=1, away_team_id=3, status="scheduled"))
+    session.commit()
+    assert hours(XMAS.date()) == ["13:30", "16:30", "19:00", "22:00"]  # a las 21:00: va con el de las 20:30
+
+
+def test_a_late_tweet_never_meets_the_next_one(session, monkeypatch, out):
+    _christmas(session)
+    asked = []
+    monkeypatch.setattr(buffer, "streak", lambda s, now: asked.append(now) or None)
+    monkeypatch.setattr(buffer, "SLOTS", tuple((at, buffer.streak if job is not buffer.summary else job) for at, job in buffer.SLOTS))
+    for minutes in range(0, 12 * 60, 30):
+        before = len(asked)
+        buffer.publish(XMAS + timedelta(hours=11, minutes=minutes))
+        assert len(asked) - before <= 1
+
+
+def test_how_a_tweeted_pick_ended_is_told_once_quoting_it(session, monkeypatch, out):
+    _christmas(session)
+    told, asked = [], []
+    monkeypatch.setattr(buffer, "quote", lambda name, text: told.append((name, text)) or len(told) < 3)
+    monkeypatch.setattr(buffer, "_opening", lambda gather, room, total, task: asked.append(task) or "")
+    session.add_all([_log(1, 10, 1, result="loss", value=22), _log(2, 11, 1), _log(3, 11, 1, vip=True), _log(4, 12, 2, result="win", value=31), _log(5, 12, 3, result="win", value=30)])
+    session.add_all([AlertSent(key=f"buffer:racha:{p}:2026-12-25:{i}", channel="BUFFER", sent_at=XMAS) for p, i in ((10, 1), (12, 5))])
+    session.commit()
+    monkeypatch.setattr(buffer, "slots", lambda s, day: [(XMAS, None)])
+    at = XMAS + timedelta(hours=20)  # 21:00 en Madrid
+    assert buffer.publish(at) == 0 and not told  # falta un pick de ese partido; el otro es de madrugada
+    session.get(PickLog, 2).result = "win"
+    session.commit()
+    assert buffer.publish(at) == 1 and buffer.publish(at) == 0
+    assert told == [("Victor Wembanyama", "Victor Wembanyama ha acabado con 22 puntos.\n\nEn el Knicks - Spurs: ✅ 1 · ❌ 1")] and asked == [buffer.RESULT]
+    session.add(AlertSent(key="buffer:racha:12:2026-12-25:4", channel="BUFFER", sent_at=XMAS))
+    session.commit()
+    monkeypatch.setattr(buffer, "_opening", lambda *a: "Iba con 12 al descanso.")
+    assert buffer.publish(XMAS + timedelta(hours=24)) == 1 and told[1] == ("Jaylen Brown", "Iba con 12 al descanso.\n\n✅ Acertado")  # a la 1:00 aún es hoy
+    session.query(AlertSent).filter(AlertSent.key.like("buffer:acaba:%")).delete()
+    session.commit()
+    assert buffer.publish(XMAS + timedelta(hours=33)) == 0 and len(told) == 2  # por la mañana lo cuenta el resumen
+    assert buffer.publish(at) == 0 and "Hay que ponerlo a mano" in out["notices"][0] and len(told) == 4

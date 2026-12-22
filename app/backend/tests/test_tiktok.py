@@ -227,3 +227,11 @@ def test_real_formats_never_say_what_tiktok_forbids():
         assert all(f.__doc__ and rest >= 1 for f, rest in formats.items() if f is not clips.recap and f not in (clips.awards, clips.top_five))
     for line in [*tiktok.WEB_LINES, tiktok.WEB_TEXT, *tiktok.WEB["rows"], *(w for a in clips.AWARDS for w in a[2:5])]:
         assert not tiktok.BANNED.search(line)
+
+
+def test_with_early_games_the_prediction_comes_before_them(cloud):
+    s, calls = cloud[0], cloud[4]
+    s.add(Game(id=3, sport="nba", league="nba", start_time=datetime(2026, 12, 25, 17), home_team_id=1, away_team_id=2, status="scheduled"))
+    s.commit()
+    assert [tiktok.send(_at(h, 31, day=25)) for h in (14, 18, 21)] == [1, 1, 1]
+    assert [json.loads(b["inputs"]["guion"])["format"] for _, b in calls] == ["previa1", "dato1", "jugador1"]

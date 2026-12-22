@@ -31,6 +31,7 @@ log = logging.getLogger(__name__)
 
 NBA_CLEAN = time(19, 0)  # el usuario: los hilos de la NBA de anoche se ven hasta las 19:00, antes de la jornada nueva
 ROSTERS = time(18, 0)  # el usuario: mirar los traspasos cada día antes de la noche; también en MORNING
+BEFORE = timedelta(hours=2)  # si hoy se juega por la tarde, esas dos cosas se hacen este rato antes del primer partido
 MORNING = time(5, 0)  # hora de Madrid: el fútbol de ayer ya acabó; antes del primer resumen diario de la semana
 AHEAD = timedelta(minutes=5)  # se actualiza en una pasada de los 5 min antes de la franja (una sola: cloud:slot)
 LATE = timedelta(minutes=15)  # o en la primera después, si GitHub se retrasó
@@ -56,6 +57,11 @@ def _oddspapi_books(day, slots: int, trial_done: bool) -> list[str]:
 def _done(key: str) -> bool:
     with SessionLocal() as s:
         return s.scalar(select(AlertSent.id).where(AlertSent.key == key)) is not None
+
+
+def _is_time(madrid: datetime, at: time) -> bool:
+    with SessionLocal() as s:
+        return x_replies.is_time(s, madrid, at, BEFORE)
 
 
 def _mark(key: str) -> None:
@@ -270,10 +276,10 @@ def tick(now: datetime | None = None) -> list[str]:
     elif settle_now(now):
         did.append("liquidar")
     sch._step(alerts.post_daily_history, now)  # el resumen de cada jornada, en cuanto acaba
-    if madrid.time() >= NBA_CLEAN and not _done(clean := f"cloud:forum-nba:{madrid.date()}"):
+    if not _done(clean := f"cloud:forum-nba:{madrid.date()}") and _is_time(madrid, NBA_CLEAN):
         sch._step(alerts.clean_forum, now, "nba")
         _mark(clean)
-    if madrid.time() >= ROSTERS and not _done(rosters := f"cloud:rosters:{madrid.date()}"):
+    if not _done(rosters := f"cloud:rosters:{madrid.date()}") and _is_time(madrid, ROSTERS):
         sch._step(espn_nba.sync_rosters)
         _mark(rosters)
     due = [(at, sports) for at, sports in _slots(now) if now - LATE <= at < now + AHEAD
@@ -313,7 +319,7 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(x_answers.send)  # otra vez, por si ha mandado un tuit mientras tanto
     sch._step(x_replies.send_guide)  # 📋 y la guía diaria para responder en X
     sch._step(alerts.safe_send_alerts)  # picks nuevos en cada pasada (los de Bet365, Betway o bwin, confirmados con OddsPapi)
-    sch._step(buffer.publish, now)  # tuits con Buffer: resumen y tres picks al día (sin BUFFER_API_KEY, nada)
+    sch._step(buffer.publish, now)  # tuits con Buffer: resumen, picks y cómo acaban los de la tarde (sin BUFFER_API_KEY, nada)
     sch._step(tg_channel.publish, now)  # Telegram gratis: a las 10:00 los resultados de ayer y a las 14:00 el pick del día
     sch._step(tiktok.send, now)  # 🎬 y el vídeo del día para TikTok: lo hace otro workflow y lo publica el dueño
     sch._step(tiktok.clean, now)  # y fuera de su canal los publicados y los caducados

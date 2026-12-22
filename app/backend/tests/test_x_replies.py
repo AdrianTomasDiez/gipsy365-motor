@@ -167,7 +167,7 @@ def test_guide_waits_for_picks_until_nine(monkeypatch):
 def test_tweeted_player_out_is_told_once_on_x_and_not_picked_again(monkeypatch):
     *_, sent, _ = _setup(monkeypatch, _log(1, 12, line=19.5), _log(2, 13, line=15.5), _log(3, 10, line=19.5))
     said, ok = [], [False, True]
-    monkeypatch.setattr(buffer, "void", lambda name, text: said.append(text) or ok[len(said) - 1])
+    monkeypatch.setattr(buffer, "quote", lambda name, text: said.append(text) or ok[len(said) - 1])
     with SessionLocal() as s:
         # tuiteados: Mild (1) y Warm (2); Hot (3) no
         s.add_all([AlertSent(key=k, channel="BUFFER", sent_at=NOW) for k in ("buffer:racha:12:2026-12-13:1", "buffer:racha:13:2026-12-13:2", "buffer:racha:10:2026-12-01")])
@@ -199,3 +199,17 @@ def test_a_traded_player_is_not_picked(monkeypatch):
         s.get(Player, 12).team_id = 3
         s.commit()
         assert [lg.id for lg, _ in x_replies.live_picks(s, NOW)] == [2]
+
+
+def test_the_pick_of_an_early_game_goes_first_and_the_guide_moves(monkeypatch):
+    *_, sent, _ = _setup(monkeypatch, _log(1, 12, line=19.5), _log(2, 13, line=15.5, prob=0.5))
+    with SessionLocal() as s:
+        pick = lambda hour: x_replies.pick_streak(s, NOW.replace(hour=hour), set())[0].id
+        s.add(Game(id=89, sport="nba", league="nba", start_time=datetime(2026, 12, 13, 17), home_team_id=2, away_team_id=1, status="scheduled"))  # 18:00
+        s.flush()
+        s.get(PickLog, 2).game_id = 89
+        s.commit()
+        assert [pick(h) for h in (12, 15, 16, 17)] == [1, 1, 2, 1]  # de lejos, el mejor; a punto de empezar, el suyo; empezado, ya no
+        assert [f"{t:%H:%M}" for t in x_replies.early_tips(s, NOW.date())] == ["18:00"]
+        assert not x_replies.early_tips(s, NOW.date() - timedelta(days=1))
+    assert x_replies.send_guide(NOW.replace(hour=14)) == 0 and x_replies.send_guide(NOW.replace(hour=15)) == 1  # 16:00, y no a las 19:00
