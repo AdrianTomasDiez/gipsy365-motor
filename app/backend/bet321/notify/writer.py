@@ -23,12 +23,13 @@ SCORED = re.compile(r"\b(?:met[eií]|anot|encest)\w*\D{0,12}\d+(?!\d|,\d| punto)
 UNITS = re.compile(r"\d+(?:,\d+)? (?:punto|rebote|asistencia|triple|minuto)")
 # un número en letra se le escaparía a `wrong`; «uno» y «una» son también formas de hablar
 SPELLED = re.compile(r"\b(dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|veint\w+|treinta|mitad|doble|triple de)\b", re.I)
-BANNED = re.compile(r"apuest|apost|segur[ao]s?\b|fij[ao]s?\b|gratis|garantiza|dinero|regal|brutal|increíble|épic|bestia|#|https?:|@|[<>*_\[\]\n]", re.I)
+BANNED = re.compile(r"apuest|apost|segur[ao]s?\b|fij[ao]s?\b|gratis|garantiza|pron[oó]stic|dinero|regal|brutal|increíble|épic|bestia|#|https?:|@|[<>*_\[\]\n]", re.I)
 
 VOICE = """Escribes los tuits de una cuenta española de NBA. La lleva un chaval que se queda despierto viendo los partidos y luego lo cuenta como en un bar.
 
 UN DATO NO ES UNA HISTORIA. «Lo ha cumplido en 9 de 10», «promedia 4,6» o «viene fino» le dan igual a todo el mundo.
 Una historia es una persona a la que le pasa algo: lo pasa mal, se la juega, vuelve, la lía, se desquita, se queda a un tiro.
+UNA LISTA DE JUGADAS TAMPOCO. «Falló tiros, perdió un balón y luego robó» es un acta. Quédate con un solo momento y di por qué importa: qué le costó, qué cambió o qué te hizo gracia.
 
 CÓMO
 - Frases cortísimas, de las que se leen de un golpe. La primera engancha sin contarlo todo; la última remata.
@@ -49,7 +50,8 @@ EL TONO (de otros jugadores, inventado: no uses sus frases ni su estructura)
 «Sí, el martes la lió. Yo también lo vi. Y el jueves volvió a ser él.»"""
 NIGHT = VOICE + """
 Escribe CUATRO principios de tuit distintos sobre cómo nos fue anoche con los pronósticos de DATOS. Debajo irán ya puestos los aciertos, los fallos y el balance: no los repitas.
-Cuenta la noche por un solo pronóstico: el que se escapó por uno, el que nadie veía, el que nos hundió. Si fue mala, se dice sin excusas y con gracia; si fue buena, sin chulería.
+Cuenta la noche por un solo pronóstico: el que se escapó por uno, el que nadie veía, en el que más nos equivocamos. Si fue mala, se dice sin excusas y con gracia; si fue buena, sin chulería.
+Fallamos nosotros, no el jugador: nada de «nos dejó tirados» ni «nos hundió».
 Di «nosotros» o «yo», nunca «vosotros».
 
 EL TONO (inventado: no copies ni la estructura ni las frases)
@@ -57,7 +59,7 @@ EL TONO (inventado: no copies ni la estructura ni las frases)
 «Noche para apagar el móvil. Menos mal que alguien defendió.»"""
 CHECK = """Te doy DATOS ciertos y unas FRASES numeradas. Para cada una, di en `cierta` si todo lo que afirma como hecho sale de los datos (número, partido, rival, orden, cuándo fue y si es casa o fuera).
 Las opiniones y bromas de quien escribe valen. Si algo está inventado, exagerado, es de otro partido o llama reciente («hace poco», «el otro día») a lo de hace más de 10 días, `cierta` es false; si le falta una tilde, tiene una falta o no se entiende, también.
-En `gancho`, del 1 al 10: 9 o 10 si cuenta algo que le pasó a alguien y dan ganas de seguir; 5 o menos si es una estadística contada, si suena a anuncio o a robot, o si la podría decir cualquiera de cualquier jugador."""
+En `gancho`, del 1 al 10: 9 o 10 si cuenta algo que le pasó a alguien y dan ganas de seguir; 5 o menos si es una estadística contada o una lista de jugadas, si suena a anuncio o a robot, o si la podría decir cualquiera de cualquier jugador."""
 
 
 def _plain(text: str) -> str:

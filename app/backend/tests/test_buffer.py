@@ -75,7 +75,8 @@ def test_writer_only_lets_true_and_clean_lines_through(monkeypatch):
     fine = "Contra Philadelphia se fue a 37 entre todo, y eso no pasa cada noche."
     assert not writer.wrong(fine, facts, True)
     for bad in ("Contra Philadelphia metió 37, y eso no pasa cada noche.", "Contra Philadelphia se fue a 38 entre todo, y no repite.", "El otro día contra Boston se fue a 37 entre todo.",
-                "Esta es segura: contra Philadelphia se fue a 37.", "Lleva cuatro partidos seguidos quedándose muy corto.", "Corto."):  # fmt: skip
+                "Esta es segura: contra Philadelphia se fue a 37.", "Lleva cuatro partidos seguidos quedándose muy corto.", "Corto.",
+                "Contra Philadelphia la lió. Pronóstico: menos de lo que crees."):  # fmt: skip
         assert writer.wrong(bad, facts, True), bad
     assert writer.opening([facts]) == ""  # sin clave
     monkeypatch.setenv("GEMINI_API_KEY", "x")
