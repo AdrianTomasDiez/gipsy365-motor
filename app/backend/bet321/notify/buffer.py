@@ -1,11 +1,11 @@
 """Tuits de @Gipsy365 con Buffer (plan gratis; publicar por la API de X es de pago). Hora de Madrid:
 
 - 10:00 resumen de la noche (el mismo de #historial, gane o pierda) y cuántos picks gratis había solo en la web y en Telegram;
-- 13:30, 19:00 y 22:00, un pick gratis cada vez: el que más viene cumpliendo, con su cuota y su casa. La frase con la que abre la
-  escribe una IA con los datos de ese jugador (writer.py); si no puede, sale la de siempre (x_replies.streak_text).
+- 13:30, 19:00 y 22:00, un pick gratis cada vez: el que más viene cumpliendo, con su cuota y su casa.
 
-Los demás picks no se tuitean: están en la web y en el Telegram. Los enlaces van en una respuesta, solo en el resumen y en el pick
-de las 19:00: X no deja publicar tuits automáticos casi iguales, y con cuatro al día lo eran. Nunca sale un pick VIP
+Los dos empiezan contando algo que pasó, escrito por una IA con los datos (writer.py). Si no le sale nada bueno, el pick no se
+tuitea: el 22/12 el usuario borró de X los de plantilla y las respuestas con los enlaces, porque eran todos iguales. Los enlaces
+están en la biografía y en el tuit fijado. Los demás picks están en la web y en el Telegram. Nunca sale un pick VIP
 sin liquidar, uno retirado ni uno de un partido empezado. Sin BUFFER_API_KEY no hace nada. No responde a otras cuentas: X
 lo prohíbe y suspende.
 
@@ -14,6 +14,7 @@ Si un jugador ya tuiteado es baja, void cita nuestro tuit para decirlo (22/12): 
 
 import base64
 import logging
+import math
 import os
 import time as clock
 from datetime import UTC, datetime, time, timedelta
@@ -23,7 +24,7 @@ from sqlalchemy import select
 
 from bet321.db import SessionLocal
 from bet321.models import AlertSent, Player, Team
-from bet321.notify import alerts, card, discord, telegram, writer, x_replies
+from bet321.notify import alerts, card, clips, discord, dossier, writer, x_replies
 
 log = logging.getLogger(__name__)
 
@@ -32,11 +33,10 @@ ORG, X_CHANNEL = "6b258ac0ab2e8fa577fab6d7", "6b258b54b77058c04015b208"  # no so
 LATE = timedelta(hours=2)  # si a su hora aún no hay nada que contar, se espera hasta 2 h
 OEMBED = "https://publish.x.com/oembed"
 X_IMAGES = 4  # las que deja X por tuit
-# lo de antes lleva el día o el jugador: X rechaza dos tuits con el mismo texto
-LINKS = f":\n🌐 {telegram.WEB_URL}\n📲 https://t.me/Gipsy365\n\n+18 · Juega con responsabilidad"
 CREATE = "mutation($i: CreatePostInput!) { createPost(input: $i) { ... on PostActionSuccess { post { id } } ... on MutationError { message } } }"
 LAST = "query($i: PostsInput!) { posts(first: 8, input: $i) { edges { node { text externalLink } } } }"
-LINK_AT = 19  # la hora del pick que lleva los enlaces debajo
+TRY = 4  # solo se le pide a la IA en los primeros minutos de cada media hora: su cupo gratis es de 20 al día y lo usan los vídeos
+STORY = 190  # letras del principio, como mucho
 STATUS = "query($i: PostInput!) { post(input: $i) { status error { message } } }"
 
 
@@ -95,7 +95,7 @@ def void(name: str, text: str) -> bool:
     try:
         full, plain = x_replies.plain_name(name), lambda t: x_replies.plain_name(t["text"])
         tweets = sorted(_last(), key=lambda t: full not in plain(t))  # delante, los que llevan el nombre entero: hay apellidos repetidos
-        link = next(t["externalLink"] for t in tweets if full.split()[-1] in plain(t) and not t["text"].startswith("📊"))  # 📊: el resumen
+        link = next(t["externalLink"] for t in tweets if full.split()[-1] in plain(t) and "✅" not in t["text"])  # ✅: el resumen
         tweet = link.rsplit("/", 1)[1]
         # Buffer sigue listando los borrados; esto es de X, gratis y sin clave
         if httpx.get(OEMBED, params={"url": f"https://x.com/Gipsy365/status/{tweet}"}, follow_redirects=True, timeout=30).status_code != 404:
@@ -119,11 +119,34 @@ def summary(s, now: datetime):
     here = {int(k.rsplit(":", 1)[1]) for k in s.scalars(select(AlertSent.key).where(AlertSent.key.like("buffer:racha:%:%:%")))}
     free = [lg for lg in done if not lg.vip]
     seen = sum(lg.id in here for lg in free)
+    text = text.partition("\n\n#")[0]
     if seen and len(free) > seen:
-        head, tags, rest = text.partition("\n\n#")
-        more = f"{head}\n\n👀 Aquí viste {seen}. Había {len(free) - seen} gratis más en la web y en Telegram 👇{tags}{rest}"
-        text = more if discord.tweet_len(more) <= discord.TWEET_MAX else text
-    return [(text, images), (f"Los picks de esta noche ({day:%d/%m}), gratis y en cuanto salen{LINKS}", [])], []
+        text += f"\n\n👀 Aquí viste {seen}. Había {len(free) - seen} gratis más en la web y en Telegram"
+    title, _, numbers = text.partition("\n\n")
+    first = _opening(lambda: night_facts(s, done), discord.TWEET_MAX - discord.tweet_len(numbers) - 2, task=writer.NIGHT)
+    return [(f"{first or title}\n\n{numbers}", images)], []
+
+
+def night_facts(s, done: list) -> list[str]:
+    """Cómo acabó cada pick de jugador de la noche, para que la IA cuente uno."""
+    out = []
+    for lg in done:
+        if lg.sport != "nba" or not lg.player_id or lg.value is None or lg.result not in ("win", "loss"):
+            continue
+        short = lg.value - math.floor(lg.line) if lg.side == "under" else math.ceil(lg.line) - lg.value
+        out.append(f"{x_replies.plain_name(s.get(Player, lg.player_id).name)}: dijimos {x_replies.pick_words(lg.stat, lg.side, lg.line)} e hizo {lg.value:g}. "
+                   + ("Acertado." if lg.result == "win" else f"Fallado por {short:g}."))  # fmt: skip
+    return out
+
+
+def _opening(gather, room: int, total: bool = False, task: str = writer.PICK) -> str:
+    """El principio del tuit con los datos que da `gather()`, o "" si algo falla: sin él, el resto sigue."""
+    try:
+        last = [t["text"].split("\n")[0] for t in _last()]
+        return writer.opening(facts, last, total, min(room, STORY), task) if (facts := gather()) else ""
+    except Exception:
+        log.exception("Tweet opening failed")
+        return ""
 
 
 def pick_facts(s, found: tuple, player: Player, now: datetime) -> list[str]:
@@ -156,24 +179,17 @@ def pick_facts(s, found: tuple, player: Player, now: datetime) -> list[str]:
     return out
 
 
-def _pick_text(s, found: tuple, player: Player, rival: str, price: str, now: datetime) -> str:
-    lg, game, _, hits = found
-    when = x_replies.when_of(game)
-    usual = x_replies.streak_text(player.name, lg.stat, lg.side, lg.line, hits, rival, when, price)
-    try:
-        last = [t["text"].split("\n")[0] for t in _last()]
-        first = writer.opening(pick_facts(s, found, player, now), last, lg.stat in x_replies.SUMS)
-    except Exception:  # sin la frase de la IA el tuit sale igual
-        log.exception("Tweet opening failed")
-        first = ""
-    if not first:
-        return usual
-    words = x_replies.pick_words(lg.stat, lg.side, lg.line)
-    text = f"{first}\n\n🎯 {x_replies.plain_name(player.name)}, {words}\n💰 Cuota {price}\n\n{when.capitalize()}, contra {rival} · +18"
-    return text if discord.tweet_len(text) <= discord.TWEET_MAX - 25 else usual  # 25: los hashtags
+def story_facts(s, found: tuple, player: Player, now: datetime) -> list[str]:
+    """pick_facts y lo que pasó en sus partidos, jugada a jugada: de ahí salen las historias."""
+    n = clips.Night(s, now)
+    r = n.logs[player.id][0]
+    plays = [f"{n.name(player.id)}, {dossier._when(n, r['night'])}: {p}" for p in dossier._plays(n, r)[:45]]
+    return pick_facts(s, found, player, now) + dossier.build(n, {"players": [player.id], "start": True})["facts"] + plays + dossier._game(n, r["game"])
 
 
 def streak(s, now: datetime):
+    if now.minute % 30 >= TRY:
+        return None
     today = now.astimezone(alerts.MADRID).date()
     days = {f"{today - timedelta(days=i)}" for i in range(x_replies.STREAK_REPEAT_DAYS)}
     keys = [k.split(":") for k in s.scalars(select(AlertSent.key).where(AlertSent.key.like("buffer:racha:%")))]
@@ -182,21 +198,12 @@ def streak(s, now: datetime):
     lg, game, games, hits = found
     player = s.get(Player, lg.player_id)
     rival = s.get(Team, game.away_team_id if game.home_team_id == player.team_id else game.home_team_id).name
-    team = s.get(Team, player.team_id).name.split()[-1]
-    bet, price = (player.name, lg.stat, lg.side, lg.line), x_replies.price_words(s, lg, now)
-    text = _pick_text(s, found, player, rival, price, now) + f"\n\n#NBA #{team}"
-    png, mark = x_replies._pick_card(s, lg, game, games, price=price), [f"buffer:racha:{player.id}:{today}:{lg.id}"]
-    tweet = (text, [("racha.png", png)] if png else [])
-    if now.astimezone(alerts.MADRID).hour not in range(LINK_AT, LINK_AT + 2):
-        return [tweet], mark
-    vals = [(g["opponent"]["id"], card.stat_value(g["stats"], lg.stat)) for g in games]
-    why = x_replies.streak_detail(*bet, [v for _, v in vals], [v for t, v in vals if t in (game.home_team_id, game.away_team_id)], rival)
-    others = len(x_replies.live_picks(s, now)) - 1
-    more = f"{others} picks gratis más" if others > 1 else "otro pick gratis" if others else "más picks gratis en cuanto salgan"
-    link = f"Aparte de {x_replies.plain_name(player.name).split()[-1]}, hoy hay {more} ({today:%d/%m}){LINKS}"
-    if why and discord.tweet_len(f"{why}\n\n{link}") <= discord.TWEET_MAX:
-        link = f"{why}\n\n{link}"
-    return [tweet, (link, [])], mark
+    price = x_replies.price_words(s, lg, now)
+    pick = f"🎯 {x_replies.plain_name(player.name)}, {x_replies.pick_words(lg.stat, lg.side, lg.line)}\n💰 {price}\n\n{x_replies.when_of(game).capitalize()}, contra {rival} · +18"
+    if not (first := _opening(lambda: story_facts(s, found, player, now), discord.TWEET_MAX - discord.tweet_len(pick) - 2, lg.stat in x_replies.SUMS)):
+        return None
+    png = x_replies._pick_card(s, lg, game, games, price=price)
+    return [(f"{first}\n\n{pick}", [("racha.png", png)] if png else [])], [f"buffer:racha:{player.id}:{today}:{lg.id}"]
 
 
 SLOTS = ((time(10), summary), (time(13, 30), streak), (time(19), streak), (time(22), streak))

@@ -118,12 +118,6 @@ def test_streak_of_the_day_is_the_pick_that_hits_the_most(monkeypatch):
         assert x_replies._pick_card(s, lg, game, games)[1:4] == b"PNG" and facts[0]["big"] == "+19,5"
         assert x_replies.pick_streak(s, NOW, {12})[0].id == 2
         assert x_replies.pick_streak(s, NOW, {12, 13}) is None  # Cold cumple 5 de 10 y el VIP no cuenta
-    assert x_replies.streak_text("Goga Bitadze", "pts", "under", 10.5, 9, "Nets", "esta noche", "1,73 en Paf") == (
-        "🔥 Goga Bitadze no ha pasado de 10 puntos en 9 de sus últimos 10 partidos.\n\n"
-        "🎯 Pick: menos de 10,5 puntos\n💰 Cuota 1,73 en Paf\n\nEsta noche, contra Nets · +18")
-    long = x_replies.streak_text("Shai Gilgeous-Alexander", "pra", "over", 44.5, 8, "Minnesota Timberwolves", "esta noche", "1,73 en Casino Barcelona")
-    assert discord.tweet_len(long + "\n\n#NBA #Timberwolves") <= discord.TWEET_MAX and "🎯 Pick: más de 44,5 entre puntos, rebotes" in long
-    assert "ha llegado a 8 rebotes en sus últimos 10 partidos" in x_replies.streak_text("X", "reb", "over", 7.5, 10, "Y", "hoy", "2,00 en Paf")
 
 
 def test_streak_detail_only_says_what_backs_the_pick():

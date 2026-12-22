@@ -319,13 +319,6 @@ def pick_streak(s, now: datetime, recent: set[int]) -> tuple[PickLog, Game, list
     return next((p for p in best_picks(s, now) if p[0].player_id not in recent), None)
 
 
-def streak_text(name: str, stat: str, side: str, line: float, hits: int, rival: str, when: str, price: str) -> str:
-    much, _ = _amount(stat, side, line)
-    span = f"{hits} de sus últimos {STREAK_OF} partidos" if hits < STREAK_OF else f"sus últimos {STREAK_OF} partidos"
-    did = f"no ha pasado de {much}" if side == "under" else f"ha llegado a {much}"
-    return f"🔥 {name} {did} en {span}.\n\n🎯 Pick: {pick_words(stat, side, line)}\n💰 Cuota {price}\n\n{when.capitalize()}, contra {rival} · +18"
-
-
 def streak_detail(name: str, stat: str, side: str, line: float, season: list[float], versus: list[float], rival: str) -> str:
     """Más razones para el pick (solo las que lo apoyan): su media y lo que hizo la última vez contra ese rival. Puede ser ""."""
     avg = _mean(season)

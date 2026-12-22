@@ -42,32 +42,30 @@ def picks(session, monkeypatch):
     monkeypatch.setattr(buffer.x_replies, "live_picks", lambda s, now: [None] * 12)
     monkeypatch.setattr(buffer.x_replies, "_pick_card", lambda *a, **k: b"P")
     monkeypatch.setattr(buffer.x_replies.tracking, "price_now", lambda *a: 1.85)
+    monkeypatch.setattr(buffer, "story_facts", lambda *a: ["datos"])
+    monkeypatch.setattr(buffer, "_gql", lambda q, **k: {"edges": [{"node": {"text": "El de ayer\n\nresto"}}]})
+    monkeypatch.setattr(writer, "opening", lambda *a: "Contra estos mismos cogió 9.")
     return seen
 
 
 def test_one_pick_at_each_hour_without_repeating_the_player(session, out, picks):
     assert buffer.publish(HALF_PAST_ONE - timedelta(minutes=5)) == 0
     assert buffer.publish(HALF_PAST_ONE) == 1 and buffer.publish(HALF_PAST_ONE + timedelta(minutes=2)) == 0
-    (tweet,) = out["threads"][0]  # los enlaces, solo debajo del de las 19:00
-    assert tweet == (
-        "🔥 Cedric Coward ha llegado a 7 rebotes en 8 de sus últimos 10 partidos.\n\n🎯 Pick: más de 6,5 rebotes\n💰 Cuota 1,85 en Paf\n\nEsta noche, contra Houston Rockets · +18\n\n#NBA #Grizzlies",
-        [("racha.png", b"P")])
+    (tweet,) = out["threads"][0]  # uno solo: sin respuesta con enlaces
+    assert tweet == ("Contra estos mismos cogió 9.\n\n🎯 Cedric Coward, más de 6,5 rebotes\n💰 1,85 en Paf\n\nEsta noche, contra Houston Rockets · +18", [("racha.png", b"P")])
     assert buffer.publish(HALF_PAST_ONE + timedelta(hours=3)) == 0  # entre horas, nada
-    assert buffer.publish(SEVEN + timedelta(minutes=40)) == 1 and "Ja Morant" in out["threads"][1][0][0]  # los picks salieron tarde y aún vale
-    assert out["threads"][1][1][0] == ("Morant promedia 8,5 rebotes esta temporada y la última vez contra Houston Rockets hizo 9.\n\n"
-                                       "Aparte de Morant, hoy hay 11 picks gratis más (18/12):\n🌐 https://gipsy365.com\n📲 https://t.me/Gipsy365\n\n"
-                                       "+18 · Juega con responsabilidad")  # fmt: skip
+    assert buffer.publish(SEVEN + timedelta(minutes=31)) == 1 and "Ja Morant" in out["threads"][1][0][0]  # los picks salieron tarde y aún vale
     assert buffer.publish(LATE) == 0 and picks[-1] == {10, 11}  # ya no queda otro jugador
 
 
-def test_the_ai_opens_the_tweet_and_the_code_writes_the_pick(session, monkeypatch, out, picks):
-    monkeypatch.setattr(buffer, "pick_facts", lambda *a: ["datos"])
-    monkeypatch.setattr(buffer, "_gql", lambda q, **k: {"edges": [{"node": {"text": "El de ayer\n\nresto"}}]})
+def test_no_story_no_tweet_and_the_ai_is_asked_twice_an_hour(session, monkeypatch, out, picks):
     asked = []
-    monkeypatch.setattr(writer, "opening", lambda *a: asked.append(a) or "Contra estos mismos cogió 9.")
-    assert buffer.publish(HALF_PAST_ONE) == 1 and asked == [(["datos"], ["El de ayer"], False)]
-    assert out["threads"][0][0][0] == ("Contra estos mismos cogió 9.\n\n🎯 Cedric Coward, más de 6,5 rebotes\n💰 Cuota 1,85 en Paf\n\n"
-                                       "Esta noche, contra Houston Rockets · +18\n\n#NBA #Grizzlies")  # fmt: skip
+    monkeypatch.setattr(writer, "opening", lambda *a: asked.append(a) or "")
+    assert [buffer.publish(HALF_PAST_ONE + timedelta(minutes=m)) for m in (0, 5, 29, 30)] == [0] * 4 and not out["threads"]
+    assert [(facts, before, task) for facts, before, _, _, task in asked] == [(["datos"], ["El de ayer"], writer.PICK)] * 2
+    assert all(room + 2 + 93 <= discord.TWEET_MAX for *_, room, _ in asked)  # debajo van 93 letras de pick
+    monkeypatch.setattr(buffer, "story_facts", lambda *a: 1 / 0)
+    assert buffer.publish(HALF_PAST_ONE + timedelta(hours=1)) == 0  # sin datos, tampoco; y no se cae
 
 
 def test_writer_only_lets_true_and_clean_lines_through(monkeypatch):
@@ -82,9 +80,11 @@ def test_writer_only_lets_true_and_clean_lines_through(monkeypatch):
     assert writer.opening([facts]) == ""  # sin clave
     monkeypatch.setenv("GEMINI_API_KEY", "x")
     said = {"frase": [{"frase": "Contra Philadelphia se fue a 99 entre todo, menuda noche."}, {"frase": fine}, {"frase": "Viene de una noche rara contra Philadelphia, ojo."}],
-            "numero": [{"numero": 0, "cierta": False, "gancho": 9}, {"numero": 1, "cierta": True, "gancho": 5}]}  # fmt: skip
+            "numero": [{"numero": 0, "cierta": False, "gancho": 9}, {"numero": 1, "cierta": True, "gancho": 7}]}  # fmt: skip
     monkeypatch.setattr(writer, "_ask", lambda model, prompt, heat, item: said[next(iter(item))])
     assert writer.opening([facts]) == "Viene de una noche rara contra Philadelphia, ojo."
+    said["numero"][1]["gancho"] = 6
+    assert writer.opening([facts]) == ""  # cierta, pero sosa
 
 
 def test_silent_without_key(session, monkeypatch, out, picks):
@@ -102,17 +102,31 @@ def test_a_failure_is_told_and_not_repeated(session, monkeypatch, out, picks):
 
 
 def test_summary_waits_for_the_night_to_end_and_says_what_was_not_tweeted(session, monkeypatch, out):
+    monkeypatch.setattr(buffer, "night_facts", lambda s, done: ["datos"])
+    monkeypatch.setattr(buffer, "_gql", lambda q, **k: {"edges": []})
+    monkeypatch.setattr(writer, "opening", lambda *a: "Un rebote. Nos faltó un rebote." if a[-1] == writer.NIGHT else "")
     night = [SimpleNamespace(id=i, vip=i == 9) for i in range(1, 10)]  # 8 gratis y uno del VIP
     monkeypatch.setattr(alerts, "_period_logs", lambda s, a, b: night)
-    monkeypatch.setattr(alerts, "history_tweet", lambda s, done, now: ("18/12", "📊 Resumen\n\n#NBA #apuestas", [("resumen.png", b"P")]))
+    monkeypatch.setattr(alerts, "history_tweet", lambda s, done, now: ("18/12", "📊 Resumen\n\n✅ 5\n\n#NBA #apuestas", [("resumen.png", b"P")]))
     assert buffer.publish(TEN) == 0  # aún no hay resumen en #historial
     session.add_all([AlertSent(key=k, channel="x", sent_at=DAY) for k in
                      ("history:18/12:99", "buffer:racha:10:2026-12-17", "buffer:racha:10:2026-12-17:2", "buffer:racha:11:2026-12-17:5")])  # fmt: skip
     session.commit()
     assert buffer.publish(TEN) == 1
-    tweet, link = out["threads"][0]
-    assert tweet == ("📊 Resumen\n\n👀 Aquí viste 2. Había 6 gratis más en la web y en Telegram 👇\n\n#NBA #apuestas", [("resumen.png", b"P")])
-    assert "gipsy365.com" in link[0] and "t.me/Gipsy365" in link[0] and discord.tweet_len(link[0]) <= discord.TWEET_MAX
+    rest = "\n\n✅ 5\n\n👀 Aquí viste 2. Había 6 gratis más en la web y en Telegram"
+    assert out["threads"][0] == [("Un rebote. Nos faltó un rebote." + rest, [("resumen.png", b"P")])]
+    monkeypatch.setattr(writer, "opening", lambda *a: "")
+    with buffer.SessionLocal() as s:
+        assert buffer.summary(s, TEN)[0][0][0] == "📊 Resumen" + rest  # el balance sale siempre, gane o pierda
+
+
+def test_night_facts_say_by_how_much(session):
+    session.add(Player(id=10, name="Goga Bitadze"))
+    session.commit()
+    log = lambda **k: SimpleNamespace(**({"sport": "nba", "player_id": 10, "stat": "pts", "side": "under", "line": 10.5, "value": 11.0, "result": "loss"} | k))
+    assert buffer.night_facts(session, [log(), log(side="over", value=9.0), log(value=8.0, result="win"), log(result="void"), log(player_id=None)]) == [
+        "Goga Bitadze: dijimos menos de 10,5 puntos e hizo 11. Fallado por 1.", "Goga Bitadze: dijimos más de 10,5 puntos e hizo 9. Fallado por 2.",
+        "Goga Bitadze: dijimos menos de 10,5 puntos e hizo 8. Acertado."]  # fmt: skip
 
 
 def test_create_sends_one_thread_with_its_images(monkeypatch):
@@ -129,7 +143,7 @@ def test_void_quotes_our_tweet_only_if_it_is_still_there(monkeypatch):
     assert not buffer.void("Jabari Smith Jr.", "no juega")  # sin clave
     monkeypatch.setenv("BUFFER_API_KEY", "clave")
     x = "https://x.com/1/status/"
-    monkeypatch.setattr(buffer, "_last", lambda: [{"text": "📊 Resumen: Jabari Smith Jr. ✅", "externalLink": x + "3"},
+    monkeypatch.setattr(buffer, "_last", lambda: [{"text": "Lo de Jabari Smith fue feo.\n\n✅ 6 aciertos · ❌ 7 fallos", "externalLink": x + "3"},
                                                   {"text": "Lo de Smith esta semana", "externalLink": x + "2"}, {"text": "Vučević, otra vez", "externalLink": x + "1"},
                                                   {"text": "Dru Smith vuelve a casa", "externalLink": x + "0"}])  # fmt: skip
     sent, status = [], [200]

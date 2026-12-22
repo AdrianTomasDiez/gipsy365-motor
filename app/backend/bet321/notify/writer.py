@@ -1,8 +1,8 @@
-"""El que escribe la frase con la que abre un tuit de un pick, con una IA gratuita (Gemini).
+"""El que escribe cómo empieza un tuit, con una IA gratuita (Gemini): qué le pasó a alguien, no una estadística.
 
-La IA solo pone la frase: el pick, la cuota y la casa los añade buffer.py. Nada sale sin dos filtros: `wrong` (el código: ni un
+La IA solo pone eso: el pick, la cuota, la casa y el balance los añade buffer.py. Nada sale sin dos filtros: `wrong` (el código: ni un
 número ni un nombre que no esté en los datos) y otra IA que compara cada frase con ellos. Sin clave, sin cupo o si ninguna pasa,
-`opening` devuelve "" y el tuit sale con la frase de siempre. X no deja publicar tuits automáticos casi iguales.
+`opening` devuelve "": mejor ningún tuit que uno de plantilla (22/12: el usuario borró de X los 16 que había, todos iguales).
 """
 
 import json
@@ -17,26 +17,47 @@ log = logging.getLogger(__name__)
 
 # 20 peticiones al día cada uno y los gastan sobre todo los vídeos (app/video/guionista.py), que empiezan por el otro lado de la lista
 MODELS = ("gemini-3.5-flash", "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-3.5-flash-lite")
-CHECKER = "gemini-3.5-flash-lite"  # casi sin tope
-LONGEST = 170
+CHECKER = "gemini-3.5-flash-lite"  # casi sin tope; revisa las respuestas (x_answers.py)
+GOOD = 7  # el gancho mínimo, del 1 al 10: por debajo, mejor no publicar
 SCORED = re.compile(r"\b(?:met[eií]|anot|encest)\w*\D{0,12}\d+(?!\d|,\d| punto)", re.I)  # «metió 37», sin decir de qué
 UNITS = re.compile(r"\d+(?:,\d+)? (?:punto|rebote|asistencia|triple|minuto)")
 # un número en letra se le escaparía a `wrong`; «uno» y «una» son también formas de hablar
 SPELLED = re.compile(r"\b(dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|veint\w+|treinta|mitad|doble|triple de)\b", re.I)
 BANNED = re.compile(r"apuest|apost|segur[ao]s?\b|fij[ao]s?\b|gratis|garantiza|dinero|regal|brutal|increíble|épic|bestia|#|https?:|@|[<>*_\[\]\n]", re.I)
 
-PROMPT = """Escribes los tuits de una cuenta española que analiza partidos de la NBA. La lleva un chaval que ve los partidos y mira los números.
-Escribe CUATRO frases distintas para abrir un tuit sobre el jugador de DATOS. Debajo irá ya puesto nuestro pronóstico: la frase tiene que dar ganas de leerlo y explicar por qué lo vemos.
+VOICE = """Escribes los tuits de una cuenta española de NBA. La lleva un chaval que se queda despierto viendo los partidos y luego lo cuenta como en un bar.
 
-- Entre 60 y 150 caracteres. Una o dos frases cortas, como se lo dirías a un colega por WhatsApp. Español de España.
-- UNA sola razón por tuit, la que más llame la atención: lo que le pasó contra ese mismo rival, un detalle raro de sus últimos partidos, lo que cambia en casa o fuera, los minutos que juega.
-- Cada una por un camino distinto: una que empiece por lo que pasó en un partido concreto; una con opinión tuya; una que reconozca algo en contra; una muy corta y seca.
-- Como mucho dos números, en cifras y tal como están en los datos. No hagas cuentas ni redondees.
-- Nunca «ha llegado a X en Y de sus últimos Z partidos»: eso ya lo dice todo el mundo.
-- No inventes nada: ni motivos, ni lesiones, ni récords, ni lo que piensa nadie. No prometas que va a salir.
-- Sin emojis, hashtags, preguntas al lector, «brutal», «increíble» ni frases de anuncio. No repitas el pronóstico ni digas la palabra apuesta."""
-CHECK = """Te doy DATOS ciertos y unas FRASES numeradas. Para cada una, di en `cierta` si todo lo que afirma como hecho sale de los datos (número, partido, rival, orden y si es casa o fuera).
-Las opiniones de quien escribe valen. Si algo está inventado, exagerado, es de otro partido o llama reciente («hace poco», «el otro día») a lo de hace más de 10 días, `cierta` es false; si le falta una tilde o tiene una falta, también. En `gancho`, del 1 al 10, cuánto daría ganas de seguir leyendo a un aficionado y lo natural que suena."""
+UN DATO NO ES UNA HISTORIA. «Lo ha cumplido en 9 de 10», «promedia 4,6» o «viene fino» le dan igual a todo el mundo.
+Una historia es una persona a la que le pasa algo: lo pasa mal, se la juega, vuelve, la lía, se desquita, se queda a un tiro.
+
+CÓMO
+- Frases cortísimas, de las que se leen de un golpe. La primera engancha sin contarlo todo; la última remata.
+- Una pizca de guasa u opinión tuya, que se note que hay alguien detrás. Con cariño: no te rías de nadie.
+- Habla como se habla en España: «el chaval», «y va y», «se le va la olla». Nada de locutor, de anuncio ni de póster motivacional.
+- Como mucho dos números en total, siempre en cifras y tal como están en los datos. No hagas cuentas ni redondees.
+- Solo lo que está en DATOS. No inventes motivos, sentimientos, lesiones, récords ni lo que hizo el público. Cuidado con de qué partido es cada cosa: si no fue anoche, no digas que fue anoche.
+- Sin emojis, hashtags ni preguntas al lector. No digas apuesta, seguro, fijo, gratis, brutal, increíble ni épico.
+"""
+PICK = VOICE + """
+Escribe CUATRO principios de tuit distintos sobre el jugador de DATOS. Debajo irá ya puesto nuestro pronóstico para su próximo partido: lo tuyo es que quien pasa el dedo se pare, y que al leer el pronóstico le cuadre.
+Cada uno por un camino: uno, una escena concreta de un partido suyo, con su momento (una jugada, un cuarto, cómo acabó); otro, la última vez contra este rival; otro, lo que tenemos en contra y por qué aun así vamos; otro, muy corto y seco.
+No repitas el pronóstico ni prometas que va a salir. Si la frase valdría igual para otro jugador, tírala.
+
+EL TONO (de otros jugadores, inventado: no uses sus frases ni su estructura)
+«Falló los 5 primeros. Cualquiera deja de tirar. Él tiró 9 más.»
+«Iban 20 abajo y seguía defendiendo como si fueran empate. A mí esa gente me gana.»
+«Sí, el martes la lió. Yo también lo vi. Y el jueves volvió a ser él.»"""
+NIGHT = VOICE + """
+Escribe CUATRO principios de tuit distintos sobre cómo nos fue anoche con los pronósticos de DATOS. Debajo irán ya puestos los aciertos, los fallos y el balance: no los repitas.
+Cuenta la noche por un solo pronóstico: el que se escapó por uno, el que nadie veía, el que nos hundió. Si fue mala, se dice sin excusas y con gracia; si fue buena, sin chulería.
+Di «nosotros» o «yo», nunca «vosotros».
+
+EL TONO (inventado: no copies ni la estructura ni las frases)
+«Un rebote. Nos faltó un rebote y el tío se fue a sentar.»
+«Noche para apagar el móvil. Menos mal que alguien defendió.»"""
+CHECK = """Te doy DATOS ciertos y unas FRASES numeradas. Para cada una, di en `cierta` si todo lo que afirma como hecho sale de los datos (número, partido, rival, orden, cuándo fue y si es casa o fuera).
+Las opiniones y bromas de quien escribe valen. Si algo está inventado, exagerado, es de otro partido o llama reciente («hace poco», «el otro día») a lo de hace más de 10 días, `cierta` es false; si le falta una tilde, tiene una falta o no se entiende, también.
+En `gancho`, del 1 al 10: 9 o 10 si cuenta algo que le pasó a alguien y dan ganas de seguir; 5 o menos si es una estadística contada, si suena a anuncio o a robot, o si la podría decir cualquiera de cualquier jugador."""
 
 
 def _plain(text: str) -> str:
@@ -47,9 +68,9 @@ def _numbers(text: str) -> set[str]:
     return {n.replace(".", ",") for n in re.findall(r"\d+(?:[.,]\d+)?", text)}
 
 
-def wrong(text: str, facts: str, total: bool = False) -> str:
+def wrong(text: str, facts: str, total: bool = False, room: int = 170) -> str:
     """Por qué no vale una frase, o "". total: el pick es una suma, y «metió 37» sería mentira (19/12: eran 37 entre las tres cosas)."""
-    if not 30 <= len(text) <= LONGEST:
+    if not 30 <= len(text) <= room:
         return "largo"
     if bad := BANNED.search(text) or SPELLED.search(text) or (total and SCORED.search(text)):
         return bad[0]
@@ -70,22 +91,22 @@ def _ask(model: str, prompt: str, heat: float, item: dict) -> list[dict]:
     return json.loads(r.json()["candidates"][0]["content"]["parts"][-1]["text"])
 
 
-def opening(facts: list[str], before: list[str] = (), total: bool = False) -> str:
-    """La mejor frase cierta para abrir el tuit, o "". `before`: los últimos tuits, para no repetir la forma."""
+def opening(facts: list[str], before: list[str] = (), total: bool = False, room: int = 170, task: str = PICK) -> str:
+    """El mejor principio cierto de hasta `room` letras, o "". `before`: los últimos tuits, para no repetir la forma."""
     if not os.environ.get("GEMINI_API_KEY"):
         return ""
     data = "\n".join(facts)
-    prompt = PROMPT + ("\n- Las cifras son la suma de varias cosas: di «se fue a 37 entre todo», nunca «metió 37», o usa los puntos, los rebotes o las asistencias que van entre paréntesis." if total else "") + f"\n\nDATOS\n{data}" + ("\n\nTUS ÚLTIMOS TUITS. No empieces igual ni uses la misma razón:\n" + "\n".join(before) if before else "")
-    for model in MODELS:
+    prompt = f"{task}\n\n- Entre 60 y {room - 10} letras cada uno, contando espacios." + ("\n- Las cifras son la suma de varias cosas: di «se fue a 37 entre todo», nunca «metió 37», o usa los puntos, los rebotes o las asistencias que van entre paréntesis." if total else "") + f"\n\nDATOS\n{data}" + ("\n\nTUS ÚLTIMOS TUITS. No empieces igual ni uses la misma razón:\n" + "\n".join(before) if before else "")
+    for model in MODELS[:-1]:  # la última escribe soso y da por buenas cosas inventadas
         try:
             lines = [x["frase"].strip() for x in _ask(model, prompt, 1.0, {"frase": {"type": "STRING"}})]
-            good = [x for x in lines if not wrong(x, data, total)]
+            good = [x for x in lines if not wrong(x, data, total, room)]
             if not good:
                 continue
             numbered = "\n".join(f"{i}. {x}" for i, x in enumerate(good))
-            marks = _ask(CHECKER, f"{CHECK}\n\nDATOS\n{data}\n\nFRASES\n{numbered}", 0,
+            marks = _ask(model, f"{CHECK}\n\nDATOS\n{data}\n\nFRASES\n{numbered}", 0,
                          {"numero": {"type": "INTEGER"}, "motivo": {"type": "STRING"}, "cierta": {"type": "BOOLEAN"}, "gancho": {"type": "INTEGER"}})  # fmt: skip
-            if true := [m for m in marks if m["cierta"] and 0 <= m["numero"] < len(good)]:
+            if true := [m for m in marks if m["cierta"] and m["gancho"] >= GOOD and 0 <= m["numero"] < len(good)]:
                 return good[max(true, key=lambda m: m["gancho"])["numero"]]
         except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError) as e:  # saturada o sin cupo: la siguiente
             log.warning("Tweet writer %s: %s %s", model, type(e).__name__, getattr(getattr(e, "response", None), "status_code", ""))
