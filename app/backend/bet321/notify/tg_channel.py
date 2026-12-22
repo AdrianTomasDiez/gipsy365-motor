@@ -1,7 +1,8 @@
 """Lo que suena en el canal gratis de Telegram, a horas en las que se puede leer (Madrid):
 
 - 10:00 los resultados de la jornada de ayer en un solo mensaje con su imagen, también el del VIP;
-- 14:00 el pick del día: el gratis que más viene cumpliendo, con su tarjeta y el porqué.
+- 14:00 el pick del día: el gratis que más viene cumpliendo, con su tarjeta y el porqué. Si luego el jugador es baja, su mensaje
+  se corrige solo (y en la lista del día sale que no juega).
 
 La lista con todos los picks del día (alerts.refresh_telegram_day) va en silencio. Antes cada cosa llegaba cuando acababa,
 entre la 1:00 y las 5:30, y casi nadie lo leía (20/12/2026: 38 miembros, de 2 a 7 visitas por mensaje).
@@ -41,7 +42,7 @@ def _pick(s, lg: PickLog, game: Game, games: list[dict], now: datetime) -> dict:
 
 
 def pick_of_day(s, now: datetime) -> bool:
-    """El pick del día, sin repetir jugador en x_replies.STREAK_REPEAT_DAYS días. Su clave: tg-pick:<día>:<jugador>:<mensaje>."""
+    """El pick del día, sin repetir jugador en x_replies.STREAK_REPEAT_DAYS días. Su clave: tg-pick:<día>:<jugador>:<mensaje>:<pick>."""
     today = now.astimezone(alerts.MADRID).date()
     if _keys(s, f"tg-pick:{today}:"):
         return False
@@ -61,8 +62,21 @@ def pick_of_day(s, now: datetime) -> bool:
     png = card.render_pick(pick, **images.for_pick(s, pick))
     mid = telegram.send_pick_of_day(png, telegram.public_pick_caption(pick, f"{why} {detail}".strip(), len(x_replies.live_picks(s, now)) - 1, now))
     if mid:
-        alerts._store(s, "TELEGRAM", [f"tg-pick:{today}:{lg.player_id}:{mid}"])
+        alerts._store(s, "TELEGRAM", [f"tg-pick:{today}:{lg.player_id}:{mid}:{lg.id}"])
     return bool(mid)
+
+
+def correct_out(s, now: datetime) -> None:
+    """Un jugador con pick es baja: se dice en la lista del día y, si era el pick del día, en su mensaje. Una vez por pick: tg-out:<pick>.
+    shortcut: si al final juega, el mensaje del pick del día no vuelve a como estaba; guardar su texto si llega a pasar."""
+    mids = {int(p[4]): int(p[3]) for k in _keys(s, "tg-pick:") if len(p := k.split(":")) == 5}
+    done = set(_keys(s, "tg-out:"))
+    for lg, game, player in x_replies.out_picks(s, now):
+        if lg.vip or (key := f"tg-out:{lg.id}") in done:
+            continue
+        alerts._refresh_days(s, [lg])
+        if lg.id not in mids or telegram.void_pick_of_day(mids[lg.id], player.name, lg.bet or lg.title, x_replies.when_of(game)):
+            alerts._store(s, "TELEGRAM", [key])
 
 
 def results(s, now: datetime) -> bool:
@@ -102,6 +116,7 @@ def publish(now: datetime | None = None) -> int:
     now = now or datetime.now(UTC)
     madrid, sent = now.astimezone(alerts.MADRID), 0
     with SessionLocal() as s:
+        correct_out(s, now)
         if madrid.time() >= RESULTS_AT:  # todo el día, por si se liquida otro
             sent += results(s, now)
         if PICK_AT <= madrid.time() < PICK_UNTIL:

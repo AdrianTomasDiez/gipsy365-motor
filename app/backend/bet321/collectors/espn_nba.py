@@ -125,6 +125,8 @@ def sync_recent(days: int = 3, ahead: int = 7) -> dict:
                         by_team.setdefault(_key(row["name"]), []).append(player)
                         done["new_players"] += 1
                     player.external_ids = (player.external_ids or {}) | {"espn": row["espn"]}
+                    if team:  # los días van en orden: tras un traspaso manda su último partido
+                        player.team_id = team.id
                     by_espn[row["espn"]] = player
                     s.flush()
                     st = existing.get(player.id)

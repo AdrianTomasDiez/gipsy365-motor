@@ -10,7 +10,7 @@ START = datetime(2026, 12, 13, 1, 0, tzinfo=UTC)  # 02:00 en Madrid: jornada del
 
 
 def _lg(**over):
-    return SimpleNamespace(**({"bet": "+8,5 puntos P", "title": "P", "price": 1.92, "bookmaker": "Winamax", "units": 1.0,
+    return SimpleNamespace(**({"id": 1, "bet": "+8,5 puntos P", "title": "P", "price": 1.92, "bookmaker": "Winamax", "units": 1.0,
                                "result": None, "withdrawn_at": None} | over))
 
 

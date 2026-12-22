@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import select
 
-from bet321.models import AlertSent, Game, PickLog, Player, Team
+from bet321.models import AlertSent, Game, Injury, PickLog, Player, Team
 from bet321.notify import telegram, tg_channel
 
 DAY = datetime(2026, 12, 20, tzinfo=UTC)
@@ -82,6 +82,28 @@ def test_pick_of_the_day_once_with_its_reason_and_another_player_tomorrow(sessio
     assert "Lo ha cumplido en 9 de sus últimos 10 partidos. Smith promedia 18,0 puntos esta temporada" in text
     assert buttons == ["📋 Ver todos los picks de hoy"] and not silent
     assert tg_channel.publish(at(24 + 14)) == 1 and asked[-1] == {10} and "Alperen Şengün" in sent[1][0]
+
+
+def test_player_out_corrects_the_pick_of_the_day_and_the_list_once(session, channel, monkeypatch):
+    _log(session, 1, 3)
+    _log(session, 2, 3, player_id=11)
+    pick = session.scalar(select(PickLog).where(PickLog.key == "k1"))
+    session.add(AlertSent(key=f"tg-pick:2026-12-20:10:77:{pick.id}", channel="TELEGRAM", sent_at=DAY))
+    session.commit()
+    edits, lists, ok = [], [], [None, True]
+    monkeypatch.setattr(telegram, "edit_message", lambda chat, mid, text, **k: edits.append((mid, text, k["photo"])) or ok[len(edits) - 1])
+    monkeypatch.setattr(telegram, "send_public_day", lambda text, mid, silent=False: lists.append(text) or 5)
+    monkeypatch.setattr(tg_channel.x_replies, "pick_streak", lambda *a: None)
+    tg_channel.publish(at(15))
+    assert not edits and not lists  # nadie es baja
+    session.add(Injury(sport="nba", player_id=10, status="Out", reported_at=DAY, source="t"))
+    session.commit()
+    for m in (2, 4, 6):  # la primera falla Telegram, la segunda sale y ya no se repite
+        tg_channel.publish(at(15, m))
+    mid, text, photo = edits[-1]
+    assert len(edits) == 2 and (mid, photo) == (77, True)
+    assert "PICK ANULADO · Jabari Smith Jr. no juega esta noche" in text and "<s>🎯 +12,5 puntos J1</s>" in text
+    assert lists[-1].count("🚑 no juega") == 1 and "J2" in lists[-1].split("🚑 no juega")[1]
 
 
 def test_no_pick_no_message(session, channel, monkeypatch):

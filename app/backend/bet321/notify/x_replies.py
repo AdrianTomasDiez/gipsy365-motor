@@ -6,7 +6,11 @@ gente lo está tuiteando) y tenemos un pick gratis de un compañero que sin él 
 está en 28 puntos por partido». Como mucho una por baja y una por pick, escrita como la pondría él: sin hashtags, cuotas ni Gipsy365.
 Se borra al empezar el partido, si el pick pierde su valor o si el que era baja al final juega.
 
-Además, cada tarde una guía (send_guide) con botones que buscan en X a quién responder y qué decir a quien pide un pick.
+Además, cada tarde una guía (send_guide) con botones que buscan en X a quién responder. Las búsquedas salen de leer los resultados
+de verdad (22/12/2026): casi nadie pide picks en X; quien escribe «pick» o «combinada» lo vende, y la búsqueda con «?» sale vacía.
+Dan pie a responder los aficionados que opinan o preguntan y quien habla de los mismos jugadores que nosotros.
+
+Y si un jugador que ya tuiteamos es baja, qué contestar en nuestro propio tuit (send_out).
 
 También la racha del día (pick_streak), que es un tuit propio de un jugador con pick: la publica buffer.py.
 """
@@ -20,7 +24,7 @@ from sqlalchemy import delete, select
 
 from bet321 import picks, tracking
 from bet321.db import SessionLocal
-from bet321.models import AlertSent, Game, PickLog, Player, PlayerGameStats, Team
+from bet321.models import AlertSent, Game, Injury, PickLog, Player, PlayerGameStats, Team
 from bet321.notify import alerts, bajas, card, discord, images
 from bet321.players_api import _season, player_games
 from bet321.tracking import _naive
@@ -34,12 +38,13 @@ MIN_LINE = 4  # «0,2 asistencias sin Barnes» no le interesa a nadie
 MIN_JUMP = 0.10  # lo que tiene que cambiar su media sin el compañero para compararla con la de los dos en pista
 STREAK_OF, STREAK_MIN = 10, 7  # racha del día: cumple en 7 de sus últimos 10 partidos o más
 STREAK_REPEAT_DAYS = 3
-GUIDE_FROM, GUIDE_LAST, GUIDE_PICKS, GUIDE_GAMES = 19, 21, 3, 4  # horas de Madrid: a las 21 sale aunque no haya picks
+GUIDE_FROM, GUIDE_LAST, GUIDE_PICKS = 19, 21, 3  # horas de Madrid: a las 21 sale aunque no haya picks
 
-# cuentas a las que responder (Proyecto/Plan de marketing.md, miradas una a una el 17/12/2026); las que ya nos siguen, delante
-TIPSTERS = ("Makarrismo", "NbaGreenBet", "zonatipsterNBA", "danicrack18_", "PelonPickShow", "EVStrategyHub", "EltitoGrama", "DonMiicky",
-            "ElTiteAnalista", "SoyCharlyPicks", "melvonijr", "bucketsbase")  # fmt: skip
+# cuentas a las que responder (Proyecto/Plan de marketing.md): aficionados que opinan y preguntan, vistos en X el 22/12/2026, y medios
+FANS = ("Heat_Spain", "SomosMavs", "KnicksMadrid", "KnicksArgentoo", "KnicksBoriken", "WarriorsLatam_", "Spurs_Latam", "TheNightMVP",
+        "TheAirballcom", "crossoverxnba", "RodAzurmendi", "AdriMercaderNBA", "HornetsEsp1", "SomosShowTime")  # fmt: skip
 MEDIA = ("NBAspain", "GIGANTESbasket", "nbamaniacs", "hispanosnba", "NBALatam")
+NO_SELLERS = "-pick -picks -stake -cuota -parlay -combinada -apuesta -apuestas"  # quien cuelga su apuesta no da pie a responder
 
 # como los llama todo el mundo
 NICKNAMES = {"Giannis Antetokounmpo": "Giannis", "Luka Dončić": "Luka", "LeBron James": "LeBron",
@@ -120,6 +125,12 @@ def replies(name: str, mate: str, stat: str, side: str, line: float, without: li
             f"Sin {out} yo {when} no veo a {who} pasando de {much}" if under else f"Sin {out} yo {when} veo a {who} con {least}"]  # fmt: skip
 
 
+def _about(s, name: str, team_id: int) -> str:
+    """Búsqueda de X: los tuits en español de un jugador. El apellido, solo con su equipo: «Jones» a secas es cualquiera."""
+    full = plain_name(name)
+    return f'("{full}" OR ({full.split()[-1]} {s.get(Team, team_id).name.split()[-1]})) lang:es -filter:replies'
+
+
 def when_of(game: Game) -> str:
     hour = game.start_time.replace(tzinfo=UTC).astimezone(alerts.MADRID).hour
     return "esta noche" if hour >= 20 or hour < 9 else "hoy"
@@ -127,11 +138,12 @@ def when_of(game: Game) -> str:
 
 def live_picks(s, now: datetime) -> list[tuple[PickLog, Game]]:
     """Los picks de jugadores NBA que están en la web (board_api.todays_picks) y se juegan en 24 h, sin los VIP ni los que
-    han perdido su valor."""
+    han perdido su valor ni los de un jugador que es baja (la casa tarda un rato en quitarlos: 25 min el 21/12)."""
+    out = select(Injury.player_id).where(Injury.status.in_(picks.SKIP_STATUS))
     q = (select(PickLog, Game).join(Game, Game.id == PickLog.game_id).order_by(Game.start_time, PickLog.id)
          .where(PickLog.sport == "nba", PickLog.player_id.is_not(None), PickLog.stat.in_([*WORDS, *SUMS]), PickLog.vip.is_not(True),
                 PickLog.withdrawn_at.is_(None), PickLog.result.is_(None), Game.start_time > _naive(now),
-                Game.start_time <= _naive(now + WITHIN)))  # fmt: skip
+                Game.start_time <= _naive(now + WITHIN), PickLog.player_id.not_in(out)))  # fmt: skip
     return [(lg, g) for lg, g in s.execute(q)]
 
 
@@ -236,7 +248,7 @@ def send(now: datetime | None = None) -> int:
             body = (f"🚑 **{mate['name']} es baja** ({teams}, {start:%H:%M}) y tenemos pick: {lg.bet}\n"
                     "Responde a un tuit que lo cuente. Elige una; la imagen es opcional.\n" + "\n".join(f"```\n{o}\n```" for o in options))  # fmt: skip
             png = _pick_card(s, lg, game, _season_games(s, lg.player_id, now), mate["name"], without, with_)
-            query = f'"{plain_name(mate["name"])}" (baja OR out OR lesión OR descartado) -filter:replies'
+            query = f"{_about(s, mate['name'], s.get(Player, lg.player_id).team_id)} {NO_SELLERS}"
             if not (mid := discord.send_tweet(url, body, [("dato.png", png)] if png else [], [("Buscar a quién responder", query)])):
                 continue  # se reintenta en la siguiente pasada
             alerts._store(s, CHANNEL, [f"xbaja:{mate['id']}:{lg.id}:{mid}"])
@@ -245,6 +257,37 @@ def send(now: datetime | None = None) -> int:
             sent += 1
         if sent:
             log.info("X replies sent: %d", sent)
+        return sent
+
+
+def out_picks(s, now: datetime) -> list[tuple[PickLog, Game, Player]]:
+    """Los picks sin empezar cuyo jugador es baja segura, los haya quitado ya la casa o no."""
+    return [tuple(r) for r in s.execute(
+        select(PickLog, Game, Player).join(Game, Game.id == PickLog.game_id).join(Player, Player.id == PickLog.player_id)
+        .join(Injury, Injury.player_id == PickLog.player_id)
+        .where(Injury.status == "Out", PickLog.result.is_(None), Game.start_time > _naive(now), Game.start_time <= _naive(now + WITHIN)))]  # fmt: skip
+
+
+def send_out(now: datetime | None = None) -> int:
+    """Un jugador que ya tuiteamos es baja: aviso con lo que hay que contestar en X (los tuits no se pueden corregir), una vez por pick."""
+    now = now or datetime.now(UTC)
+    if not (url := alerts._webhook(CHANNEL)):
+        return 0
+    with SessionLocal() as s:
+        keys = list(s.scalars(select(AlertSent.key).where(AlertSent.key.like("buffer:racha:%:%:%") | AlertSent.key.like("xout:%"))))
+        told = {int(k.split(":")[1]) for k in keys if k.startswith("xout:")}
+        tweeted = {int(k.rsplit(":", 1)[1]) for k in keys if k.startswith("buffer:")} - told
+        sent = 0
+        for lg, game, player in out_picks(s, now):
+            if lg.id not in tweeted:
+                continue
+            who, when = plain_name(player.name), when_of(game)
+            body = (f"🚑 **{player.name} no juega {when}** y lo tuiteamos: {lg.bet}\n"
+                    f"Contesta a tu propio tuit, para que se vea que vas al día:\n```\nAl final {who} no juega {when}, así que este pick queda anulado.\n```\n"
+                    f"Y si alguien te avisa en los comentarios:\n```\nTienes razón, no juega {when}. Lo hemos quitado, gracias por avisar 🙏\n```")  # fmt: skip
+            if mid := discord.send_tweet(url, body, [], [("Ver el tuit", f"from:Gipsy365 {who.split()[-1]}")]):
+                alerts._store(s, CHANNEL, [f"xout:{lg.id}:{mid}"])
+                sent += 1
         return sent
 
 
@@ -293,12 +336,11 @@ def fact_text(name: str, stat: str, side: str, line: float, hits: int, when: str
             f"Yo {when} estaría atento a {who}. En {span} {did} {much}")[turn % 3]  # fmt: skip
 
 
-def asked_text(name: str, stat: str, side: str, line: float, hits: int, when: str, price: str, turn: int) -> str:
-    """Para quien pide un pick. turn: para que las frases de la guía no empiecen igual."""
-    did, span = _done(side, line, hits)
-    start = (f"Yo {when} voy con", f"A mí {when} me gusta", f"Para {when} yo miraría a")[turn % 3]
-    return (f"{start} {NICKNAMES.get(name) or plain_name(name)}, {pick_words(stat, side, line)}. "
-            f"{did.capitalize()} {goal(side, line)} en {span} y está a {price}")  # fmt: skip
+def same_text(name: str, stat: str, side: str, line: float, hits: int, turn: int) -> str:
+    """Para quien lleva el mismo pick que nosotros. turn: para que las frases de la guía no empiecen igual."""
+    who, (did, span), much = NICKNAMES.get(name) or plain_name(name), _done(side, line, hits), _amount(stat, side, line)[0]
+    return (f"Ahí coincidimos, {who} {did} {much} en {span}", f"Yo también voy con {who}, {did} {much} en {span}",
+            f"Con {who} voy igual. {did.capitalize()} {much} en {span}")[turn % 3]  # fmt: skip
 
 
 def send_guide(now: datetime | None = None) -> int:
@@ -321,32 +363,30 @@ def send_guide(now: datetime | None = None) -> int:
                 s.commit()
         if not open_:
             return 0
-        games = list(s.scalars(select(Game).where(Game.sport == "nba", Game.status == "scheduled", Game.start_time > _naive(now),
-                                                  Game.start_time <= _naive(now + WITHIN)).order_by(Game.start_time)))  # fmt: skip
+        games = s.scalar(select(Game.id).where(Game.sport == "nba", Game.status == "scheduled", Game.start_time > _naive(now),
+                                               Game.start_time <= _naive(now + WITHIN)).limit(1))  # fmt: skip
         top = list({p[0].player_id: p for p in reversed(best_picks(s, now))}.values())[::-1][:GUIDE_PICKS]
         if not games or (not top and madrid.hour < GUIDE_LAST):
             return 0
+        players = [s.get(Player, lg.player_id) for lg, *_ in top]
+        names = [(p.name, lg, when_of(g), hits) for p, (lg, g, _, hits) in zip(players, top, strict=True)]
+        last = [plain_name(p.name).split()[-1] for p in players]
         body = ("📋 **A quién responder hoy** · 10 minutos, 5 respuestas (los botones 🔎 abren sus tuits, lo último primero)\n"
-                f"1. **Tipsters NBA:** de mil a 35 mil seguidores, ahí tu respuesta se ve. Primero los que ya te siguen: {TIPSTERS[0]} y {TIPSTERS[1]}.\n"
-                "2. **Piden picks:** dales uno de los de abajo.\n"
-                "3. **Bajas de hoy:** di a quién le viene bien. Si encaja con un pick, tienes su mensaje 🚑 aquí.\n"
-                "4. **Medios NBA:** solo tuits de hace menos de 30 minutos; después hay cientos de respuestas.\n"
+                "1. **Aficionados:** cuentas de equipos y de NBA que opinan y preguntan. Ahí es donde mejor cae una respuesta.\n"
+                + (f"2. **{', '.join(last)}:** quien habla de tus jugadores de hoy. Muchos llevan tu mismo pick: diles que coincidís.\n" if last else "")
+                + f"{3 if last else 2}. **Medios NBA:** solo si preguntan algo y hace menos de 30 minutos; después hay cientos de respuestas.\n"
+                "**Pasa de** quien solo vende su canal y de las noticias sin opinión: no dan pie a nada.\n"
                 "**El tuit bueno:** de hace menos de 2 horas y con pocas respuestas. **La tuya:** una frase, sin enlaces y nunca igual dos veces. "
                 "Si te contestan, sigue tú la charla.\n"
                 "**¿No sabes qué poner?** Comparte el tuit por privado con el bot Gipsy365 y te escribe la respuesta.")  # fmt: skip
         if top:
-            names = [(s.get(Player, lg.player_id).name, lg, when_of(g), hits) for lg, g, _, hits in top]
             block = lambda title, lines: f"\n\n**{title}**\n" + "\n".join(f"```\n{x}\n```" for x in lines)
             body += block("Si el tuit va de su partido", [fact_text(n, lg.stat, lg.side, lg.line, hits, w, i) for i, (n, lg, w, hits) in enumerate(names)])
-            body += block("Si te piden un pick", [asked_text(n, lg.stat, lg.side, lg.line, hits, w, price_words(s, lg, now), i) for i, (n, lg, w, hits) in enumerate(names)])
+            body += block("Si lleva tu mismo pick", [same_text(n, lg.stat, lg.side, lg.line, hits, i) for i, (n, lg, _, hits) in enumerate(names)])
         latest = lambda accounts: f"({' OR '.join(f'from:{a}' for a in accounts)}) -filter:replies"
-        searches = [("Tipsters NBA", latest(TIPSTERS)), ("Medios NBA", latest(MEDIA)),
-                    ("Piden picks", "(pick OR picks OR apuesta OR apuestas OR pronóstico) nba ? lang:es -filter:links -filter:replies"),
-                    ("Bajas de hoy", '(baja OR descartado OR lesión OR "no jugará") nba lang:es -filter:replies')]  # fmt: skip
-        for g in list({g.id: g for g in [*(p[1] for p in top), *games]}.values())[:GUIDE_GAMES]:  # primero, los de esos picks
-            home, away = s.get(Team, g.home_team_id), s.get(Team, g.away_team_id)
-            both = f"{home.name.split()[-1]} {away.name.split()[-1]}"  # sueltos no: «Magic» o «Heat» salen en cualquier tuit
-            searches.append((f"{home.short_name}–{away.short_name}", f'(({both}) OR "{home.name}" OR "{away.name}") lang:es -filter:replies'))
+        searches = [("Aficionados", latest(FANS)),
+                    *((who, f"{_about(s, p.name, p.team_id)} -from:Gipsy365") for who, p in zip(last, players, strict=True)),
+                    ("Medios NBA", latest(MEDIA))]  # fmt: skip
         if not (mid := discord.send_tweet(url, body, [], searches)):
             return 0  # se reintenta en la siguiente pasada
         alerts._store(s, CHANNEL, [f"xguia:{night}:{mid}:{','.join(str(p[0].id) for p in top)}"])

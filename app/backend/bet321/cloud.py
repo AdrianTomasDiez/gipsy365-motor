@@ -304,6 +304,7 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(alerts.explain_rises)  # si la cuota de un pick sube: por qué y si sigue valiendo
     sch._step(alerts.update_values)  # avisos de value: si su cuota cambia, se dice encima
     sch._step(x_replies.send)  # 🚑 respuestas para X: una baja que beneficia a un pick que ya está en la web
+    sch._step(x_replies.send_out)  # y si es baja alguien que ya tuiteamos, qué contestar en nuestro tuit
     sch._step(x_answers.send)  # otra vez, por si ha mandado un tuit mientras tanto
     sch._step(x_replies.send_guide)  # 📋 y la guía diaria para responder en X
     sch._step(alerts.safe_send_alerts)  # picks nuevos en cada pasada (los de Bet365, Betway o bwin, confirmados con OddsPapi)

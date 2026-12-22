@@ -671,7 +671,9 @@ def refresh_telegram_day(session, sport: str, day: date) -> bool:
     ).all()  # fmt: skip
     if not rows:
         return False
-    text = telegram.public_day_text(sport, day, [(lg, start, f"{h}-{a}") for lg, start, h, a in rows])
+    hurt = set(session.scalars(select(Injury.player_id).where(Injury.status == "Out")))
+    out = {lg.id for lg, *_ in rows if lg.player_id in hurt and not lg.result}
+    text = telegram.public_day_text(sport, day, [(lg, start, f"{h}-{a}") for lg, start, h, a in rows], out)
     prefix = f"tg-day:{sport}:{day}:"
     old = session.scalar(select(AlertSent.key).where(AlertSent.key.like(f"{prefix}%")).order_by(AlertSent.id.desc()).limit(1))
     mid = old and int(old.rsplit(":", 1)[-1])

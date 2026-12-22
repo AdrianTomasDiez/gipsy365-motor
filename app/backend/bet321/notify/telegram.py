@@ -299,34 +299,38 @@ def send_vip_pick(pick: dict, vip_png: bytes | None, teaser_png: bytes | None = 
 
 
 def edit_message(chat_id: str, message_id: int, text: str, reply_markup: dict | None = None,
-                 token: str | None = None) -> bool | None:
-    """True si quedó editado (o ya decía eso); False si el mensaje ya no existe; None si falló por otra cosa."""
+                 token: str | None = None, photo: bool = False) -> bool | None:
+    """True si quedó editado (o ya decía eso); False si el mensaje ya no existe; None si falló por otra cosa. photo: si es el
+    texto de debajo de una imagen, que se queda."""
     token = token or _cfg()[0]
     if not token or not chat_id:
         return None
-    payload: dict = {"chat_id": chat_id, "message_id": message_id, "text": text[:4096], "parse_mode": "HTML",
-                     "disable_web_page_preview": True}
+    payload: dict = {"chat_id": chat_id, "message_id": message_id, "parse_mode": "HTML",
+                     **({"caption": text[:1024]} if photo else {"text": text[:4096], "disable_web_page_preview": True})}  # fmt: skip
     if reply_markup:
         payload["reply_markup"] = reply_markup
     try:
-        r = httpx.post(API.format(token=token, method="editMessageText"), json=payload, timeout=15)
+        r = httpx.post(API.format(token=token, method="editMessageCaption" if photo else "editMessageText"), json=payload, timeout=15)
     except httpx.HTTPError as exc:
         log.warning("Error HTTP al editar en Telegram (%s)", type(exc).__name__)
         return None
     if r.status_code == 200 or "not modified" in r.text:
         return True
-    log.warning("Telegram editMessageText %s -> %s", r.status_code, r.text[:200])
+    log.warning("Telegram edit %s -> %s", r.status_code, r.text[:200])
     return False if "not found" in r.text else None
 
 
-def public_day_text(sport: str, day, rows: list) -> str:
-    """El mensaje del canal público con los picks de una jornada. rows: [(PickLog, inicio, "LAL-BOS")] por hora."""
+def public_day_text(sport: str, day, rows: list, out: set[int] = frozenset()) -> str:
+    """El mensaje del canal público con los picks de una jornada. rows: [(PickLog, inicio, "LAL-BOS")] por hora; out: los
+    picks cuyo jugador es baja."""
     lines = []
     for lg, start, match in rows:
         at = start.replace(tzinfo=start.tzinfo or UTC).astimezone(MADRID)
         line = f"{at:%H:%M} · {_esc(match)} · <b>{_esc(lg.bet or lg.title)}</b> · {_num(lg.price)} {_esc(lg.bookmaker)} · " \
                f"{_esc(units_text(lg.units))}"
-        if lg.withdrawn_at and not lg.result:  # 14/12: sin tachar; quien quiera la apuesta igual (el usuario)
+        if lg.id in out:
+            line += " · 🚑 no juega"
+        elif lg.withdrawn_at and not lg.result:  # 14/12: sin tachar; quien quiera la apuesta igual (el usuario)
             line += " · 📉 ya no está a esta cuota"
         if lg.result:
             line = f"{RESULT_ICON[lg.result]} {line}"
@@ -368,10 +372,21 @@ def drop_public(message_id: int) -> bool:
     return bool(pub) and delete_message(pub, message_id)
 
 
+PICKS_MARKUP = {"inline_keyboard": [[{"text": "📋 Ver todos los picks de hoy", "url": f"{WEB_URL}/?view=picks"}]]}
+
+
 def send_pick_of_day(png: bytes, caption: str) -> int | bool:
     token, pub, _, _ = _cfg()
-    markup = {"inline_keyboard": [[{"text": "📋 Ver todos los picks de hoy", "url": f"{WEB_URL}/?view=picks"}]]}
-    return bool(pub) and send_photo(pub, png, caption, reply_markup=markup, token=token)
+    return bool(pub) and send_photo(pub, png, caption, reply_markup=PICKS_MARKUP, token=token)
+
+
+def void_pick_of_day(message_id: int, player: str, bet: str, when: str) -> bool:
+    """El pick del día de un jugador que es baja: el texto de debajo de la tarjeta pasa a decirlo. False: reintentar."""
+    token, pub, _, _ = _cfg()
+    text = "\n".join([f"<b>🚑 PICK ANULADO · {_esc(player)} no juega {when}</b>", "", f"<s>🎯 {_esc(bet)}</s>", "",
+                      "Si ya lo habías apostado, lo normal es que la casa te devuelva el dinero.", "", "Los demás picks gratis de hoy 👇", "",
+                      f"<i>{LEGAL_PUBLIC}</i>"])  # fmt: skip
+    return bool(pub) and edit_message(pub, message_id, text, reply_markup=PICKS_MARKUP, token=token, photo=True) is not None
 
 
 def results_caption(done: list, label: str) -> str:
