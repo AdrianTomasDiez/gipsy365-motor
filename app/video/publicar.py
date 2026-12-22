@@ -58,7 +58,8 @@ def draft(path: str) -> str:
     post = gql("mutation($i: CreatePostInput!) { createPost(input: $i) { " + POST + " } }", i={
         "channelId": tiktok["id"], "text": caption, "schedulingType": "automatic", "mode": "addToQueue", "saveToDraft": True,
         "assets": [{"video": {"id": asset["id"]}}],
-        "metadata": {"tiktok": {"isAiGenerated": True, "isBrandOrganic": True}}})["createPost"]["post"]
+        # TikTok pide «Contenido promocional» solo si el vídeo promociona lo nuestro: cuando nombra la web
+        "metadata": {"tiktok": {"isAiGenerated": True, "isBrandOrganic": "gipsy365" in json.dumps(guion).lower()}}})["createPost"]["post"]
     print(f"Borrador en @{tiktok['name']}: {post['id']} ({post['status']}) | vídeo {asset.get('video')}")
     return post["id"]
 
