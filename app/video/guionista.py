@@ -16,6 +16,8 @@ import tiktok
 WRITERS = ("gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3-flash-preview", "gemini-3.6-flash", "gemini-3.5-flash")
 SPARE = "gemini-3.5-flash-lite"  # casi sin tope, pero escribe soso: solo revisa, y si no queda otro
 spent: set[str] = set()  # los que ya han gastado el día
+resting: dict[str, float] = {}  # hasta cuándo se deja en paz a uno saturado: los intentos fallidos también gastan cupo
+REST = 120
 ROUNDS = 5
 FORBIDDEN = re.compile(publicar.BANNED.pattern + r"|gilipollas|cabr[oó]n|put[ao]|mierda|imb[eé]cil|idiota|subnormal|desgraciad|muerto|matar|racis", re.I)
 MOODS = ["hopeful", "calm", "worried", "shocked", "wink", "angry"]
@@ -103,13 +105,17 @@ def _ask(model: str, body: dict, schema: dict) -> dict | None:
     return out if all(k in out for k in schema["required"]) else None
 
 
+def free(now: float) -> list[str]:
+    return [m for m in WRITERS if m not in spent and resting.get(m, 0) <= now]
+
+
 def call(prompt: str, schema: dict, heat: float, spare: tuple = ()) -> dict:
     body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": heat, "responseMimeType": "application/json", "responseSchema": schema}}
-    for wait in (0, 60, 150):  # se saturan a ratos
+    for wait in (0, REST, 300):  # se saturan a ratos
         if set(WRITERS) <= spent:
             break
         time.sleep(wait)
-        for model in [m for m in WRITERS if m not in spent]:
+        for model in free(time.time()):
             try:
                 if out := _ask(model, body, schema):
                     return out
@@ -118,6 +124,7 @@ def call(prompt: str, schema: dict, heat: float, spare: tuple = ()) -> dict:
                 print(model, type(e).__name__, getattr(answer, "status_code", ""))
                 if answer is not None and answer.status_code == 429 and "PerDay" in answer.text:
                     spent.add(model)
+                resting[model] = time.time() + REST
     for model in spare:
         if out := _ask(model, body, schema):
             return out
@@ -268,6 +275,9 @@ def write(guion: dict, before: list[str] = ()) -> dict | None:
 
 
 def check() -> None:
+    resting[WRITERS[0]] = 100
+    assert free(99) == [*WRITERS[1:]] and free(100) == [*WRITERS]
+    resting.clear()
     assert numbers("Metió treinta y dos puntos, 14,2 de media, 101-97, y veintiún rebotes") == {"32", "14,2", "101", "97", "21"}
     assert numbers("ciento diecinueve a ciento once") == {"119", "111"} and numbers("yo y tú, uno y otro") == {"1"}
     assert {"14", "28"} <= allowed("14,2 puntos y 28,0") and "15" not in allowed("14,2 puntos")
