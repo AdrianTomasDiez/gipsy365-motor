@@ -57,6 +57,13 @@ export const Ball = ({ mood, size, t, talk, heat = 0, wear }: { mood: Mood; size
         {wear === 'bow' && <path d="M100 192L58 172V218L100 198L142 218V172Z" fill="#ffd23f" />}
         {wear === 'band' && <path d="M14 66Q100 34 186 66L178 40Q100 6 22 40Z" fill="#fff" />}
         {wear === 'hat' && <path d="M-6 44Q100 8 206 44Q196 24 160 20Q156 -42 100 -40T40 20Q4 24 -6 44Z" fill="#8a6238" />}
+        {wear === 'santa' && (
+          <>
+            <path d="M18 40Q36 -48 112 -50Q188 -46 200 30L176 40Z" fill="#b3122b" />
+            <circle cx={198} cy={34} r={19} fill="#fff" />
+            <path d="M22 26Q100 2 178 26Q194 34 186 48Q178 60 164 54Q100 34 36 54Q22 60 14 48Q8 34 22 26Z" fill="#fff" />
+          </>
+        )}
       </g>
       {mood === 'worried' && <path d="M166 34q-12 22 0 28q12-6 0-28Z" fill="#7cc7ff" stroke={INK} strokeWidth={4} transform={`translate(0 ${(t * 1.6) % 30})`} />}
       {(rage || heat > 0.5) &&

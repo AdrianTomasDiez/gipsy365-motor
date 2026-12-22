@@ -58,6 +58,20 @@ export const Decor = ({ set, f, ticker }: { set: Set; f: number; ticker?: string
         ))}
       </svg>
     )
+  if (set === 'snow') // Navidad: nieve, montones en el suelo y una ristra de luces
+    return (
+      <svg width={1080} height={1920} style={{ position: 'absolute' }}>
+        {Array.from({ length: 70 }, (_, i) => (
+          <circle key={i} cx={random(`x${i}`) * 1080 + Math.sin(f / 25 + i) * 24} cy={(random(`y${i}`) * 1960 + f * (2.5 + 4 * random(`v${i}`))) % 1960} r={6 + 12 * random(`r${i}`)} fill="#fff" opacity={0.55} />
+        ))}
+        <path d="M-20 1690Q160 1590 380 1670T780 1650T1100 1670V1940H-20Z" fill="#fff" stroke={INK} strokeWidth={10} />
+        <path d="M-20 196Q270 280 540 206T1100 196" fill="none" stroke={INK} strokeWidth={8} />
+        {Array.from({ length: 12 }, (_, i) => {
+          const x = 45 + i * 90
+          return <circle key={`l${i}`} cx={x} cy={236 + Math.sin((x / 540) * Math.PI) * 30} r={17} fill={[RED, YELLOW, GREEN][i % 3]} opacity={(i + Math.floor(f / 10)) % 3 ? 1 : 0.45} stroke={INK} strokeWidth={6} />
+        })}
+      </svg>
+    )
   if (set === 'quiz')
     return (
       <svg width={1080} height={1920} style={{ position: 'absolute' }}>
@@ -112,7 +126,7 @@ const Dolls = ({ viz, t, talk }: { viz: V<'dolls'>; t: number; talk: number }) =
             )}
             {!p.hidden && (
               <div style={{ position: 'absolute', left: x - 260, width: 520, top: 1258, textAlign: 'center' }}>
-                <span style={tag(fit(last(p.name), n === 3 ? 48 : 60, n === 3 ? 270 : 420))}>{last(p.name)}</span>
+                <span style={tag(fit(p.nick ?? last(p.name), n === 3 ? 48 : 60, n === 3 ? 270 : 420))}>{p.nick ?? last(p.name)}</span>
               </div>
             )}
           </React.Fragment>
@@ -307,20 +321,21 @@ const Tries = ({ viz, t }: { viz: V<'tries'>; t: number }) => (
     {viz.rows.map((r, i) => {
       const seen = i < (viz.still ?? 0) ? 99 : 0
       const w = 940 / r.shots.length
+      const step = r.shots.length > 7 ? 3 : 6 // con muchos tiros, más deprisa, que si no la cuenta no llega a salir
       const made = r.shots.filter(Boolean).length
       return (
         <div key={r.title} style={{ position: 'absolute', left: 70, width: 940, top: viz.rows.length > 1 ? 290 + i * 470 : 480, textAlign: 'center' }}>
           <span style={tag(64, CREAM, INK)}>{r.title}</span>
           <svg width={940} height={w} viewBox={`0 0 ${r.shots.length * 100} 100`} style={{ display: 'block', marginTop: 24, overflow: 'visible' }}>
             {r.shots.map((ok, k) => (
-              <g key={k} transform={`translate(${k * 100 + 50} 50) scale(${pop(t + seen - 4 - k * 6, 8)})`} stroke={INK} strokeLinecap="round">
+              <g key={k} transform={`translate(${k * 100 + 50} 50) scale(${pop(t + seen - 4 - k * step, 8)})`} stroke={INK} strokeLinecap="round">
                 <circle r={42} fill={ok ? '#f5942a' : '#5b6488'} strokeWidth={6} />
                 <path d="M0 -42V42M-42 0H42" strokeWidth={4} opacity={ok ? 1 : 0.5} />
                 {!ok && <path d="M-26 -26L26 26M26 -26L-26 26" stroke={RED} strokeWidth={13} />}
               </g>
             ))}
           </svg>
-          <div style={{ ...big(150, made * 2 > r.shots.length ? YELLOW : CREAM), marginTop: 6, transform: `scale(${pop(t + seen - 8 - r.shots.length * 6, 8)})` }}>{`${made} DE ${r.shots.length}`}</div>
+          <div style={{ ...big(150, made * 2 > r.shots.length ? YELLOW : CREAM), marginTop: 6, transform: `scale(${pop(t + seen - 8 - r.shots.length * step, 8)})` }}>{`${made} DE ${r.shots.length}`}</div>
         </div>
       )
     })}

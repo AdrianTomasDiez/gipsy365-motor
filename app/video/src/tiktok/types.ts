@@ -19,13 +19,13 @@ export type Viz =
   | { kind: 'web'; url: string; rows: string[] }
   | { kind: 'tries'; rows: { title: string; shots: boolean[] }[]; still?: number } // un balón por tiro, dentro o fallado; still: las filas que ya estaban
 export type Side = { team: string; pts: number; rec: string }
-// team: abreviatura (colores en Doll.tsx); skin: tono de piel, para quien no está en LOOK; out: tachado, no juega; hidden: en sombra, con un interrogante
-export type Who = { name: string; team: string; num: number | string; pose?: 'stand' | 'cheer' | 'shoot' | 'shrug' | 'sad'; value?: number | string; label?: string; out?: boolean; hidden?: boolean; skin?: string }
-export type Set = 'rays' | 'court' | 'news' | 'dark' | 'quiz'
+// team: abreviatura (colores en Doll.tsx); skin: tono de piel, para quien no está en LOOK; out: tachado, no juega; hidden: en sombra, con un interrogante; nick: lo que pone en su cartel, si no es el apellido
+export type Who = { name: string; team: string; num: number | string; pose?: 'stand' | 'cheer' | 'shoot' | 'shrug' | 'sad'; value?: number | string; label?: string; out?: boolean; hidden?: boolean; skin?: string; nick?: string }
+export type Set = 'rays' | 'court' | 'news' | 'dark' | 'quiz' | 'snow'
 // style: cómo lo dice la voz desde esa escena en adelante
 export type Beat = { text: string; style?: string; bg: 'red' | 'green' | 'navy' | 'blue' | 'purple' | 'orange'; mood: Mood; viz: Viz }
 // lo que distingue un tipo de vídeo de otro: rótulo, decorado, forma de cortar, lo que lleva puesto el balón y velocidad de la música
-export type Look = { title?: string; set?: Set; cut?: 'push' | 'iris' | 'slice' | 'zoom'; wear?: 'tie' | 'band' | 'hat' | 'bow'; ticker?: string; tempo?: number }
+export type Look = { title?: string; set?: Set; cut?: 'push' | 'iris' | 'slice' | 'zoom'; wear?: 'tie' | 'band' | 'hat' | 'bow' | 'santa'; ticker?: string; tempo?: number }
 export type Guion = Look & { slug: string; caption: string; say?: Record<string, string>; beats: Beat[] }
 export type Cue = { from: number; to: number; words: { from: number; text: string }[] }
 // amp: volumen de la voz en cada fotograma, del 0 al 9

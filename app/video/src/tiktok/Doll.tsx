@@ -35,6 +35,11 @@ const LOOK: Record<string, Style> = {
   'Paolo Banchero': { skin: TAN, hair: 'curly', beard: true },
   'Caleb Martin': { skin: TAN, hair: 'braids', beard: true },
   'Jalen Brunson': { skin: TAN, hair: 'short', beard: true },
+  'Giannis Antetokounmpo': { skin: BROWN, hair: 'short', beard: true },
+  'Bronny James': { skin: DARK, hair: 'curly' },
+  'Jayson Tatum': { skin: TAN, hair: 'short', beard: true },
+  'OG Anunoby': { skin: DARK, hair: 'short', beard: true },
+  'Erik Spoelstra': { skin: TAN, hair: 'short' },
   'Norman Powell': { skin: DARK, hair: 'bald', beard: true },
 }
 // codo y mano de cada brazo

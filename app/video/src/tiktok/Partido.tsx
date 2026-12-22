@@ -204,8 +204,8 @@ const Scene = ({ b, k, t, f }: { b: Beat; k: number; t: number; f: number }) => 
   const hop = Math.abs(Math.sin(t / 9)) * 22 // bote suave del balón
   const shout = viz.kind === 'shout'
   const ballOnTop = shout && k % 3 === 1 && !rage // el balón arriba y el texto abajo
-  const hat = partido.wear === 'hat' ? 60 : 0 // sitio para el sombrero
-  const size = full ? 210 : !shout ? 320 : rage ? 760 + (loud ? 300 * Math.exp(-t / 4) : 0) : ballOnTop && partido.wear ? 430 : 520
+  const hat = partido.wear === 'hat' ? 60 : partido.wear === 'santa' ? 85 : 0 // sitio para el sombrero
+  const size = full ? 210 : !shout ? 320 : rage ? 760 + (loud ? 300 * Math.exp(-t / 4) : 0) : (ballOnTop && partido.wear) || partido.wear === 'santa' ? 430 : 520
   const ballY = !shout ? 275 - hop : ballOnTop ? 285 + hat / 2 - hop : rage ? 860 : 850 + hat - hop
   const [ballLeft, ballTop] = full ? seat(viz) : [540 - size / 2, ballY]
   return (

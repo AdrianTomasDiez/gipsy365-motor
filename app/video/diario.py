@@ -135,7 +135,7 @@ def publish(post: str, message: str) -> None:
         discord("PATCH", f"{messages()}/{message}", {"content": f"✅ **Publicado en TikTok:** {done['externalLink'] or 'lo verás en tu perfil'}", "components": []})
         if found.get(message, {}).get("x"):  # solo los vídeos cuyo mensaje ya decía que también salían en X
             try:
-                x = publicar.to_x(post)
+                x = publicar.wait(publicar.to_x(post))
                 note = f"✅ **Y en X:** {x['externalLink'] or 'lo verás en tu perfil'}" if x["status"] == "sent" else f"⚠️ En X no consta: {((x.get('error') or {}).get('message') or 'Buffer sigue en ello')[:300]}"
             except (Exception, SystemExit) as e:  # en TikTok ya está: que X no lo estropee
                 note = f"⚠️ En X no ha salido: {str(e)[:300]}"
