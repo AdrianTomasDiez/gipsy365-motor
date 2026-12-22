@@ -7,7 +7,7 @@ import type { Partido } from './types'
 
 void React
 export const HEART = 22 // fotogramas entre latidos: la imagen late a la vez (Last, en Escenas.tsx)
-const BED = 0.12 // con las pistas de musica.py queda entre 23 (suave) y 18 dB (con todo) por debajo de la voz: acompaña y no distrae
+const BED = 0.1 // con las pistas de musica.py queda entre 24 (suave) y 19 dB (con todo) por debajo de la voz: acompaña y no distrae
 const RISE = 1 / 45 // fotogramas que tarda en subir un punto; en bajar, algo menos
 const FALL = 1 / 28
 

@@ -59,6 +59,7 @@ SI TODO SE DECIDE AL FINAL (canasta ganadora, tiro fallado que lo habría ganado
    Si el gancho era «¿Tú no tienes un sitio que te tiene manía?» y a Wembanyama le ha ido fatal en Nueva York, el final es: «Y ahora le toca volver. ¿Será esta la vez? ¿O Nueva York… le sigue teniendo manía?».
    Puede quedar en pregunta solo si nace de la historia y da rabia no saber la respuesta. NUNCA un chiste o una frase ingeniosa de otra cosa (tira todo lo contado a la basura), ni una pregunta al que mira («¿tú qué opinas?», «¿racha o casualidad?»).
 Habla como se habla: «se le va la olla», «el chaval», «y va y», «espérate, ¿eh?, que lo de hoy es peor» (de España: «dentro», no «adentro»). Lo gordo se repite, y la segunda vez más alto: «¡De veintinueve! ¡De VEINTINUEVE, tío!». En MAYÚSCULAS, solo la palabra que sale a gritos. Nada de «brutal», «increíble», «épico», ni de locutor, ni frases de póster motivacional.
+Antes de darlo por bueno, léelo de corrido en voz alta: una frase tiene que llevar a la siguiente, y la que no le dirías así a un amigo, cámbiala.
 No te rías de nadie: con el que falla se tiene cariño. El ejemplo es solo para que cojas el tono: no repitas su estructura ni sus frases, y no empieces por «Imagínate».
 
 EJEMPLO DE LO QUE GUSTA
@@ -84,8 +85,7 @@ EL FORMATO
   Que cambie a menudo y enseñe lo que se está diciendo. Nunca enseñes un resultado antes de contarlo.
 - `cara` es la del balón que lo cuenta y `fondo`, el color: se cambia cuando cambia la emoción.
 - `tono`: cómo lo dice la voz desde esa escena, corto, concreto y en español: «con guasa», «chafado, con pena», «susurrando, con el corazón a mil», «gritando, con la voz rota», «sin aliento, hundido». Es lo que hace que no suene a robot: ponlo cada vez que cambie la emoción (entre seis y diez veces, siempre en la primera escena) y que se note el contraste.
-- `musica`: de fondo suena una sola canción, muy bajita, la misma de principio a fin. Aquí dices cuánta hay desde esa escena: «suave» (un instrumento solo: el principio, lo íntimo, lo triste), «sube» (se va cargando), «arriba» (con todo: lo más gordo) o «silencio».
-  Dibuja UNA línea que siga la historia: empieza «suave», va creciendo hasta el momento gordo, baja y termina como termine la historia. Cambia pocas veces, entre tres y seis en todo el vídeo, y «arriba», una o dos.
+- `musica`: cuánta música de fondo hay desde esa escena, siempre muy bajita: «suave» (el principio, lo íntimo, lo triste), «sube» (se va cargando), «arriba» (lo más gordo) o «silencio». Acompaña a la historia entera, no a cada frase: con tres o cuatro cambios sobra.
 - `silencio`: true si detrás de esa escena hay que callarse medio segundo antes de la respuesta («¿Y sabes cuántos ha perdido?» … «¡NINGUNO!»). Una o dos veces en todo el vídeo.
 - `efecto`: un sonido que entra con la escena, solo si pega con lo que se cuenta en ella y una vez en todo el vídeo, o ninguna: «publico» (el pabellón grita), «lamento» (el pabellón se lamenta), «bocina» (se acaba el partido), «confeti» (lo celebran).
 - `titulo`: dos o tres palabras en mayúsculas. `texto_del_post`: una o dos frases que den ganas de verlo sin contar el final, con un emoji y sin hashtags.

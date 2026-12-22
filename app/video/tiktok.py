@@ -123,12 +123,16 @@ def align(words: list[str], heard: list[tuple[str, float, float]]) -> list[float
 
 
 def breathe(pcm: array.array, rate: int, at: list[float], holds: list[tuple[int, float]]) -> tuple[array.array, list[float]]:
-    """Mete silencio delante de algunas palabras: [(cuál, segundos)]. Corta por lo más callado de justo antes, para no partir una sílaba."""
+    """Mete silencio delante de algunas palabras: [(cuál, segundos)]. Corta por la pausa que tenga más cerca: whisper puede errar medio segundo, y si no, parte una palabra."""
     n = rate // 50
     for k, seconds in sorted(holds, reverse=True):  # de atrás adelante: lo que falta por mirar no se mueve
-        cut = min(range(max(0, int((at[k] - 0.3) * rate)), int(at[k] * rate) + 1, n), key=lambda i: sum(v * v for v in pcm[i:i + n]))
+        first = max(0, int((at[k] - 0.3) * rate))
+        loud = [sum(v * v for v in pcm[i:i + n]) for i in range(first, min(len(pcm), int((at[k] + 0.5) * rate)), n)]
+        spots = range(2, len(loud) - 2)
+        pauses = [i for i in spots if max(loud[i - 2:i + 3]) < n * 150 ** 2]  # una décima callada entera; menos puede ser una «f» o una «p»
+        cut = first + n * (min(pauses, key=lambda i: abs(first + i * n - at[k] * rate)) if pauses else min(spots, key=lambda i: sum(loud[i - 2:i + 3])))
         pcm = pcm[:cut] + array.array("h", bytes(2 * round(seconds * rate))) + pcm[cut:]
-        at = at[:k] + [s + seconds for s in at[k:]]
+        at = at[:k] + [max(s, cut / rate) + seconds for s in at[k:]]
     return pcm, at
 
 
@@ -162,6 +166,8 @@ def main(path: str, only_voice: bool = False) -> None:
     words = [(w, i) for i, b in enumerate(guion["beats"]) for w in re.sub(r"<[^>]+>", "", b["text"]).split()]
     at = align([w for w, _ in words], json.loads(r.stdout))
     pcm, at = breathe(pcm, rate, at, [(next(k for k, (_, j) in enumerate(words) if j == i + 1), b["hold"]) for i, b in enumerate(guion["beats"][:-1]) if b.get("hold")])
+    for i in range(rate // 12):  # la voz se apaga; si no, la última sílaba acaba en seco
+        pcm[-1 - i] = pcm[-1 - i] * i * 12 // rate
     pcm += array.array("h", bytes(2 * round(guion["beats"][-1].get("hold", 0) * rate)))  # el de la última escena: que dé tiempo a leer el remate
     write_wav(louder(pcm), rate)
     frame = [max(0, round(s * FPS) - 1) for s in at]
@@ -199,7 +205,10 @@ if __name__ == "__main__":
     heard = [("Hoy", 0, 0.3), ("seguro", 0.3, 0.5), ("Vitatse", 0.5, 1.2), ("no", 2, 2.2), ("pasa", 2.5, 3), ("de", 3, 3.1), ("10", 3.2, 3.5)]
     assert align("Hoy seguro Bitadze, no pasa de 10.".split(), heard)[3:] == [2, 2.5, 3, 3.2]
     assert [norm(x) for x in ("42", "26.959", "100", "Giddey,")] == ["cuarentaydos", "veintiseismilnovecientoscincuentaynueve", "cien", "giddey"]
-    assert breathe(array.array("h", [9, 9, 0, 9]), 50, [0.0, 0.05], [(1, 0.04)]) == (array.array("h", [9, 9, 0, 0, 0, 9]), [0.0, 0.09])
+    word, hush = [900] * 10, [0] * 6
+    for early, right in ((0.12, 1), (0.34, 1), (0.6, 2)):  # tres palabras: aunque whisper se adelante a media palabra, el silencio va entre dos, y en la pausa de al lado
+        held, _ = breathe(array.array("h", word + hush + word + hush + word), 50, [0.0, early], [(1, 0.2)])
+        assert held.tolist() == (word + hush + [0] * 10 + word + hush + word if right == 1 else word + hush + word + hush + [0] * 10 + word), early
     said = polish(array.array("h", [1000, -1000] * 1000 + [8000, -8000] * 1000), 1000)  # tras el pulido, el grito sigue muy por encima del susurro
     assert max(said[3000:]) > 3 * max(said[:1000])
     assert list(louder(array.array("h", [1000, -1000, 32000])))[:2] == [1500, -1500] and max(louder(array.array("h", [32000]))) < 25501
