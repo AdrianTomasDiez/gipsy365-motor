@@ -111,6 +111,7 @@ def test_telegram_texts_and_jornada_summary():
     teaser = telegram.public_vip_teaser(p, None)
     assert "Player 1" not in teaser and "Winamax" not in teaser
     assert "2,00" in teaser and "23:00" not in teaser and "Empieza" not in teaser
+    assert "Probabilidad" not in teaser  # la del modelo sale inflada: en público no se promete
 
     last = SimpleNamespace(result="win", bet="A", title="A", price=2.0, units=1.0, value=25, vip=True)
     few = {"won": 1, "decided": 1, "units": 1.0, "last": last, "last_units": 1.0}

@@ -206,7 +206,7 @@ def public_vip_teaser(pick: dict, record: dict | None = None) -> str:
         f"<b>🔒 PICK VIP DE HOY · {_sport_label(game['sport'])}</b>",
         "Ya está en el canal VIP.",
         "",
-        f"💶 Cuota <b>{_num(pick['price'])}</b> · Probabilidad <b>{_pct(pick['prob'])}</b>",
+        f"💶 Cuota <b>{_num(pick['price'])}</b>",
     ]
     if line := record_line(record):
         lines.append(line)
