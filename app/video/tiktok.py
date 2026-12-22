@@ -5,9 +5,9 @@ Uso, desde app/video:  python tiktok.py guiones/<slug>.json [--voz]   →  out/t
    El plan gratis da 3 audios por minuto y 10 al día por modelo; si uno se acaba, se prueba con el otro.
    Si ya existe no se repite; para otra toma, bórrala. Con --voz se queda aquí, para escucharla antes de montar.
 2. Whisper, en el PC, dice cuándo suena cada palabra; con eso se colocan escenas y subtítulos (src/tiktok/actual.json).
-3. Remotion pinta el vídeo con la voz, la música y los efectos (src/tiktok/Sonido.tsx), y se deja al volumen de TikTok.
-En el guion, `band` es el estilo de la música (carpeta de public/music, hecha con musica.py), `music` la que suena desde esa escena y `sfx`, efectos
-sueltos (public/sfx, hechos con sfx.py). `style` es el tono desde esa escena: en español, corto y con pocos cambios, que si no suena forzado. Dentro de
+3. Remotion pinta el vídeo con la voz, la música y los efectos (src/tiktok/Sonido.tsx).
+En el guion, `song` es la canción de fondo (public/music, hecha con musica.py), una para todo el vídeo; `power`, cuánta hay desde esa escena, y `sfx`,
+efectos sueltos (public/sfx, hechos con sfx.py). `style` es el tono desde esa escena: en español, corto y con pocos cambios, que si no suena forzado. Dentro de
 `text` valen etiquetas de voz como <scream> o <exhales>, que no salen escritas. `say`: los nombres que la voz lee mal.
 """
 import array, base64, difflib, json, math, os, re, subprocess, sys, unicodedata, urllib.error, urllib.request, wave
@@ -77,6 +77,12 @@ def polish(pcm: array.array, rate: int) -> array.array:
     return out
 
 
+def louder(pcm: array.array) -> array.array:
+    """Al volumen de TikTok (-14 LUFS). Solo redondea los picos: lo que se midió entre la voz, la música y los efectos no cambia."""
+    knee, room = 17000, 8500
+    return array.array("h", (round(x if abs(x) < knee else math.copysign(knee + room * math.tanh((abs(x) - knee) / room), x)) for x in (1.5 * v for v in pcm)))
+
+
 SMALL = ("cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciseis diecisiete dieciocho diecinueve "
          "veinte veintiuno veintidos veintitres veinticuatro veinticinco veintiseis veintisiete veintiocho veintinueve").split()
 TENS = "treinta cuarenta cincuenta sesenta setenta ochenta noventa".split()
@@ -136,7 +142,7 @@ def write_wav(pcm: array.array, rate: int) -> None:
 
 def main(path: str, only_voice: bool = False) -> None:
     guion = json.loads(Path(path).read_text(encoding="utf-8"))
-    sounds = {f"music/{guion.get('band', 'cine')}/{b['music']}.mp3" for b in guion["beats"] if b.get("music", "nada") != "nada"} | {f"sfx/{s}.wav" for b in guion["beats"] for s in b.get("sfx", [])}
+    sounds = {f"music/{guion.get('song', 'piano')}-suave.ogg"} | {f"sfx/{s}.wav" for b in guion["beats"] for s in b.get("sfx", [])}
     if lost := [s for s in sounds if not Path("public", s).exists()]:  # antes de gastar una toma de voz
         sys.exit(f"faltan sonidos: {', '.join(lost)}")
     take = Path(f"out/voz-{guion['slug']}.wav")
@@ -157,7 +163,7 @@ def main(path: str, only_voice: bool = False) -> None:
     at = align([w for w, _ in words], json.loads(r.stdout))
     pcm, at = breathe(pcm, rate, at, [(next(k for k, (_, j) in enumerate(words) if j == i + 1), b["hold"]) for i, b in enumerate(guion["beats"][:-1]) if b.get("hold")])
     pcm += array.array("h", bytes(2 * round(guion["beats"][-1].get("hold", 0) * rate)))  # el de la última escena: que dé tiempo a leer el remate
-    write_wav(pcm, rate)
+    write_wav(louder(pcm), rate)
     frame = [max(0, round(s * FPS) - 1) for s in at]
 
     step = rate // FPS
@@ -183,14 +189,8 @@ def main(path: str, only_voice: bool = False) -> None:
     partido = {**guion, "total": len(loud), "amp": amp, "beats": beats, "cues": cues}
     Path("src/tiktok/actual.json").write_text(json.dumps(partido, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
-    raw, out = f"out/bruto-{guion['slug']}.mp4", f"out/tiktok-{guion['slug']}.mp4"
-    subprocess.run(["npx", "remotion", "render", "src/index.ts", "Partido", raw, "--crf=18", "--color-space=bt709", "--log=error"], check=True, shell=ON_PC)
-    # -14 LUFS, como lo demás de TikTok. Con LRA alto solo sube y sujeta los picos: con uno normal igualaría susurros y gritos
-    louder = subprocess.run(["npx", "remotion", "ffmpeg", "-y", "-loglevel", "error", "-i", raw, "-c:v", "copy", "-af", "loudnorm=I=-14:TP=-1.5:LRA=20", "-ar", "48000", "-c:a", "aac", "-b:a", "192k", out], shell=ON_PC)
-    if louder.returncode:  # más vale un vídeo algo bajito que ninguno
-        print("AVISO: el volumen se queda sin igualar")
-        Path(raw).replace(out)
-    Path(raw).unlink(missing_ok=True)
+    out = f"out/tiktok-{guion['slug']}.mp4"
+    subprocess.run(["npx", "remotion", "render", "src/index.ts", "Partido", out, "--crf=18", "--color-space=bt709", "--log=error"], check=True, shell=ON_PC)
     print(f"{out}: {len(loud) / FPS:.1f} s")
 
 
@@ -202,4 +202,5 @@ if __name__ == "__main__":
     assert breathe(array.array("h", [9, 9, 0, 9]), 50, [0.0, 0.05], [(1, 0.04)]) == (array.array("h", [9, 9, 0, 0, 0, 9]), [0.0, 0.09])
     said = polish(array.array("h", [1000, -1000] * 1000 + [8000, -8000] * 1000), 1000)  # tras el pulido, el grito sigue muy por encima del susurro
     assert max(said[3000:]) > 3 * max(said[:1000])
+    assert list(louder(array.array("h", [1000, -1000, 32000])))[:2] == [1500, -1500] and max(louder(array.array("h", [32000]))) < 25501
     main(sys.argv[1], "--voz" in sys.argv)

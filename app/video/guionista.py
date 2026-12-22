@@ -24,8 +24,8 @@ MOODS = ["hopeful", "calm", "worried", "shocked", "wink", "angry"]
 COLORS = ["navy", "blue", "red", "green", "purple", "orange"]
 POSES = ["stand", "cheer", "shoot", "shrug", "sad"]
 LOOK = ("set", "cut", "wear", "ticker")  # lo que cambia de un formato a otro (src/tiktok/types.ts)
-BANDS = ("cine", "calle", "retro", "barrio")  # estilos de música (public/music); cada vídeo, uno al azar
-MUSIC = ["curiosa", "ritmo", "misterio", "tension", "epica", "triste", "esperanza", "fiesta", "nada"]
+SONGS = ("piano", "guitarra", "flamenca", "sintes", "rhodes", "marimba")  # public/music; cada vídeo, una al azar, la misma de principio a fin
+POWER = {"silencio": 0, "suave": 1, "sube": 2, "arriba": 3}  # cuánta música hay
 SOUNDS = {"publico": "crowd", "lamento": "ooh", "bocina": "buzzer", "confeti": "confetti"}
 SILENCE = 0.5  # segundos callado antes de la respuesta
 # nombres que la voz leía mal y ya están comprobados; los demás los propone la IA
@@ -84,10 +84,10 @@ EL FORMATO
   Que cambie a menudo y enseñe lo que se está diciendo. Nunca enseñes un resultado antes de contarlo.
 - `cara` es la del balón que lo cuenta y `fondo`, el color: se cambia cuando cambia la emoción.
 - `tono`: cómo lo dice la voz desde esa escena, corto, concreto y en español: «con guasa», «chafado, con pena», «susurrando, con el corazón a mil», «gritando, con la voz rota», «sin aliento, hundido». Es lo que hace que no suene a robot: ponlo cada vez que cambie la emoción (entre seis y diez veces, siempre en la primera escena) y que se note el contraste.
-- `musica`: lo que suena desde esa escena. Cambia cuando cambia la emoción, entre cuatro y seis veces, y va siempre en la primera escena: «curiosa» (guasa, pillería), «ritmo» (va sobrado), «misterio» (intriga), «tension» (se va a liar), «epica» (lo gordo, a favor), «triste» (el chasco, un piano solo), «esperanza» (se levanta, crece poco a poco), «fiesta» (celebran), «nada» (silencio).
-  «nada» corta la música en seco, como un disco que se raya: es perfecta para el chasco que llega cuando todo iba bien («mete cuarenta y dos» con «epica», «y pierde» con «nada»). En la escena siguiente, vuelve otra.
+- `musica`: de fondo suena una sola canción, muy bajita, la misma de principio a fin. Aquí dices cuánta hay desde esa escena: «suave» (un instrumento solo: el principio, lo íntimo, lo triste), «sube» (se va cargando), «arriba» (con todo: lo más gordo) o «silencio».
+  Dibuja UNA línea que siga la historia: empieza «suave», va creciendo hasta el momento gordo, baja y termina como termine la historia. Cambia pocas veces, entre tres y seis en todo el vídeo, y «arriba», una o dos.
 - `silencio`: true si detrás de esa escena hay que callarse medio segundo antes de la respuesta («¿Y sabes cuántos ha perdido?» … «¡NINGUNO!»). Una o dos veces en todo el vídeo.
-- `efecto`: un sonido que entra con la escena, solo si pega con lo que se cuenta en ella y una o dos veces en todo el vídeo: «publico» (el pabellón grita), «lamento» (el pabellón se lamenta), «bocina» (se acaba el partido), «confeti» (lo celebran).
+- `efecto`: un sonido que entra con la escena, solo si pega con lo que se cuenta en ella y una vez en todo el vídeo, o ninguna: «publico» (el pabellón grita), «lamento» (el pabellón se lamenta), «bocina» (se acaba el partido), «confeti» (lo celebran).
 - `titulo`: dos o tres palabras en mayúsculas. `texto_del_post`: una o dos frases que den ganas de verlo sin contar el final, con un emoji y sin hashtags.
 - `lecturas`: cómo se lee en español cada nombre propio extranjero que salga, si un español lo leería mal (Giannis → Yánis).
 - Antes de escribir, en `angulos`, tres historias distintas que se podrían contar con estos datos, y en `elegido` la que más engancha y por qué. En `arco`, una frase: qué pregunta abre el gancho, qué quiere esa persona y cómo lo cierra la última escena.
@@ -241,18 +241,17 @@ def viz(b: dict, scenes: dict, cast: dict) -> dict:
 
 def act(scenes: list[dict], beats: list[dict]) -> None:
     """El silencio y la música; y cómo se vive el tiro decisivo, que sin esto la voz lo cuenta de pasada."""
-    beats[0].setdefault("music", "curiosa")
+    beats[0].setdefault("power", 1)
     for done in [done for b, done in zip(scenes[:-1], beats) if b.get("silencio")][:2]:
         done["hold"] = SILENCE
     kinds = ["", *(b["escena"] for b in scenes), ""]
     for (before, kind, after), b, done in zip(zip(kinds, kinds[1:], kinds[2:]), scenes, beats):
         if kind in TENSION:
             style, hold = TENSION[kind]
-            done |= {"style": b.get("tono") or style, "hold": 0 if SHOTS[kind] and after == "tiro_final" else hold, "music": "nada"}  # fallan y sigue viva: sin respiro
+            done |= {"style": b.get("tono") or style, "hold": 0 if SHOTS[kind] and after == "tiro_final" else hold, "power": 0}  # fallan y sigue viva: sin respiro
         elif before in TENSION:
             done["style"] = b.get("tono") or "sin aliento, casi sin voz"
-            if done.get("music", "nada") == "nada":
-                done["music"] = "epica" if done["mood"] == "hopeful" else "triste"
+            done["power"] = done.get("power") or 1  # vuelve poco a poco
         if SHOTS.get(before):
             done["text"] = ("<gasp> " if kind == "tiro_final" else "<exhales> ") + done["text"]
 
@@ -269,7 +268,7 @@ def write(guion: dict, before: list[str] = ()) -> dict | None:
         task += "\nYA HAY ESTAS VERSIONES Y NO HAN CONVENCIDO. Cuenta OTRA historia con los mismos datos: otro ángulo, otro gancho y otro final.\n" + "\n---\n".join(before)
     text, many = {"type": "STRING"}, lambda x: {"type": "ARRAY", "items": x}
     beat = {"type": "OBJECT", "required": ["texto", "escena", "cara", "fondo"], "properties": {
-        "texto": text, "tono": text, "musica": {"type": "STRING", "enum": MUSIC}, "silencio": {"type": "BOOLEAN"}, "efecto": {"type": "STRING", "enum": [*SOUNDS]}, "escena": {"type": "STRING", "enum": ["texto", *(["jugador"] if cast else []), "numero", "tiro", *SHOTS, *scenes]}, "lineas": many(text),
+        "texto": text, "tono": text, "musica": {"type": "STRING", "enum": [*POWER]}, "silencio": {"type": "BOOLEAN"}, "efecto": {"type": "STRING", "enum": [*SOUNDS]}, "escena": {"type": "STRING", "enum": ["texto", *(["jugador"] if cast else []), "numero", "tiro", *SHOTS, *scenes]}, "lineas": many(text),
         "quien": many({"type": "STRING", "enum": [*cast] or ["-"]}), "pose": {"type": "STRING", "enum": POSES}, "numero": {"type": "INTEGER"}, "rotulo": text,
         "cara": {"type": "STRING", "enum": MOODS}, "fondo": {"type": "STRING", "enum": COLORS}}}  # fmt: skip
     order = ["angulos", "elegido", "hay_historia", "arco", "titulo", "escenas", "texto_del_post", "lecturas"]
@@ -289,7 +288,7 @@ def write(guion: dict, before: list[str] = ()) -> dict | None:
         fix = "\n\nTU VERSIÓN ANTERIOR\n" + json.dumps(script["escenas"], ensure_ascii=False) + "\n\nTIENE ESTOS FALLOS. Arréglalos sin perder la gracia y sin tocar lo que estaba bien:\n- " + "\n- ".join(wrong)
     else:
         raise SystemExit("el guion sigue diciendo cosas que no están en los datos")
-    beats = [{"text": b["texto"].strip(), "bg": b["fondo"], "mood": b["cara"], "viz": viz(b, scenes, cast)} | ({"style": b["tono"]} if b.get("tono") else {}) | ({"music": b["musica"]} if b.get("musica") else {})
+    beats = [{"text": b["texto"].strip(), "bg": b["fondo"], "mood": b["cara"], "viz": viz(b, scenes, cast)} | ({"style": b["tono"]} if b.get("tono") else {}) | ({"power": POWER[b["musica"]]} if b.get("musica") else {})
              | ({"sfx": [SOUNDS[b["efecto"]]]} if b.get("efecto") else {}) for b in script["escenas"]]  # fmt: skip
     act(script["escenas"], beats)
     beats[0].setdefault("style", "contándole una historia a un amigo, rápido y con guasa")
@@ -300,7 +299,7 @@ def write(guion: dict, before: list[str] = ()) -> dict | None:
            if p["nombre"] in everything and not any(k in p["nombre"] for k in SAY) and 2 < len(p["nombre"]) and re.fullmatch(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ' -]{2,40}", p["lectura"])}  # fmt: skip
     hashtags = " ".join(re.findall(r"#\w+", guion["caption"]))
     caption = " ".join([script["texto_del_post"].replace("🏀", "").strip(), *(["Más datos en gipsy365.com"] if web else []), "🏀", hashtags])
-    return {k: guion[k] for k in LOOK if k in guion} | {"slug": guion["slug"], "band": random.choice(BANDS), "title": script["titulo"].upper()[:28], "caption": caption, "say": say, "beats": beats}
+    return {k: guion[k] for k in LOOK if k in guion} | {"slug": guion["slug"], "song": random.choice(SONGS), "title": script["titulo"].upper()[:28], "caption": caption, "say": say, "beats": beats}
 
 
 def check() -> None:
@@ -321,10 +320,10 @@ def check() -> None:
     assert not ending("¿Será esta la vez? ¿O le sigue teniendo la misma manía de siempre?") and ending("¿Y tú qué opinas de todo esto que ha hecho Suggs?") and ending("¿Racha o casualidad? Te leo en los comentarios, venga.")
     said = [{"text": k, "mood": "worried"} for k in ("tiro_final", "no_entra", "tiro_final", "entra", "texto")]
     act([{"escena": b["text"]} for b in said], said)
-    assert [b["music"] for b in said] == ["nada"] * 4 + ["triste"]
+    assert [b["power"] for b in said] == [0, 0, 0, 0, 1]
     asked = [{"text": "¿Sabes cuántos ha perdido?", "mood": "worried"}, {"text": "¡Ninguno!", "mood": "shocked"}]
     act([{"escena": "texto", "silencio": True}, {"escena": "texto", "silencio": True}], asked)
-    assert asked[0] | {"hold": SILENCE, "music": "curiosa"} == asked[0] and "hold" not in asked[1]
+    assert asked[0] | {"hold": SILENCE, "power": 1} == asked[0] and "hold" not in asked[1]
     assert [b["text"].split()[0] for b in said] == ["tiro_final", "no_entra", "<gasp>", "entra", "<exhales>"] and [b.get("hold") for b in said] == [0.8, 0, 0.8, 1.0, None]
     assert viz({"escena": "tiro_final", "quien": ["Suggs"], "numero": 2}, {}, {"Suggs": {"num": "4"}}) == {"kind": "last", "who": {"num": "4"}, "clock": [3.4, 2]}
 

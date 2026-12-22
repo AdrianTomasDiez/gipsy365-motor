@@ -1,118 +1,89 @@
-// Todo lo que suena además de la voz: la banda sonora, que cambia cuando cambia la emoción, y los efectos, pegados a lo que se ve.
-// La voz va siempre por delante: la música se aparta cuando habla el balón y sube en los huecos.
+// Todo lo que suena además de la voz, que es la que manda: una sola canción, la misma de principio a fin y muy por debajo, y unos pocos efectos.
+// La canción está grabada en dos capas que van a la vez (public/music/<canción>-suave y -llena): el instrumento solo y la misma pieza con todo.
+// `power` dice cuánta hay en cada escena; se pasa de una a otra poco a poco, así que sube y baja con la historia sin cambiar nunca de canción.
 import React from 'react'
-import { Html5Audio, Sequence, interpolate, staticFile } from 'remotion'
-import type { Beat, Music, Partido } from './types'
+import { Html5Audio, Sequence, staticFile } from 'remotion'
+import type { Partido } from './types'
 
 void React
-const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const
 export const HEART = 22 // fotogramas entre latidos: la imagen late a la vez (Last, en Escenas.tsx)
-const RISER = 72 // lo que dura sfx/riser.wav
-const raging = (b: Beat) => b.mood === 'scream' || b.mood === 'angry' || b.mood === 'shocked'
+const BED = 0.12 // con las pistas de musica.py queda entre 23 (suave) y 18 dB (con todo) por debajo de la voz: acompaña y no distrae
+const RISE = 1 / 45 // fotogramas que tarda en subir un punto; en bajar, algo menos
+const FALL = 1 / 28
+
 const tense = (p: Partido, n: number) => {
   const { viz } = p.beats[n]
   return (viz.kind === 'last' && !viz.end) || (viz.kind === 'clock' && p.beats[n + 1]?.viz.kind === 'last')
 }
+const powers = (p: Partido) => p.beats.reduce<number[]>((all, b) => [...all, b.power ?? all.at(-1) ?? 1], [])
 
-// si antes de un golpe o de callarse la música hay un silencio (`hold`), la música se corta al empezar el silencio, y no con la frase siguiente
-const early = (p: Partido, n: number) => (p.beats[n].music === 'nada' || raging(p.beats[n]) ? Math.max(0, Math.round((p.beats[n - 1]?.hold ?? 0) * 30) - 3) : 0)
-
-// los tramos de música: una escena sin `music` sigue con la de antes
-const score = (p: Partido) =>
-  p.beats.reduce<{ from: number; to: number; music: Music }[]>((all, b, n) => {
-    const now = all.at(-1)
-    const music = b.music ?? now?.music ?? 'curiosa'
-    if (music === now?.music) return all
-    if (now) now.to = b.from - early(p, n)
-    return [...all, { from: b.from, to: p.total, music }]
-  }, [])
-
-// por fotograma, de 0 (hablando) a 1 (callado): baja deprisa, un poco antes de cada frase, y sube despacio
-const room = (p: Partido) => {
-  let r = 0
+// por fotograma: cuánta música hay, de 0 a 3, y cuánto se asoma en los silencios de la voz, de 0 a 1
+const curve = (p: Partido) => {
+  const goal = powers(p)
+  let n = 0
+  let now = 0
+  let gap = 0
   return Array.from({ length: p.total }, (_, x) => {
-    const talking = /[2-9]/.test(p.amp.slice(Math.max(0, x - 3), x + 7))
-    return (r += ((talking ? 0 : 1) - r) * (talking ? 0.35 : 0.1))
+    while (p.beats[n + 1] && p.beats[n + 1].from <= x) n++
+    const to = x > p.total - 24 ? 0 : goal[n]
+    now = to > now ? Math.min(to, now + RISE) : Math.max(to, now - (x > p.total - 24 ? now / (p.total - x) : FALL))
+    const talking = /[2-9]/.test(p.amp.slice(Math.max(0, x - 6), x + 9)) // baja un poco antes de que vuelva la voz
+    gap += ((talking ? 0 : 1) - gap) * (talking ? 0.2 : 0.05)
+    return { now, gap }
   })
 }
 
-// [en qué fotograma de la escena, qué suena, volumen, velocidad, cuánto se salta del principio]
-type Hit = [number, string, number, number?, number?]
-const LEVEL: Record<string, number> = { bells: 0.3, swish: 0.35, crowd: 0.35, ooh: 0.3, buzzer: 0.3, ding: 0.3, confetti: 0.45, boom: 0.45, scratch: 0.45 }
+// [en qué fotograma de la escena, qué suena, volumen, velocidad]
+type Hit = [number, string, number, number?]
 const hits = (p: Partido, n: number): Hit[] => {
   const b = p.beats[n]
   const { viz } = b
-  const prev = p.beats[n - 1]
   const long = (p.beats[n + 1]?.from ?? p.total) - b.from
-  const sad = score(p).find((s) => s.from <= b.from && b.from < s.to)?.music === 'triste' // en lo triste no hay golpes: el piano solo
-  const out: Hit[] = (b.sfx ?? []).map((s) => [0, s, LEVEL[s] ?? 0.4])
-  if (tense(p, n)) for (let k = 0; k * HEART < long; k++) out.push([k * HEART, 'heart', Math.min(0.75, 0.5 + 0.06 * k)])
-  // un silencio antes de algo gordo: el sonido sube, se corta en seco y, tras casi medio segundo sin nada, cae el golpe
-  const next = p.beats[n + 1]
-  if ((b.hold ?? 0) >= 0.4 && !raging(b) && next && raging(next) && (next.music !== 'nada' || tense(p, n))) {
-    const late = Math.max(0, RISER + 13 - long) // en una escena corta empieza ya subido
-    out.push([long - 13 - RISER + late, 'riser', 0.4, 1, late])
-  }
-  const cut = !prev || prev.bg !== b.bg || (p.cut && prev.viz.kind !== viz.kind) // las mismas veces que se mueve el plano
+  const [before, now] = [powers(p)[n - 1] ?? 1, powers(p)[n]]
+  const out: Hit[] = (b.sfx ?? []).map((s) => [0, s, 0.27])
+  if (tense(p, n)) for (let k = 0; k * HEART < long; k++) out.push([k * HEART, 'heart', Math.min(0.9, 0.6 + 0.07 * k)])
   if (viz.kind === 'last') {
-    if (viz.end === 'in') out.push([0, 'swish', 0.5], [1, 'boom', 0.5], [2, 'crowd', 0.55])
-    else if (viz.end === 'out') out.push([0, 'clank', 0.6], [3, 'ooh', 0.32])
-    else if (!viz.rim) out.push([6, 'whoosh', 0.3])
+    if (viz.end === 'in') out.push([0, 'swish', 0.45], [1, 'boom', 0.2], [2, 'crowd', 0.3])
+    else if (viz.end === 'out') out.push([0, 'clank', 0.6], [3, 'ooh', 0.33])
     return out
   }
-  if (sad) return out
-  if (viz.kind === 'shout' && viz.fx) out.push([viz.gap ?? 0, 'confetti', 0.5], [viz.gap ?? 0, 'ding', 0.25])
-  else if (raging(b)) out.push([0, viz.kind === 'shout' ? 'boom' : 'impact', viz.kind === 'shout' ? 0.45 : 0.4])
-  else if (cut && n) out.push([-3, 'whoosh', 0.25, 0.85 + 0.1 * (n % 4)])
-  if (viz.kind === 'count') out.push([2, viz.to < viz.from ? 'down' : 'up', 0.3], [15, viz.fx ? 'confetti' : 'impact', 0.4])
-  if (viz.kind === 'score') out.push([4, 'impact', 0.2], [10, 'impact', 0.25])
-  if (viz.kind === 'clock') {
-    for (let k = 0; k < 24; k += 3) out.push([k, k % 2 ? 'tock' : 'tick', 0.2]) // el reloj, corriendo
-    for (let k = 30; k < long; k += 15) out.push([k, k % 2 ? 'tock' : 'tick', 0.3])
-  }
-  if (viz.kind === 'shot') out.push([26, 'swish', 0.5], [27, 'crowd', 0.3])
-  if (viz.kind === 'upset' && viz.fall) out.push([12, 'boom', 0.5])
-  if (viz.kind === 'meter') out.push([3, 'up', 0.25])
-  if (viz.kind === 'pick' && viz.claim) out.push([8, 'pop', 0.35])
-  if (viz.kind === 'games') viz.values.forEach((_, i, all) => out.push([2 + Math.round((i * 14) / all.length), 'tap', 0.3]))
-  if (viz.kind === 'rain') for (let i = 0; i < Math.min(viz.n, 16); i++) out.push([Math.round(10 + (i * 62) / Math.min(viz.n, 16)), 'swish', 0.25])
-  if (viz.kind === 'board' || viz.kind === 'clue') out.push([2, viz.kind === 'board' ? 'tap' : 'pop', 0.4])
-  if (viz.kind === 'tries')
+  if (now !== before) out.push([-3, 'whoosh', 0.18]) // la transición, solo cuando la historia cambia de aire
+  if ('fx' in viz && viz.fx) out.push([viz.kind === 'count' ? 15 : (viz.gap ?? 0), 'confetti', 0.3])
+  if (viz.kind === 'clock') for (let k = 0; k < long; k += k < 24 ? 3 : 15) out.push([k, k % 2 ? 'tock' : 'tick', k < 24 ? 0.12 : 0.22]) // el reloj, corriendo y luego a su ritmo
+  if (viz.kind === 'shot') out.push([26, 'swish', 0.45])
+  if (viz.kind === 'upset' && viz.fall) out.push([12, 'boom', 0.38])
+  if (viz.kind === 'rain') for (let i = 0; i < Math.min(viz.n, 16); i++) out.push([Math.round(10 + (i * 62) / Math.min(viz.n, 16)), 'swish', 0.15])
+  if (viz.kind === 'tries') {
     viz.rows.slice(viz.still ?? 0).forEach(({ shots }) => {
       const step = shots.length > 7 ? 3 : 6 // como en Tries (Escenas.tsx)
-      shots.forEach((ok, k) => out.push([5 + k * step, ok ? 'pop' : 'clank', ok ? 0.35 : 0.2, ok ? 0.8 + 0.06 * k : 1.5]))
-      out.push([10 + shots.length * step, 'impact', 0.45])
+      shots.forEach((ok, k) => out.push([5 + k * step, ok ? 'pop' : 'clank', 0.18, ok ? 0.8 + 0.06 * k : 1.5]))
     })
-  if (viz.kind === 'gift') for (let k = 0; k < long - 10; k += 45) out.push([k, 'gift', 0.2])
+  }
+  if (viz.kind === 'gift') out.push([0, 'gift', 0.18])
   return out
 }
 
 export const Sonido = ({ p }: { p: Partido }) => {
-  const free = room(p)
-  const tramos = score(p)
+  const line = curve(p)
+  // de 1 a 3, la capa llena va tapando a la suave; por debajo de 1 solo queda la suave, que se apaga
+  const layer = (full: boolean) => (x: number) => {
+    const { now, gap } = line[Math.min(x, p.total - 1)]
+    const share = Math.min(1, Math.max(0, (now - 1) / 2))
+    return BED * Math.min(1, now) * (1 + 0.3 * share) * (full ? share : 1 - share) * (1 + 0.5 * gap)
+  }
   return (
     <>
       <Html5Audio src={staticFile('voz.wav')} />
-      {tramos.map((s, i) => {
-        if (s.music === 'nada') return null
-        const slow = s.music === 'triste' || s.music === 'esperanza' // estas entran poco a poco; las demás, de golpe con el plano
-        const stop = tramos[i + 1] && (tramos[i + 1].music === 'nada' || tramos[i + 1].from > s.to) ? 2 : 10 // si detrás no hay música, se corta; si no, se funden
-        const long = s.to - s.from + (i === tramos.length - 1 ? 0 : stop)
-        return (
-          <Sequence key={s.from} from={s.from} durationInFrames={long} layout="none">
-            <Html5Audio src={staticFile(`music/${p.band ?? 'cine'}/${s.music}.mp3`)} loop loopVolumeCurveBehavior="extend" volume={(x) => interpolate(x, [0, slow ? 18 : 3, long - stop, long], [0, 1, 1, 0], clamp) * (0.1 + 0.2 * (free[s.from + x] ?? 1))} />
+      {[false, true].map((full) => (
+        <Html5Audio key={String(full)} src={staticFile(`music/${p.song ?? 'piano'}-${full ? 'llena' : 'suave'}.ogg`)} loop loopVolumeCurveBehavior="extend" volume={layer(full)} />
+      ))}
+      {p.beats.flatMap((b, n) =>
+        hits(p, n).map(([at, name, volume, rate], i) => (
+          <Sequence key={`${n}-${i}`} from={Math.max(0, b.from + at)} durationInFrames={150} layout="none">
+            <Html5Audio src={staticFile(`sfx/${name}.wav`)} volume={volume} playbackRate={rate ?? 1} />
           </Sequence>
-        )
-      })}
-      {p.beats.flatMap((b, n) => {
-        // la música que se calla de golpe, si no es por tensión, es un chasco: el disco se raya
-        const scratch: Hit[] = b.music === 'nada' && !tense(p, n) && b.viz.kind !== 'last' && tramos.some((s) => s.to === b.from - early(p, n)) ? [[-early(p, n) - 1, 'scratch', LEVEL.scratch]] : []
-        return [...hits(p, n), ...scratch].map(([at, name, volume, rate, skip], i) => (
-          <Sequence key={`${n}-${i}`} from={Math.max(0, b.from + at)} durationInFrames={p.beats[n + 1]?.music === 'nada' ? Math.max(1, p.beats[n + 1].from - b.from - at) : 150} layout="none">
-            <Html5Audio src={staticFile(`sfx/${name}.wav`)} volume={volume} playbackRate={rate ?? 1} trimBefore={skip || undefined} />
-          </Sequence>
-        ))
-      })}
+        )),
+      )}
     </>
   )
 }

@@ -24,13 +24,12 @@ export type Side = { team: string; pts: number; rec: string }
 // team: abreviatura (colores en Doll.tsx); skin: tono de piel, para quien no está en LOOK; out: tachado, no juega; hidden: en sombra, con un interrogante; nick: lo que pone en su cartel, si no es el apellido
 export type Who = { name: string; team: string; num: number | string; pose?: 'stand' | 'cheer' | 'shoot' | 'shrug' | 'sad' | 'reach'; value?: number | string; label?: string; out?: boolean; hidden?: boolean; skin?: string; nick?: string }
 export type Set = 'rays' | 'court' | 'news' | 'dark' | 'quiz' | 'snow'
-// la banda sonora: una pista por emoción en public/music/<banda>/; 'nada' es silencio
-export type Music = 'curiosa' | 'ritmo' | 'misterio' | 'tension' | 'epica' | 'triste' | 'esperanza' | 'fiesta' | 'nada'
-// style: cómo lo dice la voz desde esa escena en adelante; music: qué suena desde esa escena; hold: segundos de silencio detrás, para la tensión
+// style: cómo lo dice la voz desde esa escena en adelante; hold: segundos de silencio detrás, para la tensión
+// power: cuánta música hay desde esa escena, 0 (silencio), 1 (el instrumento solo), 2 o 3 (con todo). Es la misma canción todo el vídeo: solo sube y baja
 // sfx: sonidos de public/sfx que arrancan con la escena, además de los que ya lleva cada dibujo (Sonido.tsx)
-export type Beat = { text: string; style?: string; music?: Music; sfx?: string[]; hold?: number; bg: 'red' | 'green' | 'navy' | 'blue' | 'purple' | 'orange'; mood: Mood; viz: Viz }
-// lo que distingue un tipo de vídeo de otro: rótulo, decorado, forma de cortar, lo que lleva puesto el balón y el estilo de la música (carpeta de public/music)
-export type Look = { title?: string; set?: Set; cut?: 'push' | 'iris' | 'slice' | 'zoom'; wear?: 'tie' | 'band' | 'hat' | 'bow' | 'santa'; ticker?: string; band?: string }
+export type Beat = { text: string; style?: string; power?: 0 | 1 | 2 | 3; sfx?: string[]; hold?: number; bg: 'red' | 'green' | 'navy' | 'blue' | 'purple' | 'orange'; mood: Mood; viz: Viz }
+// lo que distingue un tipo de vídeo de otro: rótulo, decorado, forma de cortar, lo que lleva puesto el balón y la canción (public/music)
+export type Look = { title?: string; set?: Set; cut?: 'push' | 'iris' | 'slice' | 'zoom'; wear?: 'tie' | 'band' | 'hat' | 'bow' | 'santa'; ticker?: string; song?: string }
 export type Guion = Look & { slug: string; caption: string; say?: Record<string, string>; beats: Beat[] }
 export type Cue = { from: number; to: number; words: { from: number; text: string }[] }
 // amp: volumen de la voz en cada fotograma, del 0 al 9
