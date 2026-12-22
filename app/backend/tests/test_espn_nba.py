@@ -1,5 +1,3 @@
-from datetime import UTC, datetime
-
 from bet321.collectors import espn_nba
 from bet321.collectors.espn_nba import _key, parse_box
 from bet321.models import Player, Team
@@ -22,17 +20,21 @@ def test_parse_box_score_like_nba_com():
     assert _key("Bobby Portis Jr.") == _key("Bobby Portis")
 
 
-def test_traded_player_moves_to_the_team_of_his_last_game(session, monkeypatch):
-    session.add_all([Team(id=i, sport="nba", league="nba", name=n, short_name=n) for i, n in ((1, "LAC"), (2, "DEN"))])
+def test_rosters_move_traded_players_even_if_one_team_fails(session, monkeypatch):
+    session.add_all([Team(id=i, sport=sp, league=sp, name=n, short_name=n) for i, sp, n in ((1, "nba", "LAC"), (2, "nba", "NOP"), (3, "nba", "DEN"), (4, "football", "ATM"))])
     session.flush()
-    session.add(Player(id=10, team_id=1, name="Derrick Jones Jr."))
+    session.add_all([Player(id=10, team_id=1, name="Derrick Jones Jr."), Player(id=11, team_id=1, name="Kris Dunn", external_ids={"espn": "7"}),
+                     Player(id=12, team_id=3, name="Nikola Jokić"), Player(id=13, team_id=4, name="Kris Dunn", external_ids={"espn": "5"})])  # fmt: skip
     session.commit()
-    today = f"{datetime.now(UTC):%Y%m%d}"
-    event = {"id": "9", "date": f"{datetime.now(UTC):%Y-%m-%d}T01:00Z", "status": {"type": {"completed": True}}, "competitions": [{"competitors": [
-        {"homeAway": h, "team": {"abbreviation": a}, "score": "100"} for h, a in (("home", "DEN"), ("away", "LAC"))]}]}  # fmt: skip
-    box = {"boxscore": {"players": [{"team": {"abbreviation": "DEN"}, "statistics": [{"keys": KEYS, "athletes": [
-        {"athlete": {"displayName": "Derrick Jones Jr.", "id": "5"}, "stats": ["21", "12", "5-9", "2-4", "0-2", "3", "1", "1", "1", "0", "2", "1", "0", "+2"]}]}]}]}}  # fmt: skip
-    monkeypatch.setattr(espn_nba, "_get", lambda path, **p: box if path == "summary" else {"events": [event] if p["dates"] == today else []})
-    espn_nba.sync_recent()
+    asked = []
+
+    def get(path):
+        asked.append(path)
+        if "DEN" in path:
+            raise OSError("sin red")
+        return {"athletes": [{"id": "5", "displayName": "Derrick Jones Jr"}, {"id": "7", "displayName": "Kris Dunn"}, {"id": "9", "displayName": "Nuevo"}] if "/NO/" in path else []}
+
+    monkeypatch.setattr(espn_nba, "_get", get)
+    assert espn_nba.sync_rosters() == {"players": 2, "moved": ["Derrick Jones Jr.: LAC -> NOP", "Kris Dunn: LAC -> NOP"]}
     session.expire_all()
-    assert session.get(Player, 10).team_id == 2
+    assert [session.get(Player, i).team_id for i in (10, 11, 12, 13)] == [2, 2, 3, 4] and len(asked) == 3  # el futbolista, ni tocarlo

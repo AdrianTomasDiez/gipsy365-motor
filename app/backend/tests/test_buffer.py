@@ -123,3 +123,26 @@ def test_create_sends_one_thread_with_its_images(monkeypatch):
     i = calls[0]
     assert i["text"] == "uno" and i["mode"] == "shareNow" and len(i["assets"]) == 4  # X deja 4 imágenes
     assert [t["text"] for t in i["metadata"]["twitter"]["thread"]] == ["uno", "dos"]
+
+
+def test_void_quotes_our_tweet_and_if_x_refuses_it_goes_alone(monkeypatch):
+    monkeypatch.setenv("BUFFER_API_KEY", "clave")
+    x = "https://x.com/1/status/"
+    monkeypatch.setattr(buffer, "_last", lambda: [
+        {"text": "📊 Resumen: Jabari Smith Jr. ✅", "externalLink": x + "3"}, {"text": "🔥 Jabari Smith Jr. ha llegado\n\n🎯 Pick: más", "externalLink": x + "2"},
+        {"text": "🎯 Nikola Vucevic, menos", "externalLink": x + "1"}])  # fmt: skip
+    sent, fail = [], []
+
+    def send(thread, **extra):
+        sent.append((thread[0][0], extra.get("metadata", {}).get("twitter", {}).get("retweet", {}).get("id")))
+        if fail:
+            raise fail.pop()
+
+    monkeypatch.setattr(buffer, "_send", send)
+    assert buffer.void("Jabari Smith Jr.", "no juega") and buffer.void("Nikola Vučević", "tampoco") and buffer.void("Otro", "nada")
+    assert sent == [("no juega", "2"), ("tampoco", "1"), ("nada", None)]
+    sent.clear()
+    fail.append(RuntimeError("X no lo ha aceptado"))
+    assert buffer.void("Jabari Smith Jr.", "no juega") and [i for _, i in sent] == ["2", None]  # sin cita
+    fail.append(OSError("sin red"))  # no se sabe si salió: no se repite
+    assert not buffer.void("Jabari Smith Jr.", "no juega") and len(sent) == 3

@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 from bet321.db import SessionLocal
 from bet321.models import AlertSent, Game, Injury, PickLog, Player, PlayerGameStats, Team
-from bet321.notify import discord, x_replies
+from bet321.notify import buffer, discord, x_replies
 
 NOW = datetime(2026, 12, 13, 18, tzinfo=UTC)
 
@@ -170,18 +170,38 @@ def test_guide_waits_for_picks_until_nine(monkeypatch):
     assert x_replies.send_guide(NOW + timedelta(hours=2)) == 0  # sin partidos no hay guía
 
 
-def test_tweeted_player_out_gets_one_notice_and_is_not_picked_again(monkeypatch):
+def test_tweeted_player_out_is_told_once_on_x_and_not_picked_again(monkeypatch):
     *_, sent, _ = _setup(monkeypatch, _log(1, 12, line=19.5), _log(2, 13, line=15.5), _log(3, 10, line=19.5))
+    said, ok = [], [False, True]
+    monkeypatch.setattr(buffer, "void", lambda name, text: said.append(text) or ok[len(said) - 1])
     with SessionLocal() as s:
         # tuiteados: Mild (1) y Warm (2); Hot (3) no
         s.add_all([AlertSent(key=k, channel="BUFFER", sent_at=NOW) for k in ("buffer:racha:12:2026-12-13:1", "buffer:racha:13:2026-12-13:2", "buffer:racha:10:2026-12-01")])
         s.commit()
         assert x_replies.send_out(NOW) == 0
         s.add_all([Injury(sport="nba", player_id=p, status=st, reported_at=NOW, source="t") for p, st in ((12, "Out"), (13, "Questionable"), (10, "Out"))])
+        s.add(Game(id=89, sport="nba", league="nba", start_time=NOW + timedelta(hours=1), home_team_id=2, away_team_id=1, status="scheduled"))
         s.commit()
         assert [lg.id for lg, _ in x_replies.live_picks(s, NOW)] == [2]  # aunque la casa aún los ofrezca
+        assert x_replies.send_out(NOW) == 0 and not said  # juega otro partido antes: la baja es de ese
+        s.query(Game).filter(Game.id == 89).delete()
+        s.commit()
     assert x_replies.send_out(NOW + timedelta(hours=8)) == 0  # ya ha empezado
     assert x_replies.send_out(NOW) == 1 and x_replies.send_out(NOW) == 0
-    body, _, searches = sent[0]
-    assert "Al final Mild no juega esta noche, así que este pick queda anulado." in body and "Tienes razón, no juega esta noche" in body
-    assert searches == [("Ver el tuit", "from:Gipsy365 Mild")]
+    assert said == ["🚑 Al final Mild no juega esta noche, así que el pick de más de 19,5 puntos queda anulado."]
+    body, _, searches = sent[0]  # no ha salido en X: aviso para ponerlo a mano
+    assert said[0] in body and searches == [("Ver el tuit", "from:Gipsy365 Mild")]
+    with SessionLocal() as s:
+        s.query(AlertSent).filter(AlertSent.key.like("xout:%")).delete()
+        s.commit()
+    assert x_replies.send_out(NOW) == 1 and x_replies.send_out(NOW) == 0 and len(said) == 2 and len(sent) == 1  # en X sí: sin aviso
+
+
+def test_a_traded_player_is_not_picked(monkeypatch):
+    _setup(monkeypatch, _log(1, 12, line=19.5), _log(2, 13, line=15.5))
+    with SessionLocal() as s:
+        s.add(Team(id=3, sport="nba", league="nba", name="Nuggets", short_name="DEN"))
+        s.flush()
+        s.get(Player, 12).team_id = 3
+        s.commit()
+        assert [lg.id for lg, _ in x_replies.live_picks(s, NOW)] == [2]

@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 
 BASE = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba"
 ABBR = {"GS": "GSW", "NO": "NOP", "NY": "NYK", "SA": "SAS", "UTAH": "UTA", "WSH": "WAS"}  # ESPN -> NBA.com
+ESPN_ABBR = {ours: theirs for theirs, ours in ABBR.items()}
 # clave de ESPN -> clave nuestra (las de nba.STAT_COLUMNS); "X-Y" son anotadas-intentadas
 KEYS = {
     "points": ("pts",), "rebounds": ("reb",), "offensiveRebounds": ("oreb",), "defensiveRebounds": ("dreb",),
@@ -125,8 +126,6 @@ def sync_recent(days: int = 3, ahead: int = 7) -> dict:
                         by_team.setdefault(_key(row["name"]), []).append(player)
                         done["new_players"] += 1
                     player.external_ids = (player.external_ids or {}) | {"espn": row["espn"]}
-                    if team:  # los días van en orden: tras un traspaso manda su último partido
-                        player.team_id = team.id
                     by_espn[row["espn"]] = player
                     s.flush()
                     st = existing.get(player.id)
@@ -139,3 +138,31 @@ def sync_recent(days: int = 3, ahead: int = 7) -> dict:
         s.commit()
     log.info("ESPN NBA: %s", done)
     return done
+
+
+def sync_rosters() -> dict:
+    """El equipo de cada jugador, de las plantillas de ESPN (30 peticiones, ~7 s). Con el equipo viejo de un traspasado, los picks
+    miran un rival y unas bajas que no son."""
+    seen, moved = 0, []
+    with SessionLocal() as s:
+        teams = list(s.scalars(select(Team).where(Team.sport == "nba")))
+        names = {t.id: t.short_name for t in teams}
+        players = list(s.scalars(select(Player).join(Team, Team.id == Player.team_id).where(Team.sport == "nba")))
+        by_espn = {e: p for p in players if (e := (p.external_ids or {}).get("espn"))}
+        by_name = {_key(p.name): p for p in players if not (p.external_ids or {}).get("espn")}
+        for team in teams:
+            try:
+                people = _get(f"teams/{ESPN_ABBR.get(team.short_name, team.short_name)}/roster")["athletes"]
+            except Exception:  # los demás equipos se miran igual
+                log.exception("ESPN roster failed: %s", team.short_name)
+                continue
+            for a in people:
+                if not (player := by_espn.get(a["id"]) or by_name.get(_key(a["displayName"]))):
+                    continue  # sin partidos todavía: lo crea sync_recent cuando juegue
+                seen += 1
+                if player.team_id != team.id:
+                    moved.append(f"{player.name}: {names[player.team_id]} -> {team.short_name}")
+                    player.team_id = team.id
+        s.commit()
+    log.info("ESPN rosters: %d players, moved: %s", seen, moved)
+    return {"players": seen, "moved": moved}

@@ -24,7 +24,6 @@ NIGHT = timedelta(hours=10)  # un partido de las 2:30 UTC es de la noche anterio
 UNITS = {"pts": ("punto", "puntos"), "reb": ("rebote", "rebotes"), "ast": ("asistencia", "asistencias"), "fg3m": ("triple", "triples"),
          "stl": ("robo", "robos"), "blk": ("tapón", "tapones"), "tov": ("balón perdido", "balones perdidos"), "min": ("minuto", "minutos")}  # fmt: skip
 DAYS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
-ESPN_ABBR = {v: k for k, v in espn_nba.ABBR.items()}
 ORDER = ("Uno.", "Dos.", "Y tres.")
 # piel de los muñecos: la más parecida a la de su foto, para que no salga cualquiera
 SKINS = ("#f3c9a0", "#c98f62", "#8d5a3b", "#6b4129")
@@ -185,7 +184,7 @@ class Night:
         """{id de ESPN o nombre: ficha} de la plantilla, para el dorsal."""
         if team.id not in self._rosters:
             try:
-                people = espn_nba._get(f"teams/{ESPN_ABBR.get(team.short_name, team.short_name)}/roster")["athletes"]
+                people = espn_nba._get(f"teams/{espn_nba.ESPN_ABBR.get(team.short_name, team.short_name)}/roster")["athletes"]
             except Exception:  # sin plantilla, la camiseta sale sin número
                 log.exception("ESPN roster failed")
                 people = []

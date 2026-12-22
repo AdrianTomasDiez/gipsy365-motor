@@ -10,7 +10,7 @@ Además, cada tarde una guía (send_guide) con botones que buscan en X a quién 
 de verdad (22/12/2026): casi nadie pide picks en X; quien escribe «pick» o «combinada» lo vende, y la búsqueda con «?» sale vacía.
 Dan pie a responder los aficionados que opinan o preguntan y quien habla de los mismos jugadores que nosotros.
 
-Y si un jugador que ya tuiteamos es baja, qué contestar en nuestro propio tuit (send_out).
+Y si un jugador que ya tuiteamos es baja, se dice en X (send_out).
 
 También la racha del día (pick_streak), que es un tuit propio de un jugador con pick: la publica buffer.py.
 """
@@ -20,7 +20,8 @@ import math
 import unicodedata
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
+from sqlalchemy.orm import aliased
 
 from bet321 import picks, tracking
 from bet321.db import SessionLocal
@@ -138,12 +139,14 @@ def when_of(game: Game) -> str:
 
 def live_picks(s, now: datetime) -> list[tuple[PickLog, Game]]:
     """Los picks de jugadores NBA que están en la web (board_api.todays_picks) y se juegan en 24 h, sin los VIP ni los que
-    han perdido su valor ni los de un jugador que es baja (la casa tarda un rato en quitarlos: 25 min el 21/12)."""
+    han perdido su valor ni los de un jugador que es baja (la casa tarda un rato en quitarlos: 25 min el 21/12) o que ya no está
+    en ninguno de los dos equipos (traspasado)."""
     out = select(Injury.player_id).where(Injury.status.in_(picks.SKIP_STATUS))
-    q = (select(PickLog, Game).join(Game, Game.id == PickLog.game_id).order_by(Game.start_time, PickLog.id)
+    q = (select(PickLog, Game).join(Game, Game.id == PickLog.game_id).join(Player, Player.id == PickLog.player_id).order_by(Game.start_time, PickLog.id)
          .where(PickLog.sport == "nba", PickLog.player_id.is_not(None), PickLog.stat.in_([*WORDS, *SUMS]), PickLog.vip.is_not(True),
                 PickLog.withdrawn_at.is_(None), PickLog.result.is_(None), Game.start_time > _naive(now),
-                Game.start_time <= _naive(now + WITHIN), PickLog.player_id.not_in(out)))  # fmt: skip
+                Game.start_time <= _naive(now + WITHIN), PickLog.player_id.not_in(out),
+                or_(Player.team_id == Game.home_team_id, Player.team_id == Game.away_team_id)))  # fmt: skip
     return [(lg, g) for lg, g in s.execute(q)]
 
 
@@ -261,18 +264,24 @@ def send(now: datetime | None = None) -> int:
 
 
 def out_picks(s, now: datetime) -> list[tuple[PickLog, Game, Player]]:
-    """Los picks sin empezar cuyo jugador es baja segura, los haya quitado ya la casa o no."""
+    """Los picks sin empezar cuyo jugador es baja segura, los haya quitado ya la casa o no. Si su equipo juega otro partido antes,
+    la baja es de ese (descansa hoy y juega mañana): se espera."""
+    before = aliased(Game)
+    sooner = select(before.id).where(
+        or_(before.home_team_id == Player.team_id, before.away_team_id == Player.team_id), before.status != "final",
+        before.start_time < Game.start_time, before.start_time > _naive(now - timedelta(hours=12))).exists()  # fmt: skip
     return [tuple(r) for r in s.execute(
         select(PickLog, Game, Player).join(Game, Game.id == PickLog.game_id).join(Player, Player.id == PickLog.player_id)
         .join(Injury, Injury.player_id == PickLog.player_id)
-        .where(Injury.status == "Out", PickLog.result.is_(None), Game.start_time > _naive(now), Game.start_time <= _naive(now + WITHIN)))]  # fmt: skip
+        .where(Injury.status == "Out", PickLog.result.is_(None), Game.start_time > _naive(now), Game.start_time <= _naive(now + WITHIN), ~sooner))]  # fmt: skip
 
 
 def send_out(now: datetime | None = None) -> int:
-    """Un jugador que ya tuiteamos es baja: aviso con lo que hay que contestar en X (los tuits no se pueden corregir), una vez por pick."""
-    now = now or datetime.now(UTC)
-    if not (url := alerts._webhook(CHANNEL)):
-        return 0
+    """Un jugador que ya tuiteamos es baja: el bot lo dice en X citando ese tuit (no se pueden corregir), una vez por pick. Si no
+    sale, aviso en #x-respuestas para ponerlo a mano."""
+    from bet321.notify import buffer  # perezoso: buffer importa este
+
+    now, url = now or datetime.now(UTC), alerts._webhook(CHANNEL)
     with SessionLocal() as s:
         keys = list(s.scalars(select(AlertSent.key).where(AlertSent.key.like("buffer:racha:%:%:%") | AlertSent.key.like("xout:%"))))
         told = {int(k.split(":")[1]) for k in keys if k.startswith("xout:")}
@@ -282,10 +291,11 @@ def send_out(now: datetime | None = None) -> int:
             if lg.id not in tweeted:
                 continue
             who, when = plain_name(player.name), when_of(game)
-            body = (f"🚑 **{player.name} no juega {when}** y lo tuiteamos: {lg.bet}\n"
-                    f"Contesta a tu propio tuit, para que se vea que vas al día:\n```\nAl final {who} no juega {when}, así que este pick queda anulado.\n```\n"
-                    f"Y si alguien te avisa en los comentarios:\n```\nTienes razón, no juega {when}. Lo hemos quitado, gracias por avisar 🙏\n```")  # fmt: skip
-            if mid := discord.send_tweet(url, body, [], [("Ver el tuit", f"from:Gipsy365 {who.split()[-1]}")]):
+            text = f"🚑 Al final {who} no juega {when}, así que el pick de {pick_words(lg.stat, lg.side, lg.line)} queda anulado."
+            mid = "x" if buffer.void(player.name, text) else url and discord.send_tweet(
+                url, f"⚠️ **{player.name} no juega {when}** y el bot no ha podido decirlo en X. Contesta tú a su tuit:\n```\n{text}\n```", [],
+                [("Ver el tuit", f"from:Gipsy365 {who.split()[-1]}")])  # fmt: skip
+            if mid:
                 alerts._store(s, CHANNEL, [f"xout:{lg.id}:{mid}"])
                 sent += 1
         return sent

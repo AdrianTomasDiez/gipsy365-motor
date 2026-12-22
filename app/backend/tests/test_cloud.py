@@ -106,6 +106,15 @@ def test_nba_forum_is_cleaned_once_at_seven_pm(monkeypatch):
     assert calls.count(("clean_forum", ("nba",))) == 1
 
 
+def test_rosters_are_read_every_morning_and_before_the_night(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cloud.sch, "_step", lambda fn, *a: calls.append(fn.__name__))
+    monkeypatch.setattr(cloud, "_slots", lambda now: [])
+    for hour, times in ((4, 1), (5, 1), (16, 1), (17, 2), (20, 2)):  # UTC; en Madrid, una más
+        cloud.tick(datetime(2026, 12, 3, hour, 5, tzinfo=UTC))
+        assert calls.count("sync_rosters") == times
+
+
 def test_closing_lines_asks_pinnacle_once_before_each_nba_game_with_picks(session, monkeypatch):
     from bet321.models import Game, PickLog, Team
 

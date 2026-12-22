@@ -8,6 +8,8 @@ Los demás picks no se tuitean: están en la web y en el Telegram. Los enlaces v
 de las 19:00: X no deja publicar tuits automáticos casi iguales, y con cuatro al día lo eran. Nunca sale un pick VIP
 sin liquidar, uno retirado ni uno de un partido empezado. Sin BUFFER_API_KEY no hace nada. No responde a otras cuentas: X
 lo prohíbe y suspende.
+
+Si un jugador ya tuiteado es baja, void cita nuestro tuit para decirlo (22/12): Buffer no deja responder a un tuit propio.
 """
 
 import base64
@@ -32,7 +34,7 @@ X_IMAGES = 4  # las que deja X por tuit
 # lo de antes lleva el día o el jugador: X rechaza dos tuits con el mismo texto
 LINKS = f":\n🌐 {telegram.WEB_URL}\n📲 https://t.me/Gipsy365\n\n+18 · Juega con responsabilidad"
 CREATE = "mutation($i: CreatePostInput!) { createPost(input: $i) { ... on PostActionSuccess { post { id } } ... on MutationError { message } } }"
-LAST = "query($i: PostsInput!) { posts(first: 8, input: $i) { edges { node { text } } } }"
+LAST = "query($i: PostsInput!) { posts(first: 8, input: $i) { edges { node { text externalLink } } } }"
 LINK_AT = 19  # la hora del pick que lleva los enlaces debajo
 STATUS = "query($i: PostInput!) { post(input: $i) { status error { message } } }"
 
@@ -67,9 +69,14 @@ def create(thread: list[tuple[str, list[tuple[str, bytes]]]], **extra) -> str:
                            "metadata": {"twitter": {"thread": posts}}, **extra})["post"]["id"]  # fmt: skip
 
 
-def _send(thread: list) -> None:
+def _last() -> list[dict]:
+    """Nuestros últimos tuits, del más nuevo al más viejo: text y externalLink."""
+    return [e["node"] for e in _gql(LAST, i={"organizationId": ORG, "filter": {"status": ["sent"], "channelIds": [X_CHANNEL]}})["edges"]]
+
+
+def _send(thread: list, **extra) -> None:
     """Publica y espera a que X lo acepte; si no, error."""
-    post = create(thread)
+    post = create(thread, **extra)
     for _ in range(2):  # el plan gratis tiene un tope de peticiones al mes
         clock.sleep(15)
         p = _gql(STATUS, i={"id": post})
@@ -77,6 +84,26 @@ def _send(thread: list) -> None:
             raise RuntimeError((p.get("error") or {}).get("message") or "X no lo ha aceptado")
         if p["status"] == "sent":
             return
+
+
+def void(name: str, text: str) -> bool:
+    """Dice en X que un jugador que ya tuiteamos no juega, citando su tuit; si no se puede citar, en un tuit suelto. False: no ha salido."""
+    if not os.environ.get("BUFFER_API_KEY"):
+        return False
+    try:
+        names = {name, x_replies.plain_name(name)}
+        link = next((t["externalLink"] for t in _last() if "🎯" in t["text"] and any(n in t["text"] for n in names)), None)
+        if link:
+            try:
+                _send([(text, [])], metadata={"twitter": {"retweet": {"id": link.rsplit("/", 1)[1], "comment": text}}})
+                return True
+            except RuntimeError:  # lo ha rechazado Buffer o X, así que no ha salido
+                log.exception("Quote failed")
+        _send([(text, [])])
+        return True
+    except Exception:
+        log.exception("Void tweet failed")
+        return False
 
 
 # Cada uno devuelve (hilo, claves para apuntar), o None si todavía no hay nada que contar
@@ -134,7 +161,7 @@ def _pick_text(s, found: tuple, player: Player, rival: str, price: str, now: dat
     when = x_replies.when_of(game)
     usual = x_replies.streak_text(player.name, lg.stat, lg.side, lg.line, hits, rival, when, price)
     try:
-        last = [e["node"]["text"].split("\n")[0] for e in _gql(LAST, i={"organizationId": ORG, "filter": {"status": ["sent"], "channelIds": [X_CHANNEL]}})["edges"]]
+        last = [t["text"].split("\n")[0] for t in _last()]
         first = writer.opening(pick_facts(s, found, player, now), last, lg.stat in x_replies.SUMS)
     except Exception:  # sin la frase de la IA el tuit sale igual
         log.exception("Tweet opening failed")

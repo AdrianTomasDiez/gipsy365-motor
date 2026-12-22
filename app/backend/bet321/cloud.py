@@ -30,6 +30,7 @@ from bet321.notify import alerts, bet_buttons, buffer, images, own_bets, tg_chan
 log = logging.getLogger(__name__)
 
 NBA_CLEAN = time(19, 0)  # el usuario: los hilos de la NBA de anoche se ven hasta las 19:00, antes de la jornada nueva
+ROSTERS = time(18, 0)  # el usuario: mirar los traspasos cada día antes de la noche; también en MORNING
 MORNING = time(5, 0)  # hora de Madrid: el fútbol de ayer ya acabó; antes del primer resumen diario de la semana
 AHEAD = timedelta(minutes=5)  # se actualiza en una pasada de los 5 min antes de la franja (una sola: cloud:slot)
 LATE = timedelta(minutes=15)  # o en la primera después, si GitHub se retrasó
@@ -157,6 +158,7 @@ def report_status() -> bool:
 
 def morning(now: datetime) -> None:
     sch._step(espn_nba.sync_recent)
+    sch._step(espn_nba.sync_rosters)
     sch._step(espn_football.sync_recent)
     sch._step(alerts.settle_and_report)
     sch._step(alerts.close_history, now)  # antes que los diarios: el cierre se queda arriba del canal
@@ -271,6 +273,9 @@ def tick(now: datetime | None = None) -> list[str]:
     if madrid.time() >= NBA_CLEAN and not _done(clean := f"cloud:forum-nba:{madrid.date()}"):
         sch._step(alerts.clean_forum, now, "nba")
         _mark(clean)
+    if madrid.time() >= ROSTERS and not _done(rosters := f"cloud:rosters:{madrid.date()}"):
+        sch._step(espn_nba.sync_rosters)
+        _mark(rosters)
     due = [(at, sports) for at, sports in _slots(now) if now - LATE <= at < now + AHEAD
            and not _done(f"cloud:slot:{at.isoformat()}")]  # fmt: skip
     if due:
@@ -304,7 +309,7 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(alerts.explain_rises)  # si la cuota de un pick sube: por qué y si sigue valiendo
     sch._step(alerts.update_values)  # avisos de value: si su cuota cambia, se dice encima
     sch._step(x_replies.send)  # 🚑 respuestas para X: una baja que beneficia a un pick que ya está en la web
-    sch._step(x_replies.send_out)  # y si es baja alguien que ya tuiteamos, qué contestar en nuestro tuit
+    sch._step(x_replies.send_out)  # y si es baja alguien que ya tuiteamos, se dice en X citando el tuit
     sch._step(x_answers.send)  # otra vez, por si ha mandado un tuit mientras tanto
     sch._step(x_replies.send_guide)  # 📋 y la guía diaria para responder en X
     sch._step(alerts.safe_send_alerts)  # picks nuevos en cada pasada (los de Bet365, Betway o bwin, confirmados con OddsPapi)
