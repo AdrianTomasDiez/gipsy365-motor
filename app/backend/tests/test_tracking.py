@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
@@ -496,6 +497,25 @@ def test_night_messages_are_silent():
     assert not discord.quiet(datetime(2026, 12, 7, 5, 0, tzinfo=UTC))  # lunes 6:00
     assert discord.quiet(datetime(2026, 12, 6, 7, 30, tzinfo=UTC))  # domingo 8:30: el fin de semana, hasta las 9
     assert not discord.quiet(datetime(2026, 12, 6, 22, 0, tzinfo=UTC))  # domingo 23:00
+
+
+def test_picks_always_sound_and_what_happens_inside_them_never_does(monkeypatch):
+    posts, bot = [], []
+    ok = SimpleNamespace(status_code=200, is_success=True, is_error=False, json=lambda: {"channel_id": "9", "id": "9"})
+    muted = lambda body: bool(body.get("flags", 0) & discord.SILENT)
+    monkeypatch.setattr(discord.httpx, "post", lambda url, timeout, json: posts.append(muted(json)) or ok)
+    monkeypatch.setattr(discord, "_bot", lambda method, path, body: bot.append(muted(body)) or ok)
+    for night in (True, False):
+        monkeypatch.setattr(discord, "quiet", lambda night=night: night)
+        discord.send_one("u", {}, thread_name="pick")  # un pick nuevo
+        discord.send_one("u", {}, loud=True)  # el VIP
+        discord.send_one("u", {}, thread_id="9")  # los detalles y cómo va
+        discord.send_one("u", {})  # otro aviso: de noche, mudo
+        assert posts == [False, False, True, night]
+        posts.clear()
+        discord.post_in_thread("9", "ha subido")
+        discord.note_pick("9", "8", "título", "ya no está")
+    assert bot == [True] * 4
 
 
 def test_price_rise_is_explained_once_per_step(session, monkeypatch):

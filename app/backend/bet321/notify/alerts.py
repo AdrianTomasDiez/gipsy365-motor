@@ -303,7 +303,7 @@ def _send_vip(session, found_now: dict, seen: set[str], moved: set[str], used: d
             if vip_url:
                 item_url = {**pick, "url": links.pick_url(s, pick)}
                 vip_png = _image(s, channel, pick, vip=True)
-                where = discord.send_one(vip_url, discord.pick_embed(item_url) | {"title": f"★ VIP · {discord.bet_text(pick)}"}, vip_png)
+                where = discord.send_one(vip_url, discord.pick_embed(item_url) | {"title": f"★ VIP · {discord.bet_text(pick)}"}, vip_png, loud=True)
                 if where:
                     discord.react(*where)
             else:
@@ -335,7 +335,7 @@ def promote_vip(sport: str = "nba") -> str:
         vip_png = _image(s, PICK_CHANNELS[sport], pick, vip=True)
         if vip_url := _webhook("VIP_PRIVATE"):
             item_url = {**pick, "url": links.pick_url(s, pick)}
-            if where := discord.send_one(vip_url, discord.pick_embed(item_url) | {"title": f"★ VIP · {discord.bet_text(pick)}"}, vip_png):
+            if where := discord.send_one(vip_url, discord.pick_embed(item_url) | {"title": f"★ VIP · {discord.bet_text(pick)}"}, vip_png, loud=True):
                 discord.react(*where)
         priv_ok, pub_ok, tg = telegram.send_vip_pick(pick, vip_png, card.render_vip_teaser(pick), vip_record(s))
         _store_tg(s, key, tg)

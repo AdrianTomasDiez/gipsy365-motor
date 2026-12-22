@@ -386,13 +386,14 @@ SILENT = 1 << 12  # SUPPRESS_NOTIFICATIONS: el mensaje sale, pero el móvil no s
 
 def quiet(now: datetime | None = None) -> bool:
     """De noche los avisos salen en silencio: hasta las 6:00 entre semana (el usuario se levanta a esa hora) y hasta
-    las 9:00 el sábado y el domingo."""
+    las 9:00 el sábado y el domingo. Los picks no: suenan a cualquier hora (22/12, el usuario se había perdido varios)."""
     madrid = (now or datetime.now(UTC)).astimezone(MADRID)
     return madrid.hour < (9 if madrid.weekday() >= 5 else 6)
 
 
-def _post_raw(url: str, payload: dict, files: dict | None = None) -> httpx.Response | None:
-    if quiet():
+def _post_raw(url: str, payload: dict, files: dict | None = None, silent: bool | None = None) -> httpx.Response | None:
+    """silent: si el móvil no debe sonar; sin decirlo, depende de la hora (quiet)."""
+    if quiet() if silent is None else silent:
         payload = {**payload, "flags": payload.get("flags", 0) | SILENT}
     # con imágenes, Discord pide multipart: el JSON va en payload_json y cada archivo en files[n]
     kwargs = {"data": {"payload_json": json.dumps(payload)}, "files": files} if files else {"json": payload}
@@ -427,11 +428,12 @@ def send_files(url: str, content: str, images: list[tuple[str, bytes]]) -> str |
 
 
 def send_one(url: str, embed: dict, image: bytes | None = None, thread_name: str | None = None,
-             thread_id: str | None = None, content: str | None = None) -> tuple[str, str] | None:
+             thread_id: str | None = None, content: str | None = None, loud: bool = False) -> tuple[str, str] | None:
     """Un mensaje con un solo embed (las reacciones son por mensaje). Devuelve (canal, mensaje) o None.
 
     En un foro: thread_name crea una publicación (el canal devuelto es la publicación); thread_id escribe dentro.
     content: texto suelto encima del embed (p. ej. "…y 3 más en la web").
+    Una publicación nueva (un pick) suena a cualquier hora, y lo de dentro, nunca; loud: que suene siempre fuera de un foro.
     """
     files = {"files[0]": ("card0.png", image, "image/png")} if image else None
     if image:
@@ -440,7 +442,7 @@ def send_one(url: str, embed: dict, image: bytes | None = None, thread_name: str
     if content:
         payload["content"] = content
     query = "?wait=true" + (f"&thread_id={thread_id}" if thread_id else "")  # wait: Discord devuelve el mensaje creado
-    r = _post_raw(url + query, payload, files)
+    r = _post_raw(url + query, payload, files, silent=True if thread_id else False if thread_name or loud else None)
     if r is None or not r.is_success:
         return None
     data = r.json()
@@ -480,14 +482,14 @@ def _bot(method: str, path: str, body: dict | None = None, files: dict | None = 
 
 
 def post_in_thread(channel_id: str, text: str) -> bool:
-    """Un mensaje del bot dentro de la publicación de un pick (sin cambiar su título)."""
-    r = _bot("POST", f"/channels/{channel_id}/messages", {"content": text[:2000]})
+    """Un mensaje del bot dentro de la publicación de un pick (sin cambiar su título). No suena: solo suena el pick."""
+    r = _bot("POST", f"/channels/{channel_id}/messages", {"content": text[:2000], "flags": SILENT})
     return r is not None and r.is_success
 
 
 def note_pick(channel_id: str, message_id: str, name: str, text: str) -> bool:
-    """Cambia un pick sin borrarlo (retirado, resultado): un mensaje dentro de su publicación y, en un foro, el título."""
-    r = _bot("POST", f"/channels/{channel_id}/messages", {"content": text})
+    """Cambia un pick sin borrarlo (retirado, resultado): un mensaje dentro de su publicación, sin sonido, y, en un foro, el título."""
+    r = _bot("POST", f"/channels/{channel_id}/messages", {"content": text, "flags": SILENT})
     if channel_id == message_id:  # foro: la publicación es el canal del pick
         _bot("PATCH", f"/channels/{channel_id}", {"name": name[:100]})
     return r is not None and r.is_success
