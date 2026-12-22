@@ -14,6 +14,7 @@ from bet321.notify.clips import DAYS, Night, dec, mean, nick, qty
 
 LAST = 6  # partidos que se cuentan de cada jugador
 CLUTCH = 150  # segundos finales de los que se cuentan todas las canastas
+LAST = 24  # y en estos, también los tiros fallados: el que pudo ganar el partido
 
 
 def _espn(n: Night, pid: int) -> str:
@@ -73,7 +74,7 @@ def _game(n: Night, g: Game) -> list[str]:
     home, away = n.teams[g.home_team_id].short_name, n.teams[g.away_team_id].short_name
     if abs(a - b) <= 6:
         out += [f"Final, quedan {p['clock']['displayValue']}: {' '.join(p['text'].split())} ({home} {p['homeScore']}, {away} {p['awayScore']})"
-                for p in plays if p["period"]["number"] == max(ends) and p.get("scoringPlay") and clips._seconds(p["clock"]["displayValue"]) <= CLUTCH]  # fmt: skip
+                for p in plays if p["period"]["number"] == max(ends) and clips._seconds(p["clock"]["displayValue"]) <= (CLUTCH if p.get("scoringPlay") else LAST if p.get("shootingPlay") else -1)]  # fmt: skip
     return out
 
 

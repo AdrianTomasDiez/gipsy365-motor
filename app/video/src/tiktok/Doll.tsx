@@ -49,9 +49,10 @@ const ARMS = {
   shoot: [[70, 110, 96, 28], [186, 120, 160, 24]],
   shrug: [[44, 190, 18, 160], [196, 190, 222, 160]],
   sad: [[66, 206, 74, 256], [174, 206, 166, 256]],
+  reach: [[46, 96, 72, -14], [194, 96, 168, -14]], // estirado hacia el balón
 } as const
 
-export const Doll = ({ who, width, t, talk = 0 }: { who: Who; width: number; t: number; talk?: number }) => {
+export const Doll = ({ who, width, t, sweat = false }: { who: Who; width: number; t: number; sweat?: boolean }) => {
   const look = LOOK[who.name] ?? { skin: who.skin ?? BROWN, hair: 'short' as const, beard: true }
   const hair = look.color ?? '#231a17'
   const [shirt, trim] = TEAM[who.team] ?? ['#2f62c9', '#fff']
@@ -95,11 +96,8 @@ export const Doll = ({ who, width, t, talk = 0 }: { who: Who; width: number; t: 
           {look.hair === 'braids' && [74, 97, 120, 143, 166].map((x) => <path key={x} d={`M${x} ${Math.abs(x - 120) > 30 ? 34 : 22}V46`} stroke="#fff" strokeWidth={3} opacity={0.4} />)}
           {[96, 144].map((x) => (blink ? <path key={x} d={`M${x - 8} 84H${x + 8}`} strokeWidth={6} /> : <circle key={x} cx={x} cy={84} r={6} fill={INK} stroke="none" />))}
           <path d={pose === 'sad' ? 'M86 70L104 64M154 70L136 64' : 'M84 66L104 66M156 66L136 66'} strokeWidth={6} />
-          {talk > 0.2 ? (
-            <ellipse cx={120} cy={122} rx={13} ry={4 + 10 * talk} fill="#fff" strokeWidth={5} />
-          ) : (
-            <path d={pose === 'sad' ? 'M104 128Q120 114 136 128' : 'M100 116Q120 136 140 116'} fill={pose === 'sad' ? 'none' : '#fff'} strokeWidth={5} />
-          )}
+          <path d={sweat ? 'M106 122H134' : pose === 'sad' ? 'M104 128Q120 114 136 128' : 'M100 116Q120 136 140 116'} fill={sweat || pose === 'sad' ? 'none' : '#fff'} strokeWidth={5} />
+          {sweat && <path d="M0 0q-15 26 0 34q15 -8 0 -34Z" fill="#7cc7ff" strokeWidth={5} transform={`translate(166 ${34 + ((t * 1.5) % 80)})`} />}
         </g>
         {pose === 'shoot' && <circle cx={128} cy={-6} r={30} fill="#f5942a" />}
       </g>

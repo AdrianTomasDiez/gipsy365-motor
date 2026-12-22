@@ -90,7 +90,7 @@ export const Decor = ({ set, f, ticker }: { set: Set; f: number; ticker?: string
 type V<K extends Viz['kind']> = Extract<Viz, { kind: K }>
 
 // Uno, dos o tres jugadores de pie, cada uno con su cifra.
-const Dolls = ({ viz, t, talk }: { viz: V<'dolls'>; t: number; talk: number }) => {
+const Dolls = ({ viz, t }: { viz: V<'dolls'>; t: number }) => {
   const n = viz.who.length
   const w = [540, 350, 290][n - 1]
   const seen = viz.still ? 99 : 0
@@ -109,7 +109,7 @@ const Dolls = ({ viz, t, talk }: { viz: V<'dolls'>; t: number; talk: number }) =
         return (
           <React.Fragment key={p.name + i}>
             <div style={{ position: 'absolute', left: x - w / 2, top, transform: `translateY(${(1 - pop(t + seen - i * 5, 12)) * 900}px)` }}>
-              <Doll who={p} width={w} t={t + i * 9} talk={n === 1 ? talk : 0} />
+              <Doll who={p} width={w} t={t + i * 9} />
               {p.out && (
                 <svg viewBox="0 0 100 100" width={w} height={w} style={{ position: 'absolute', left: 0, top: w * 0.3, transform: `scale(${pop(t - 10 - i * 8, 7)})` }}>
                   <path d="M12 12L88 88M88 12L12 88" stroke={INK} strokeWidth={24} strokeLinecap="round" />
@@ -342,14 +342,76 @@ const Tries = ({ viz, t }: { viz: V<'tries'>; t: number }) => (
   </>
 )
 
-const FULL = ['dolls', 'upset', 'count', 'rain', 'clue', 'board', 'split', 'web', 'tries']
+// El tiro que lo decide todo. En el aire: a oscuras, cámara lenta, el reloj con décimas y la imagen acercándose al aro. Al acabar: entra o se sale.
+const HOOP = [775, 640]
+const Last = ({ viz, t, dur }: { viz: V<'last'>; t: number; dur: number }) => {
+  const { who, end, rim } = viz
+  const q = interpolate(t, [rim ? 0 : 7, Math.max(12, dur - 2)], [0, 1], clamp)
+  const p = 1 - (1 - q) ** 1.5 // sale deprisa y se va frenando según llega
+  const air = rim ? [700 + 70 * q, 610 - 1080 * q * (1 - q)] : [(1 - p) ** 2 * 212 + 2 * p * (1 - p) * 470 + p * p * (HOOP[0] - 5), (1 - p) ** 2 * 800 + 2 * p * (1 - p) * 40 + p * p * 612]
+  const [x, y] = end === 'in' ? [HOOP[0], t < 3 ? 625 : 640 + (t - 3) * 32] : end === 'out' ? [735 - t * 15, 612 - 21 * t + 1.35 * t * t] : air
+  const net = end === 'in' && t > 4 ? Math.sin(t * 1.4) * 30 * Math.exp(-(t - 4) / 9) : 0
+  const shake = end === 'out' ? Math.sin(t * 2.6) * 12 * Math.exp(-t / 5) : 0 // el aro, del golpe
+  const zoom = end ? 1.12 : 1 + 0.32 * q * q
+  const beat = Math.exp(-(t % 22) / 7) // al ritmo del latido (sfx/heart.wav en Partido.tsx)
+  const s = viz.clock && viz.clock[0] + (viz.clock[1] - viz.clock[0]) * q
+  const w = 300
+  const top = end ? 480 : rim ? interpolate(1 - (1 - q) ** 2, [0, 1], [930, 600]) : 817
+  const left = end ? 140 : rim ? 505 : 62
+  return (
+    <>
+      <div style={{ position: 'absolute', inset: 0, transform: `scale(${zoom + (end ? 0 : 0.012 * beat)})`, transformOrigin: `${HOOP[0]}px ${HOOP[1]}px` }}>
+        <svg width={1080} height={1920} style={{ position: 'absolute', overflow: 'visible' }}>
+          <rect x={595} y={300} width={360} height={300} rx={20} fill={CREAM} stroke={INK} strokeWidth={14} />
+          <rect x={695} y={420} width={160} height={130} fill="none" stroke={RED} strokeWidth={12} />
+          {!end && !rim && Array.from({ length: 9 }, (_, i) => {
+            const b = p - 0.035 * (i + 1)
+            return b > 0 && <circle key={i} cx={(1 - b) ** 2 * 212 + 2 * b * (1 - b) * 470 + b * b * (HOOP[0] - 5)} cy={(1 - b) ** 2 * 800 + 2 * b * (1 - b) * 40 + b * b * 612} r={20 - i * 1.8} fill={YELLOW} opacity={0.5 - i * 0.05} />
+          })}
+          {(rim || end || t > 6) && (
+            <g transform={`translate(${x} ${y}) rotate(${end ? t * 20 : t * 5})`}>
+              <circle r={62} fill="#f5942a" stroke={INK} strokeWidth={8} />
+              <path d="M0 -62V62M-62 0H62M-44 -44C-16 -20 -16 20 -44 44M44 -44C16 -20 16 20 44 44" fill="none" stroke={INK} strokeWidth={5} />
+            </g>
+          )}
+          <g transform={`rotate(${shake / 3} 950 660)`}>
+            {Array.from({ length: 7 }, (_, i) => (
+              <path key={i} d={`M${655 + i * 40} 668Q${685 + i * 28 + net} 770 ${705 + i * 23 + net} 860`} stroke="#fff" strokeWidth={8} fill="none" />
+            ))}
+            <rect x={635} y={648} width={280} height={28} rx={14} fill={RED} stroke={INK} strokeWidth={8} />
+          </g>
+        </svg>
+        {who && (
+          <div style={{ position: 'absolute', left, top }}>
+            <Doll who={{ ...who, pose: end === 'in' ? 'cheer' : end === 'out' ? 'sad' : !rim && t < 7 ? 'shoot' : 'reach' }} width={w} t={end ? t : t * 0.3} sweat={end !== 'in'} />
+          </div>
+        )}
+      </div>
+      {!end && <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(ellipse at 50% 40%, transparent 45%, #e5263e 135%)', opacity: 0.25 + 0.6 * beat }} />}
+      {s !== undefined && !end && <div style={{ ...big(150, RED), position: 'absolute', left: 60, top: 290, WebkitTextStroke: `10px ${CREAM}`, paintOrder: 'stroke fill', textShadow: 'none', transform: `scale(${1 + 0.06 * beat})` }}>{s.toFixed(1).replace('.', ',')}</div>}
+      {who && (
+        <div style={{ position: 'absolute', left: end ? 22 : left - 60, width: 420, top: end ? 965 : 1262, textAlign: 'center', opacity: rim ? 0 : end ? 1 : 1 - 3 * (zoom - 1) }}>
+          <span style={tag(fit(who.nick ?? last(who.name), 56, 340))}>{who.nick ?? last(who.name)}</span>
+        </div>
+      )}
+      {end && (
+        <div style={{ ...row(1050, 260), transform: `scale(${1 + 0.5 * (1 - pop(t - 1, 8))}) rotate(${end === 'in' ? -5 : 3}deg)` }}>
+          <div style={big(fit(viz.label ?? (end === 'in' ? '¡DENTRO!' : '¡FUERA!'), 270, 900), end === 'in' ? YELLOW : CREAM)}>{viz.label ?? (end === 'in' ? '¡DENTRO!' : '¡FUERA!')}</div>
+        </div>
+      )}
+    </>
+  )
+}
+
+const FULL = ['last', 'dolls', 'upset', 'count', 'rain', 'clue', 'board', 'split', 'web', 'tries']
 export const isFull = (v: Viz) => FULL.includes(v.kind)
 // dónde se pone el balón narrador (mide 210) para no tapar nada: izquierda y arriba
 export const seat = (v: Viz): [number, number] =>
-  v.kind === 'upset' ? [435, 1105] : v.kind === 'clue' ? [435, 1100] : v.kind === 'rain' ? [70, 900] : v.kind === 'count' ? [435, 250]
+  v.kind === 'last' ? (v.end ? [345, 270] : [800, 1060]) : v.kind === 'upset' ? [435, 1105] : v.kind === 'clue' ? [435, 1100] : v.kind === 'rain' ? [70, 900] : v.kind === 'count' ? [435, 250]
   : v.kind === 'split' || (v.kind === 'dolls' && v.who.length === 2) ? [435, 1025] : v.kind === 'dolls' && v.who.length > 2 ? [435, v.title ? 500 : 290] : [28, 1085]
-export const Full = ({ viz, t, talk }: { viz: Viz; t: number; talk: number }) => {
-  if (viz.kind === 'dolls') return <Dolls viz={viz} t={t} talk={talk} />
+export const Full = ({ viz, t, dur }: { viz: Viz; t: number; dur: number }) => {
+  if (viz.kind === 'dolls') return <Dolls viz={viz} t={t} />
+  if (viz.kind === 'last') return <Last viz={viz} t={t} dur={dur} />
   if (viz.kind === 'upset') return <Upset viz={viz} t={t} />
   if (viz.kind === 'count') return <Count viz={viz} t={t} />
   if (viz.kind === 'rain') return <Rain viz={viz} t={t} />

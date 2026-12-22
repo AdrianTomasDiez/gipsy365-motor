@@ -102,9 +102,10 @@ def restore(message: str, state: dict) -> None:
 
 def offer(path: Path, text: str, start: int, again: bool = True) -> tuple[str, str]:
     """Un vídeo montado: borrador en Buffer y mensaje en Discord con su botón. Devuelve (mensaje, borrador)."""
-    slug, small = json.loads(path.read_text(encoding="utf-8"))["slug"], Path("out/para-discord.mp4")
+    guion, small = json.loads(path.read_text(encoding="utf-8")), Path("out/para-discord.mp4")
+    slug = guion["slug"]
     with wave.open(f"out/voz-{slug}.wav") as w:
-        seconds = w.getnframes() / w.getframerate()  # el vídeo dura esto o algo menos
+        seconds = w.getnframes() / w.getframerate() + sum(b.get("hold", 0) for b in guion["beats"])  # el vídeo dura esto o algo menos
     subprocess.run(["npx", "remotion", "ffmpeg", "-y", "-loglevel", "error", "-i", f"out/tiktok-{slug}.mp4", "-vf", "scale=720:-2", "-c:v", "libx264", "-b:v",
                     f"{int(MAX_MB * 8000 / seconds) - 160}k", "-maxrate", f"{int(MAX_MB * 8000 / seconds) - 100}k", "-bufsize", "2M", "-c:a", "aac", "-b:a", "96k",
                     str(small)], check=True, shell=tiktok.ON_PC)  # fmt: skip

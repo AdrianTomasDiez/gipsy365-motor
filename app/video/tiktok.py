@@ -112,6 +112,24 @@ def align(words: list[str], heard: list[tuple[str, float, float]]) -> list[float
     return out
 
 
+def breathe(pcm: array.array, rate: int, at: list[float], holds: list[tuple[int, float]]) -> tuple[array.array, list[float]]:
+    """Mete silencio delante de algunas palabras: [(cuál, segundos)]. Corta por lo más callado de justo antes, para no partir una sílaba."""
+    n = rate // 50
+    for k, seconds in sorted(holds, reverse=True):  # de atrás adelante: lo que falta por mirar no se mueve
+        cut = min(range(max(0, int((at[k] - 0.3) * rate)), int(at[k] * rate) + 1, n), key=lambda i: sum(v * v for v in pcm[i:i + n]))
+        pcm = pcm[:cut] + array.array("h", bytes(2 * round(seconds * rate))) + pcm[cut:]
+        at = at[:k] + [s + seconds for s in at[k:]]
+    return pcm, at
+
+
+def write_wav(pcm: array.array, rate: int) -> None:
+    with wave.open("public/voz.wav", "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(pcm.tobytes())
+
+
 def main(path: str, only_voice: bool = False) -> None:
     guion = json.loads(Path(path).read_text(encoding="utf-8"))
     take = Path(f"out/voz-{guion['slug']}.wav")
@@ -124,16 +142,15 @@ def main(path: str, only_voice: bool = False) -> None:
         assert w.getnchannels() == 1 and w.getsampwidth() == 2
         rate, pcm = w.getframerate(), array.array("h", w.readframes(w.getnframes()))
     pcm = polish(pcm, rate)
-    with wave.open("public/voz.wav", "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(rate)
-        w.writeframes(pcm.tobytes())
+    write_wav(pcm, rate)
     r = subprocess.run([WHISPER, "-c", LISTEN, "public/voz.wav"], capture_output=True, text=True, env={**os.environ} | ({"HF_HUB_OFFLINE": "1"} if ON_PC else {}))
     if r.returncode:
         sys.exit(r.stderr[-2000:])
     words = [(w, i) for i, b in enumerate(guion["beats"]) for w in re.sub(r"<[^>]+>", "", b["text"]).split()]
     at = align([w for w, _ in words], json.loads(r.stdout))
+    if holds := [(next(k for k, (_, j) in enumerate(words) if j == i + 1), b["hold"]) for i, b in enumerate(guion["beats"][:-1]) if b.get("hold")]:
+        pcm, at = breathe(pcm, rate, at, holds)
+        write_wav(pcm, rate)
     frame = [max(0, round(s * FPS) - 1) for s in at]
 
     step = rate // FPS
@@ -166,4 +183,5 @@ if __name__ == "__main__":
     heard = [("Hoy", 0, 0.3), ("seguro", 0.3, 0.5), ("Vitatse", 0.5, 1.2), ("no", 2, 2.2), ("pasa", 2.5, 3), ("de", 3, 3.1), ("10", 3.2, 3.5)]
     assert align("Hoy seguro Bitadze, no pasa de 10.".split(), heard)[3:] == [2, 2.5, 3, 3.2]
     assert [norm(x) for x in ("42", "26.959", "100", "Giddey,")] == ["cuarentaydos", "veintiseismilnovecientoscincuentaynueve", "cien", "giddey"]
+    assert breathe(array.array("h", [9, 9, 0, 9]), 50, [0.0, 0.05], [(1, 0.04)]) == (array.array("h", [9, 9, 0, 0, 0, 9]), [0.0, 0.09])
     main(sys.argv[1], "--voz" in sys.argv)

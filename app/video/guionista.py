@@ -43,6 +43,9 @@ CÓMO SE CUENTA
 3. Una frase tuya, de persona, con guasa u opinión. Una sola.
 4. El giro. Frases cortísimas, cortadas en el mejor momento, y la siguiente escena resuelve.
 5. Lo gordo.
+SI TODO SE DECIDE AL FINAL (canasta ganadora, tiro fallado que lo habría ganado, prórroga), ESE es el momento del vídeo: párate ahí. Va en tres o cuatro escenas, nunca en una frase de pasada («queda un segundo y la mete»):
+   lo que queda y lo que hace falta («Quedan cinco segundos. Pierden de uno.») / «Tira Brunson…», con la escena «tiro_final» / y cómo acaba, con «entra» o «no_entra»: «¡Fuera!», «¡Dentro! ¡Dentro!». Si fue rebote y canasta, dos tiros seguidos.
+   El que falla el tiro decisivo también es una historia, y de las buenas.
 6. Cierre: una frase corta que dé sentido a todo y que se quede en la cabeza. NUNCA una pregunta tipo «¿tú qué opinas?», «¿racha o casualidad?».
 Habla como se habla: «se le va la olla», «el chaval», «y va y» (de España: «dentro», no «adentro»). Nada de «brutal», «increíble», «épico», ni de locutor, ni frases de póster motivacional.
 No te rías de nadie: con el que falla se tiene cariño. El ejemplo es solo para que cojas el tono: no repitas su estructura ni sus frases, y no empieces por «Imagínate».
@@ -66,6 +69,7 @@ EL FORMATO
 - `escena`, lo que se ve mientras se oye. O una ya hecha, por su nombre (abajo), o una de estas:
   «texto»: letras gigantes; `lineas`, dos líneas de hasta 16 letras. «jugador»: sus muñecos; `quien`, uno o dos nombres de la lista; `pose`; `rotulo`, un cartelito opcional de hasta 22 letras.
   «numero»: un número gigante; `numero` y `rotulo` (qué es). «tiro»: un tiro que entra; `rotulo`, hasta 10 letras.
+  «tiro_final»: el tiro decisivo en el aire, a cámara lenta y con silencio; `quien`, el que tira, si está en la lista; `numero`, los segundos que quedan, si los datos lo dicen; el texto no dice si entra. Detrás, siempre, «entra» o «no_entra», con el mismo `quien`.
   Que cambie a menudo y enseñe lo que se está diciendo. Nunca enseñes un resultado antes de contarlo.
 - `cara` es la del balón que lo cuenta y `fondo`, el color: se cambia cuando cambia la emoción.
 - `tono`: cómo lo dice la voz desde esa escena, en pocas palabras y en español («rápido y con guasa»). Solo en la primera escena y en una o dos más, donde cambie la emoción; en las demás, vacío.
@@ -80,6 +84,11 @@ algo inventado (motivos, lesiones, récords, «el mejor», «por primera vez», 
 No apuntes las bromas ni las opiniones del narrador, ni las formas de hablar, ni los redondeos hacia el entero más cercano, ni las cosas que cualquiera sabe de la NBA y son ciertas.
 Haz las cuentas con cuidado antes de decir que algo está mal. Que falte contexto no es un error. En `motivo`, qué dicen los datos; en `es_falso`, true solo si después de comprobarlo la frase es mentira o está inventada. Si todo está bien, lista vacía.
 """
+
+
+SHOTS = {"tiro_final": None, "entra": "in", "no_entra": "out"}
+# (tono, segundos de silencio detrás): sin esto la voz lo cuenta de pasada
+TENSION = {"tiro_final": ("en voz baja, conteniendo la respiración", 1.6), "entra": ("gritando a pleno pulmón, eufórico", 0.8), "no_entra": ("sin creérselo, con un nudo en la garganta", 0.8)}
 
 
 def plain(text: str) -> str:
@@ -146,6 +155,9 @@ def problems(script: dict, facts: str, scenes: dict, cast: dict) -> list[str]:
         out.append(f"Tiene {len(beats)} escenas: tienen que ser entre 10 y 16.")
     if not 70 <= len(said.split()) <= 145:
         out.append(f"Tiene {len(said.split())} palabras: tienen que ser entre 90 y 120.")
+    for b, after in zip([{}, *beats], [*beats, {}]):
+        if (b.get("escena") == "tiro_final") != (after.get("escena") in ("entra", "no_entra")):
+            out.append(f"«{(b or after)['texto']}»: detrás de «tiro_final» va siempre «entra» o «no_entra», y esas dos solo van detrás de «tiro_final».")
     for b in [*beats, {"texto": script["texto_del_post"]}, {"texto": script["titulo"]}]:
         text = " ".join([b["texto"], *b.get("lineas", []), b.get("rotulo", ""), str(b.get("numero") or "")])
         if bad := numbers(text) - known:
@@ -159,7 +171,7 @@ def problems(script: dict, facts: str, scenes: dict, cast: dict) -> list[str]:
         if re.search(r"[<>\[\]#*_\n]", b["texto"]) or not re.search(r"\w", b["texto"]):
             out.append(f"«{b['texto']}»: sin símbolos raros ni escenas mudas.")
         kind = b.get("escena")
-        if kind and kind not in scenes and kind not in ("texto", "jugador", "numero", "tiro"):
+        if kind and kind not in scenes and kind not in ("texto", "jugador", "numero", "tiro", *SHOTS):
             out.append(f"La escena «{kind}» no existe.")
         if kind == "texto" and not (b.get("lineas") and len(b["lineas"]) <= 3 and all(0 < len(x) <= 22 for x in b["lineas"])):
             b["lineas"] = textwrap.wrap(b["texto"], 22)  # sin letras gigantes buenas, sale la frase entera
@@ -167,6 +179,8 @@ def problems(script: dict, facts: str, scenes: dict, cast: dict) -> list[str]:
             out.append(f"«{b['texto']}»: a la escena «texto» le faltan `lineas` cortas.")
         if kind == "jugador" and not (b.get("quien") and len(b["quien"]) <= 2 and set(b["quien"]) <= set(cast)):
             out.append(f"«{b['texto']}»: `quien` tiene que ser uno o dos de {', '.join(cast)}.")
+        if kind in SHOTS and not set(b.get("quien") or []) <= set(cast):
+            out.append(f"«{b['texto']}»: `quien` tiene que ser de {', '.join(cast)}, o ir vacío.")
         if kind == "numero" and not (b.get("numero") and b.get("rotulo")):
             out.append(f"«{b['texto']}»: a la escena «numero» le falta `numero` o `rotulo`.")
     if script["escenas"] and script["escenas"][-1]["texto"].rstrip().endswith("?"):
@@ -176,7 +190,7 @@ def problems(script: dict, facts: str, scenes: dict, cast: dict) -> list[str]:
 
 def review(script: dict, facts: str) -> list[str]:
     """Otra IA compara cada frase, y lo que se lee en pantalla, con los datos."""
-    lines = [f"{i}. {b['texto']}" + (f" [en pantalla: {' '.join([*b.get('lineas', []), str(b.get('numero') or ''), b.get('rotulo', '')]).strip()}]" if b["escena"] in ("texto", "numero", "jugador") else "")
+    lines = [f"{i}. {b['texto']}" + (f" [en pantalla: {' '.join([*b.get('lineas', []), str(b.get('numero') or ''), b.get('rotulo', '')]).strip()}]" if b["escena"] in ("texto", "numero", "jugador", *SHOTS) else "")
              for i, b in enumerate(script["escenas"], 1)]  # fmt: skip
     text = {"type": "STRING"}
     schema = {"type": "OBJECT", "required": ["errores"], "properties": {"errores": {"type": "ARRAY", "items": {"type": "OBJECT", "required": ["frase", "motivo", "es_falso"], "propertyOrdering": ["frase", "motivo", "es_falso"], "properties": {"frase": text, "motivo": text, "es_falso": {"type": "BOOLEAN"}}}}}}
@@ -188,6 +202,11 @@ def viz(b: dict, scenes: dict, cast: dict) -> dict:
     """El dibujo de una escena (src/tiktok/types.ts)."""
     if b["escena"] in scenes:
         return scenes[b["escena"]]
+    if b["escena"] in SHOTS:
+        who = {"who": cast[b["quien"][0]]} if b.get("quien") else {}
+        if end := SHOTS[b["escena"]]:
+            return {"kind": "last", "end": end} | who
+        return {"kind": "last"} | who | ({"clock": [b["numero"] + 1.4, b["numero"]]} if b.get("numero") else {})  # ESPN apunta el tiro cuando llega al aro
     label = b.get("rotulo", "").upper()
     if b["escena"] == "jugador":
         first, *other = b["quien"]
@@ -204,7 +223,7 @@ def write(guion: dict, before: list[str] = ()) -> dict | None:
     """El guion listo para grabar, o None si con estos datos no hay historia. `before`: lo que ya se contó en las otras versiones."""
     told = [b["text"] or (b["options"][0][0] if b["viz"]["kind"] != "shout" else "") for b in guion["beats"]]
     facts = "\n".join([f"El tema: {guion['about']}.", *(t for t in told if t), *guion.get("facts", [])])
-    scenes = {f"plano_{i}": b["viz"] for i, b in enumerate(guion["beats"], 1) if b["viz"]["kind"] not in ("shout", "web", "dolls")} | guion.get("scenes", {})
+    scenes = {f"plano_{i}": b["viz"] for i, b in enumerate(guion["beats"], 1) if b["viz"]["kind"] not in ("shout", "web", "dolls", "last")} | guion.get("scenes", {})
     cast = {w["name"]: {k: v for k, v in w.items() if k in ("name", "team", "num", "skin")} for b in guion["beats"] if b["viz"]["kind"] in ("dolls", "split") for w in (b["viz"]["who"] if isinstance(b["viz"]["who"], list) else [b["viz"]["who"]])} | guion.get("cast", {})
     drawn = "\n".join(f"- {k}: {json.dumps({x: y for x, y in v.items() if x != 'who'}, ensure_ascii=False)}" for k, v in scenes.items())
     task = f"{PROMPT}\nDATOS\n{facts}\n\nESCENAS YA HECHAS\n{drawn or 'ninguna'}\n\nJUGADORES PARA «jugador»: {', '.join(cast) or 'ninguno: no uses esa escena'}\n"
@@ -212,7 +231,7 @@ def write(guion: dict, before: list[str] = ()) -> dict | None:
         task += "\nYA HAY ESTAS VERSIONES Y NO HAN CONVENCIDO. Cuenta OTRA historia con los mismos datos: otro ángulo, otro gancho y otro final.\n" + "\n---\n".join(before)
     text, many = {"type": "STRING"}, lambda x: {"type": "ARRAY", "items": x}
     beat = {"type": "OBJECT", "required": ["texto", "escena", "cara", "fondo"], "properties": {
-        "texto": text, "tono": text, "escena": {"type": "STRING", "enum": ["texto", *(["jugador"] if cast else []), "numero", "tiro", *scenes]}, "lineas": many(text),
+        "texto": text, "tono": text, "escena": {"type": "STRING", "enum": ["texto", *(["jugador"] if cast else []), "numero", "tiro", *SHOTS, *scenes]}, "lineas": many(text),
         "quien": many({"type": "STRING", "enum": [*cast] or ["-"]}), "pose": {"type": "STRING", "enum": POSES}, "numero": {"type": "INTEGER"}, "rotulo": text,
         "cara": {"type": "STRING", "enum": MOODS}, "fondo": {"type": "STRING", "enum": COLORS}}}  # fmt: skip
     order = ["angulos", "elegido", "hay_historia", "titulo", "escenas", "texto_del_post", "lecturas"]
@@ -233,6 +252,10 @@ def write(guion: dict, before: list[str] = ()) -> dict | None:
     else:
         raise SystemExit("el guion sigue diciendo cosas que no están en los datos")
     beats = [{"text": b["texto"].strip(), "bg": b["fondo"], "mood": b["cara"], "viz": viz(b, scenes, cast)} | ({"style": b["tono"]} if b.get("tono") else {}) for b in script["escenas"]]
+    for b, done in zip(script["escenas"], beats):
+        if b["escena"] in TENSION:
+            style, hold = TENSION[b["escena"]]
+            done |= {"style": b.get("tono") or style, "hold": hold}
     beats[0].setdefault("style", "contándole una historia a un amigo, rápido y con guasa")
     if web := next((b for b in guion["beats"] if b["viz"]["kind"] == "web"), None):  # la mención a la web, al final: en medio corta la historia
         beats.append({k: web[k] for k in ("bg", "mood", "viz")} | {"text": random.choice(web["options"])[0]})
@@ -253,6 +276,9 @@ def check() -> None:
     assert not wrong() and not wrong(texto="Suggs metió cuarenta y cinco puntos de los suyos, y tan tranquilo.")
     assert wrong(texto="Suggs metió cuarenta y seis puntos de los suyos, y tan tranquilo.") and wrong(texto="Esto lo vio hasta Curry desde el sofá de su casa.")
     assert wrong(texto="Yo aposté por él desde el primer día, que conste.") and wrong(escena="numero", numero=46, rotulo="PUNTOS") and wrong(escena="jugador", quien=["Curry"])
+    last = lambda *kinds: problems(ok | {"escenas": [b | {"escena": k} for b, k in zip(ok["escenas"], [*kinds, *["tiro"] * 9])]}, facts, {}, {"Suggs": {}})
+    assert not last("tiro_final", "no_entra", "tiro_final", "entra") and last("tiro_final", "tiro") and last("entra")
+    assert viz({"escena": "tiro_final", "quien": ["Suggs"], "numero": 2}, {}, {"Suggs": {"num": "4"}}) == {"kind": "last", "who": {"num": "4"}, "clock": [3.4, 2]}
 
 
 if __name__ == "__main__":

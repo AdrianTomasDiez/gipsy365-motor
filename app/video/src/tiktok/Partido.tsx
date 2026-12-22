@@ -187,11 +187,12 @@ const Scene = ({ b, k, t, f }: { b: Beat; k: number; t: number; f: number }) => 
   const { viz } = b
   const prev = partido.beats[k - 1]
   const rage = raging(b)
-  const loud = b.mood === 'scream' || (b.mood === 'shocked' && viz.kind === 'shout') // los únicos planos que tiemblan
+  const loud = b.mood === 'scream' || (b.mood === 'shocked' && viz.kind === 'shout') || (viz.kind === 'last' && viz.end === 'in') // los únicos planos que tiemblan
   const talk = Math.max(talkAt(f), b.mood === 'scream' ? 0.55 : 0)
   const full = isFull(viz)
   const cut = partido.cut ?? 'push'
-  const moved = prev && (prev.bg !== b.bg || (cut !== 'push' && prev.viz.kind !== viz.kind)) // corta solo al cambiar de tema
+  const final = viz.kind === 'last' && !loud // el tiro decisivo se ve a oscuras, y del aire al aro se corta en seco
+  const moved = prev && !(viz.kind === 'last' && prev.viz.kind === 'last') && (prev.bg !== b.bg || (cut !== 'push' && prev.viz.kind !== viz.kind)) // corta solo al cambiar de tema
   const left = moved ? (1 - interpolate(t, [0, 7], [0, 1], clamp)) ** 3 : 0
   const enter = cut === 'push' ? left : 0
   const zoom = cut === 'zoom' ? left : 0
@@ -210,11 +211,12 @@ const Scene = ({ b, k, t, f }: { b: Beat; k: number; t: number; f: number }) => 
   const [ballLeft, ballTop] = full ? seat(viz) : [540 - size / 2, ballY]
   return (
     <AbsoluteFill style={{ background: BG[b.bg], transform: `translate(${dx * enter * 1080}px, ${dy * enter * 1920}px) scale(${1 + zoom * 0.5})`, opacity: 1 - zoom, clipPath: clip, overflow: 'hidden' }}>
-      {partido.set && partido.set !== 'rays' && !loud ? <Decor set={partido.set} f={f} ticker={partido.ticker} /> : <Back f={f} rage={loud} />}
+      {final ? <Decor set="dark" f={f} /> : partido.set && partido.set !== 'rays' && !loud ? <Decor set={partido.set} f={f} ticker={partido.ticker} /> : <Back f={f} rage={loud} />}
       {heat > 0 && <AbsoluteFill style={{ background: RED, opacity: heat }} />}
       <AbsoluteFill style={{ transform: cam }}>
         {shout && viz.fx === 'confetti' && t > (viz.gap ?? 0) && <Confetti t={t - (viz.gap ?? 0)} />}
-        {full && <Full viz={viz} t={t} talk={talk} />}
+        {full && <Full viz={viz} t={t} dur={(partido.beats[k + 1]?.from ?? partido.total) - partido.beats[k].from} />}
+        {viz.kind === 'last' && viz.end === 'in' && t > 3 && <Confetti t={t - 3} />}
         {viz.kind === 'count' && viz.fx && t > 15 && <Confetti t={t - 15} />}
         {viz.kind === 'shot' ? (
           <Shot t={t} label={viz.label ?? 'TRIPLE'} />
@@ -235,7 +237,8 @@ const Scene = ({ b, k, t, f }: { b: Beat; k: number; t: number; f: number }) => 
 const plain = (s: string) => s.toLowerCase().replace(/[¡!¿?.,…+: ]/g, '')
 const Subtitles = ({ f, b }: { f: number; b: Beat }) => {
   const cue = partido.cues.find((c) => f >= c.from && f < c.to)
-  if (!cue || (b.viz.kind === 'shout' && plain(b.viz.lines.join('')).includes(plain(cue.words.map((w) => w.text).join(''))))) return null
+  const big = b.viz.kind === 'shout' ? b.viz.lines.join('') : b.viz.kind === 'last' && b.viz.end ? (b.viz.label ?? (b.viz.end === 'in' ? '¡DENTRO!' : '¡FUERA!')) : ''
+  if (!cue || (big && plain(big).includes(plain(cue.words.map((w) => w.text).join(''))))) return null
   return (
     <div style={{ position: 'absolute', top: 1330, left: 70, right: 70, height: 240, display: 'flex', flexWrap: 'wrap', gap: '0 40px', alignContent: 'center', justifyContent: 'center', transform: `scale(${0.85 + 0.15 * pop(f - cue.from, 12)})` }}>
       {cue.words.map((w, i) => {
@@ -245,6 +248,11 @@ const Subtitles = ({ f, b }: { f: number; b: Beat }) => {
     </div>
   )
 }
+
+// lo que va en tensión: el tiro en el aire y el reloj de justo antes. Baja la música y suena el corazón
+const tense = partido.beats.map((b, i, all) => (b.viz.kind === 'last' && !b.viz.end) || (b.viz.kind === 'clock' && all[i + 1]?.viz.kind === 'last'))
+const endOf = (n: number) => partido.beats[n + 1]?.from ?? partido.total
+const quiet = (x: number) => (tense[partido.beats.filter((b) => b.from <= x).length - 1] ? 0.25 : 1)
 
 export const Partido = () => {
   const f = useCurrentFrame()
@@ -260,8 +268,19 @@ export const Partido = () => {
       <div style={{ position: 'absolute', top: 120, left: 0, right: 0, textAlign: 'center', ...raj(40, CREAM), letterSpacing: 4 }}>GIPSY365 · {partido.title ?? 'PREDICCIONES NBA'}</div>
       <Subtitles f={f} b={beats[i]} />
       <Html5Audio src={staticFile('voz.wav')} />
-      <Html5Audio src={staticFile('music.mp3')} loop playbackRate={partido.tempo ?? 1} volume={(x) => interpolate(x, [0, 8, total - 12, total], [0.02, 0.1, 0.1, 0.02], clamp)} />
+      <Html5Audio src={staticFile('music.mp3')} loop playbackRate={partido.tempo ?? 1} volume={(x) => quiet(x) * interpolate(x, [0, 8, total - 12, total], [0.02, 0.1, 0.1, 0.02], clamp)} />
       {beats.map((b, n) => {
+        if (b.viz.kind === 'last' || tense[n])
+          return (
+            <React.Fragment key={n}>
+              {tense[n] && Array.from({ length: Math.ceil((endOf(n) - b.from) / 22) }, (_, h) => (
+                <Sequence key={h} from={b.from + h * 22} durationInFrames={22} layout="none"><Html5Audio src={staticFile('sfx/heart.wav')} volume={b.viz.kind === 'last' ? Math.min(0.9, 0.45 + 0.15 * h) : 0.45} /></Sequence>
+              ))}
+              {b.viz.kind === 'last' && b.viz.end && (
+                <Sequence from={b.from} durationInFrames={endOf(n) - b.from + 12} layout="none"><Html5Audio src={staticFile(`sfx/${b.viz.end === 'in' ? 'crowd' : 'clank'}.wav`)} volume={0.6} /></Sequence>
+              )}
+            </React.Fragment>
+          )
         const own = b.viz.kind === 'board' ? 'tap' : b.viz.kind === 'clue' ? 'pop' : undefined // fichas y pistas suenan siempre, aunque no cambie el fondo
         const same = n > 0 && b.bg === beats[n - 1].bg && (!partido.cut || b.viz.kind === beats[n - 1].viz.kind)
         if (same && !raging(b) && !own) return null
