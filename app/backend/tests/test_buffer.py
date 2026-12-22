@@ -243,3 +243,19 @@ def test_how_a_tweeted_pick_ended_is_told_once_quoting_it(session, monkeypatch, 
     session.commit()
     assert buffer.publish(XMAS + timedelta(hours=33)) == 0 and len(told) == 2  # por la mañana lo cuenta el resumen
     assert buffer.publish(at) == 0 and "Hay que ponerlo a mano" in out["notices"][0] and len(told) == 4
+
+
+def test_week_report_compares_with_the_week_before_once_each_monday(session, out, monkeypatch):
+    tweet = lambda sent, views, text: {"node": {"sentAt": f"{sent}T12:00:00.000Z", "text": text, "metrics": [
+        {"type": "impressions", "value": views}, {"type": "reactions", "value": 2}]}}
+    monkeypatch.setattr(buffer, "_gql", lambda q, **k: {"edges": [
+        tweet("2026-12-28", 5, "de hoy"), tweet("2026-12-27", 300, "el bueno"), tweet("2026-12-21", 100, "el malo"),
+        tweet("2026-12-22", 0, "borrado"), tweet("2026-12-20", 160, "de la otra"), tweet("2026-12-10", 999, "vieja")]})  # fmt: skip
+    said = []
+    monkeypatch.setattr(discord, "send_files", lambda url, text, images: said.append(text) or "1")
+    monday = datetime(2026, 12, 28, 17, 5, tzinfo=UTC)  # lunes, 18:05 en Madrid
+    assert not buffer.week_report(monday - timedelta(hours=1)) and not buffer.week_report(monday - timedelta(days=1))
+    assert buffer.week_report(monday) and not buffer.week_report(monday + timedelta(minutes=2))
+    (text,) = said
+    assert "del 21/12 al 27/12" in text and "**200 visitas por tuit** (la anterior, 160: +25%)" in text
+    assert "2 tuits · 400 visitas · ❤️ 4" in text and "El mejor, 300: «el bueno…»" in text and "El peor, 100: «el malo…»" in text

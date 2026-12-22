@@ -44,6 +44,8 @@ TRY = 4  # solo se le pide a la IA en los primeros minutos de cada media hora: s
 STORY = 190  # letras del principio, como mucho
 LEAD = timedelta(minutes=90)  # lo que sale un pick antes de un partido de la tarde
 HOUR = timedelta(hours=1)  # los partidos (o los tuits) con menos de esto entre ellos van juntos
+VIEWS = "query($i: PostsInput!) { posts(first: 100, input: $i) { edges { node { sentAt text metrics { type value } } } } }"  # shortcut: 100 son dos semanas largas
+WEEK_AT = 18  # los lunes: Buffer mira las visitas en X una vez al día, sobre las 16:30
 STATUS = "query($i: PostInput!) { post(input: $i) { status error { message } } }"
 
 
@@ -261,6 +263,41 @@ def streak(s, now: datetime):
         return None
     png = x_replies._pick_card(s, lg, game, games, price=price)
     return [(f"{first}\n\n{pick}", [("racha.png", png)] if png else [])], [f"buffer:racha:{player.id}:{today}:{lg.id}"]
+
+
+def week_report(now: datetime | None = None) -> bool:
+    """Los lunes a las 18:00, cómo fue en X la semana que acabó ayer, comparada con la anterior, para el dueño (22/12: quiere verlo cada
+    semana y no al acabar el mes de X Premium). Buffer no cuenta seguidores ni las respuestas a mano: para eso, el panel de X."""
+    madrid = (now or datetime.now(UTC)).astimezone(alerts.MADRID)
+    url, monday = os.environ.get("DISCORD_WEBHOOK_TWEETS_NBA"), madrid.date() - timedelta(days=7)
+    if madrid.weekday() or madrid.hour < WEEK_AT or not url or not os.environ.get("BUFFER_API_KEY"):
+        return False
+    with SessionLocal() as s:
+        if _seen(s, f"xweek:{monday}"):
+            return False
+        weeks = {monday: [], monday - timedelta(days=7): []}
+        for e in _gql(VIEWS, i={"organizationId": ORG, "filter": {"status": ["sent"], "channelIds": [X_CHANNEL]}})["edges"]:
+            day = datetime.fromisoformat(e["node"]["sentAt"]).astimezone(alerts.MADRID).date()
+            m = {x["type"]: x["value"] for x in e["node"]["metrics"] or []}
+            if m.get("impressions") and (week := day - timedelta(days=day.weekday())) in weeks:  # 0: borrado antes de medirse
+                weeks[week].append((m, " ".join(e["node"]["text"].split())[:90]))
+        tweets, before = weeks.values()
+        if not tweets:
+            return False
+        views = lambda t: t[0]["impressions"]
+        mean = lambda ts: sum(map(views, ts)) / len(ts)
+        total = lambda kind: round(sum(m.get(kind) or 0 for m, _ in tweets))
+        change = f" (la anterior, {mean(before):.0f}: {mean(tweets) / mean(before) - 1:+.0%})" if before else ""
+        best, worst = max(tweets, key=views), min(tweets, key=views)
+        text = (f"📈 **Tu semana en X, del {monday:%d/%m} al {monday + timedelta(days=6):%d/%m}**\n"
+                f"👀 **{mean(tweets):.0f} visitas por tuit**{change}\n"
+                f"📝 {len(tweets)} tuits · {total('impressions')} visitas · ❤️ {total('reactions')} · 💬 {total('comments')} · 🔁 {total('reposts')}\n"
+                f"🏆 El mejor, {views(best):.0f}: «{best[1]}…»\n🥶 El peor, {views(worst):.0f}: «{worst[1]}…»\n"
+                "Seguidores y tus respuestas a mano: <https://x.com/i/account_analytics>")  # fmt: skip
+        if not discord.send_files(url, text, []):
+            return False
+        alerts._store(s, "BUFFER", [f"xweek:{monday}"])
+        return True
 
 
 SLOTS = ((time(10), summary), (time(12), recap), (time(13, 30), streak), (time(19), streak), (time(22), streak))

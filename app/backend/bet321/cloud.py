@@ -319,6 +319,7 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(x_replies.send_guide)  # 📋 y la guía diaria para responder en X
     sch._step(alerts.safe_send_alerts)  # picks nuevos en cada pasada (los de Bet365, Betway o bwin, confirmados con OddsPapi)
     sch._step(buffer.publish, now)  # tuits con Buffer: resumen, picks y cómo acaban los de la tarde (sin BUFFER_API_KEY, nada)
+    sch._step(buffer.week_report, now)  # los lunes, cómo fue la semana en X
     sch._step(tg_channel.publish, now)  # Telegram gratis: a las 10:00 los resultados de ayer y a las 14:00 el pick del día
     sch._step(tiktok.send, now)  # 🎬 y el vídeo del día para TikTok: lo hace otro workflow y lo publica el dueño
     sch._step(tiktok.warn_out, now)  # 🚑 si un vídeo sin publicar habla de alguien que al final no juega
