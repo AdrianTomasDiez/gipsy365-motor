@@ -462,10 +462,10 @@ def thriller(n: Night) -> dict | None:
         beats = [
             shout([("Este partido se decidió al final del todo.", ["SE DECIDIÓ", "AL FINAL"]), ("Anoche, un final de infarto en la NBA.", ["UN FINAL", "DE INFARTO"])], "red", "shocked", "contando una historia que va a más, con tensión y emoción"),
             beat(f"{W} contra {L}. {'Empate a ' + str(mine) if tie else f'Los {W} pierden de {theirs - mine}'}.", "navy", "worried", {"kind": "score", "rows": sorted(rows, key=lambda r: -r[1]), "note": "EMPATE" if tie else "SE ACABA EL PARTIDO"}),
-            beat(f"{'Queda' if left == 1 else 'Quedan'} {left} segundo{'s' * (left != 1)}…", "navy", "worried", {"kind": "clock", "from": left + 15, "to": left, "label": "ÚLTIMO CUARTO" if p["period"]["number"] == 4 else "PRÓRROGA"}),
-            beat(f"Se la juega {name}…", "navy", "worried", {"kind": "last", "who": n.who(hero["pid"])}, "en voz baja, conteniendo la respiración") | {"hold": 1.6},
-            beat("¡Dentro! ¡Dentro!", "green", "hopeful", {"kind": "last", "who": n.who(hero["pid"]), "end": "in"}, "gritando a pleno pulmón, eufórico") | {"hold": 0.8},
-            beat(f"¡Ganan los {W}, {a} a {b}!", "red", "hopeful", {"kind": "score", "rows": [[W.upper(), a], [L.upper(), b]], "note": "FINAL"}),
+            beat(f"{'Queda' if left == 1 else 'Quedan'} {left} segundo{'s' * (left != 1)}…", "navy", "worried", {"kind": "clock", "from": left + 15, "to": left, "label": "ÚLTIMO CUARTO" if p["period"]["number"] == 4 else "PRÓRROGA"}, "susurrando, con el corazón a mil"),
+            beat(f"La tiene {name}, se la juega él, tira, y…", "navy", "worried", {"kind": "last", "who": n.who(hero["pid"])}, "casi sin respirar, cada vez más rápido") | {"hold": 0.8},
+            beat("¡DENTRO! ¡DENTRO! ¡Toma ya!", "green", "hopeful", {"kind": "last", "who": n.who(hero["pid"]), "end": "in"}, "gritando con todas sus fuerzas, la voz rota") | {"hold": 1.0},
+            beat(f"¡Ganan los {W}, {a} a {b}!", "red", "hopeful", {"kind": "score", "rows": [[W.upper(), a], [L.upper(), b]], "note": "FINAL"}, "sin aliento, todavía sin creérselo"),
             beat(f"{name} acabó con {qty(hero['pts'], 'pts')}. Pero nadie se va a olvidar de {'ese' if p['scoreValue'] == 3 else 'esa'}.", "blue", "wink", dolls(n.who(hero["pid"], pose="cheer", value=hero["pts"], label="PUNTOS"))),
             shout([("¿Tú se la habrías dado?", ["¿SE LA", "HABRÍAS DADO?"]), ("¿A quién le das tú la última bola?", ["¿A QUIÉN LE DAS", "LA ÚLTIMA?"])], "navy", "wink"),
         ]  # fmt: skip

@@ -200,7 +200,8 @@ const Scene = ({ b, k, t, f }: { b: Beat; k: number; t: number; f: number }) => 
   const clip = !left ? undefined : cut === 'iris' ? `circle(${(1 - left) * 115}% at 50% 45%)` : cut === 'slice' ? `polygon(0 0, ${edge}% 0, ${edge - 150}% 100%, 0 100%)` : undefined
   const [dx, dy] = [[0, 1], [1, 0], [0, -1], [-1, 0]][k % 4]
   const heat = b.mood === 'boil' ? interpolate(t, [20, 62], [0, 1], clamp) : 0
-  const jolt = loud ? Math.sin(t * 3.1) * Math.max(2, 20 - t * 1.2) : heat * 7 * Math.sin(t * 2.7)
+  const jolt = loud ? Math.sin(t * 3.1) * Math.max(2, 20 - t * 1.2, 16 * talkAt(f)) // tiembla con cada grito
+    : heat * 7 * Math.sin(t * 2.7)
   const cam = `translateX(${jolt}px) scale(${1 + (loud ? 0.14 : 0.04) * Math.exp(-t / 4) + 0.0006 * t})`
   const hop = Math.abs(Math.sin(t / 9)) * 22 // bote suave del balón
   const shout = viz.kind === 'shout'
@@ -252,7 +253,9 @@ const Subtitles = ({ f, b }: { f: number; b: Beat }) => {
 // lo que va en tensión: el tiro en el aire y el reloj de justo antes. Baja la música y suena el corazón
 const tense = partido.beats.map((b, i, all) => (b.viz.kind === 'last' && !b.viz.end) || (b.viz.kind === 'clock' && all[i + 1]?.viz.kind === 'last'))
 const endOf = (n: number) => partido.beats[n + 1]?.from ?? partido.total
-const quiet = (x: number) => (tense[partido.beats.filter((b) => b.from <= x).length - 1] ? 0.25 : 1)
+// de la primera tensión a la escena de después de la canasta, casi sin música: solo la voz, el corazón y el pabellón
+const hush = partido.beats.map((b, i, all) => tense[i] || b.viz.kind === 'last' || all[i - 1]?.viz.kind === 'last')
+const quiet = (x: number) => (hush[partido.beats.filter((b) => b.from <= x).length - 1] ? 0.15 : 1)
 
 export const Partido = () => {
   const f = useCurrentFrame()
@@ -274,10 +277,10 @@ export const Partido = () => {
           return (
             <React.Fragment key={n}>
               {tense[n] && Array.from({ length: Math.ceil((endOf(n) - b.from) / 22) }, (_, h) => (
-                <Sequence key={h} from={b.from + h * 22} durationInFrames={22} layout="none"><Html5Audio src={staticFile('sfx/heart.wav')} volume={b.viz.kind === 'last' ? Math.min(0.9, 0.45 + 0.15 * h) : 0.45} /></Sequence>
+                <Sequence key={h} from={b.from + h * 22} durationInFrames={22} layout="none"><Html5Audio src={staticFile('sfx/heart.wav')} volume={b.viz.kind === 'last' ? Math.min(0.7, 0.4 + 0.1 * h) : 0.45} /></Sequence>
               ))}
               {b.viz.kind === 'last' && b.viz.end && (
-                <Sequence from={b.from} durationInFrames={endOf(n) - b.from + 12} layout="none"><Html5Audio src={staticFile(`sfx/${b.viz.end === 'in' ? 'crowd' : 'clank'}.wav`)} volume={0.6} /></Sequence>
+                <Sequence from={b.from} durationInFrames={b.viz.end === 'in' ? 150 : endOf(n) - b.from + 12} layout="none"><Html5Audio src={staticFile(`sfx/${b.viz.end === 'in' ? 'crowd' : 'clank'}.wav`)} volume={0.6} /></Sequence>
               )}
             </React.Fragment>
           )

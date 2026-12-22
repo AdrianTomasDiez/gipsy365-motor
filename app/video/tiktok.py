@@ -14,7 +14,7 @@ from pathlib import Path
 
 from publicar import secret
 
-VOICE, MODELS, FPS = "es-es-training-9", ("gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"), 30
+VOICE, MODELS, FPS = "es-es-training-9", ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"), 30  # el primero actúa; el lite lee más plano
 ON_PC = os.name == "nt"
 WHISPER = "C:/MoneyPrinterTurbo/.venv/Scripts/python.exe" if ON_PC else sys.executable  # ese programa ya trae faster-whisper
 LISTEN = """import json, sys
@@ -43,8 +43,8 @@ def record(guion: dict, out: Path) -> None:
             with urllib.request.urlopen(req, timeout=180) as r:
                 steps = json.load(r)["steps"]
             break
-        except urllib.error.HTTPError as e:
-            print(f"{model}: {e.code} {e.read().decode()[:200]}")
+        except OSError as e:  # sin cupo, saturado o sin contestar a tiempo
+            print(f"{model}: {e} {e.read().decode()[:200] if isinstance(e, urllib.error.HTTPError) else ''}")
             if model == MODELS[-1]:
                 raise
     audio = [c["data"] for s in steps if s["type"] == "model_output" for c in s["content"] if c["type"] == "audio"]
@@ -53,7 +53,7 @@ def record(guion: dict, out: Path) -> None:
 
 
 def polish(pcm: array.array, rate: int) -> array.array:
-    """Acorta las pausas largas y acerca el volumen entre tramos (ventana de 2 s, para no aplanar la entonación)."""
+    """Acorta las pausas largas y deja la toma a un volumen normal. Sube los susurros, que en un móvil no se oyen, y casi no toca los gritos: esa distancia es la emoción."""
     n = rate // 50
     level = [math.sqrt(sum(v * v for v in pcm[i:i + n]) / n) for i in range(0, len(pcm) - n, n)]
     keep, i = [], 0
@@ -64,10 +64,13 @@ def polish(pcm: array.array, rate: int) -> array.array:
         keep += range(i, j) if j - i <= 24 else [*range(i, i + 12), *range(j - 12, j)]  # pausas de 0,48 s como mucho
         keep += [j] if j < len(level) else []
         i = j + 1
-    out, gain = array.array("h"), 1.0
+    spoken = [v for v in level if v >= 350] or [4000]
+    mean, out, gain = sum(spoken) / len(spoken), array.array("h"), 1.0
     for k in keep:
-        near = [level[x] for x in range(max(0, k - 50), min(len(level), k + 51)) if level[x] >= 350] or [4000]
-        goal = min(3.0, (4000 / (sum(near) / len(near))) ** 0.5)
+        near = [level[x] for x in range(max(0, k - 50), min(len(level), k + 51)) if level[x] >= 350] or [mean]
+        low = mean * len(near) / sum(near)  # más de 1: por debajo de lo normal
+        peak = max(1, *map(abs, pcm[k * n:(k + 2) * n]))
+        goal = min(3.0, 4000 / mean * low ** (0.45 if low > 1 else 0.1), 32000 / peak)
         out.extend(max(-32000, min(32000, round(v * (gain + (goal - gain) * x / n)))) for x, v in enumerate(pcm[k * n:(k + 1) * n]))
         gain = goal
     return out
@@ -148,15 +151,18 @@ def main(path: str, only_voice: bool = False) -> None:
         sys.exit(r.stderr[-2000:])
     words = [(w, i) for i, b in enumerate(guion["beats"]) for w in re.sub(r"<[^>]+>", "", b["text"]).split()]
     at = align([w for w, _ in words], json.loads(r.stdout))
-    if holds := [(next(k for k, (_, j) in enumerate(words) if j == i + 1), b["hold"]) for i, b in enumerate(guion["beats"][:-1]) if b.get("hold")]:
-        pcm, at = breathe(pcm, rate, at, holds)
-        write_wav(pcm, rate)
+    pcm, at = breathe(pcm, rate, at, [(next(k for k, (_, j) in enumerate(words) if j == i + 1), b["hold"]) for i, b in enumerate(guion["beats"][:-1]) if b.get("hold")])
+    pcm += array.array("h", bytes(2 * round(guion["beats"][-1].get("hold", 0) * rate)))  # el de la última escena: que dé tiempo a leer el remate
+    write_wav(pcm, rate)
     frame = [max(0, round(s * FPS) - 1) for s in at]
 
     step = rate // FPS
     loud = [math.sqrt(sum(v * v for v in pcm[i:i + step:4]) / (step / 4)) for i in range(0, len(pcm), step)]
     top = sorted(loud)[int(len(loud) * 0.95)] + 1
     amp = "".join(str(min(9, int(10 * v / top))) for v in loud)
+    for i, (_, j) in enumerate(words):  # detrás de un silencio, el plano cambia justo cuando vuelve la voz: el balón entra con el grito
+        if i and words[i - 1][1] != j and guion["beats"][j - 1].get("hold"):
+            frame[i] = next((f for f in range(frame[i], min(frame[i] + 15, len(loud))) if loud[f] > 350), frame[i])
 
     cues: list[dict] = []
     for i, (w, beat) in enumerate(words):
@@ -184,4 +190,6 @@ if __name__ == "__main__":
     assert align("Hoy seguro Bitadze, no pasa de 10.".split(), heard)[3:] == [2, 2.5, 3, 3.2]
     assert [norm(x) for x in ("42", "26.959", "100", "Giddey,")] == ["cuarentaydos", "veintiseismilnovecientoscincuentaynueve", "cien", "giddey"]
     assert breathe(array.array("h", [9, 9, 0, 9]), 50, [0.0, 0.05], [(1, 0.04)]) == (array.array("h", [9, 9, 0, 0, 0, 9]), [0.0, 0.09])
+    said = polish(array.array("h", [1000, -1000] * 1000 + [8000, -8000] * 1000), 1000)  # tras el pulido, el grito sigue muy por encima del susurro
+    assert max(said[3000:]) > 3 * max(said[:1000])
     main(sys.argv[1], "--voz" in sys.argv)

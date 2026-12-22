@@ -27,7 +27,7 @@ LOOK = ("set", "cut", "wear", "ticker", "tempo")  # lo que cambia de un formato 
 # nombres que la voz leía mal y ya están comprobados; los demás los propone la IA
 SAY = {"Gipsy365": "Yipsi tres seis cinco", "Jalen": "Yéilen", "Suggs": "Sags", "Giddey": "Guídi", "Wizards": "Uízards", "Thunder": "Zánder", "Brunson": "Bránson", "Reaves": "Rívs",
        "Austin": "Óstin", "Stephen": "Stéfen", "Curry": "Cárri", "Banchero": "Bankéro", "Luka Doncic": "Luka Dónchich", "Caleb": "Kéileb", "Kyshawn": "Kaishon", "George": "Yorch",
-       "Mikel": "Máikel", "Brown": "Bráun", "Shai": "Shéi"}
+       "Mikel": "Máikel", "Brown": "Bráun", "Shai": "Shéi", "Wembanyama": "Güembanyama", "Wemby": "Güembi", "Anunoby": "Anunóbi", "Knicks": "Niks"}
 
 PROMPT = """Eres el guionista de un TikTok de NBA en español de España. Lo cuenta un aficionado joven, a un amigo, en un bar.
 Tu único trabajo: que alguien a quien no le importa la NBA se quede hasta el final y SIENTA algo.
@@ -45,11 +45,14 @@ CÓMO SE CUENTA
 3. Una frase tuya, de persona, con guasa u opinión. Una sola.
 4. El giro. Frases cortísimas, cortadas en el mejor momento, y la siguiente escena resuelve.
 5. Lo gordo.
-SI TODO SE DECIDE AL FINAL (canasta ganadora, tiro fallado que lo habría ganado, prórroga), ESE es el momento del vídeo: párate ahí. Va en tres o cuatro escenas, nunca en una frase de pasada («queda un segundo y la mete»):
-   lo que queda y lo que hace falta («Quedan cinco segundos. Pierden de uno.») / «Tira Brunson…», con la escena «tiro_final» / y cómo acaba, con «entra» o «no_entra»: «¡Fuera!», «¡Dentro! ¡Dentro!». Si fue rebote y canasta, dos tiros seguidos.
+SI TODO SE DECIDE AL FINAL (canasta ganadora, tiro fallado que lo habría ganado, prórroga), ESE es el momento del vídeo: párate ahí y revívelo desde dentro de uno de los dos equipos, que quien lo oiga se quede sin aire.
+   Un titular («Quedan cinco segundos. Tira Brunson. ¡Fuera!») lo lee un robot. Una persona se atropella, repite, se adelanta y se le rompe la voz:
+   lo que queda, en susurros: «Cinco segundos. Aguantas un tiro… y ganas.» / del tirón y sin acabar la frase, con la escena «tiro_final»: «La tiene Brunson, Wemby le salta encima, tira desde su casa, y…» /
+   cómo acaba, a gritos, con «entra» o «no_entra»: «¡FUERA! ¡Fuera, fuera! ¡Que han ganado! ¡Que han gana…!» / si hay rebote y canasta, otro «tiro_final»: «No, no, no, espera, espera, que sigue viva, que llega Anunoby, y…» /
+   «¡LA METE! ¡LA METE! ¡NO ME LO CREO!» / y el bajón, ya sin aire: «Ganaban de veintinueve… y pierden de uno.»
    El que falla el tiro decisivo también es una historia, y de las buenas.
 6. Cierre: una frase corta que dé sentido a todo y que se quede en la cabeza. NUNCA una pregunta tipo «¿tú qué opinas?», «¿racha o casualidad?».
-Habla como se habla: «se le va la olla», «el chaval», «y va y» (de España: «dentro», no «adentro»). Nada de «brutal», «increíble», «épico», ni de locutor, ni frases de póster motivacional.
+Habla como se habla: «se le va la olla», «el chaval», «y va y», «espérate, ¿eh?, que lo de hoy es peor» (de España: «dentro», no «adentro»). Lo gordo se repite, y la segunda vez más alto: «¡De veintinueve! ¡De VEINTINUEVE, tío!». En MAYÚSCULAS, solo la palabra que sale a gritos. Nada de «brutal», «increíble», «épico», ni de locutor, ni frases de póster motivacional.
 No te rías de nadie: con el que falla se tiene cariño. El ejemplo es solo para que cojas el tono: no repitas su estructura ni sus frases, y no empieces por «Imagínate».
 
 EJEMPLO DE LO QUE GUSTA
@@ -67,14 +70,14 @@ LA VERDAD
 - Nada de apuestas, cuotas, dinero, casas ni la palabra pick. Sin tacos.
 
 EL FORMATO
-- Entre 10 y 16 escenas; entre 90 y 120 palabras en total (cuéntalas). Cada escena, una o dos frases cortas.
+- Entre 10 y 16 escenas y entre 100 y 150 palabras en total (cuéntalas); si todo se decide al final, hasta 20 escenas y 190 palabras. Cada escena, una o dos frases cortas.
 - `escena`, lo que se ve mientras se oye. O una ya hecha, por su nombre (abajo), o una de estas:
   «texto»: letras gigantes; `lineas`, dos líneas de hasta 16 letras. «jugador»: sus muñecos; `quien`, uno o dos nombres de la lista; `pose`; `rotulo`, un cartelito opcional de hasta 22 letras.
   «numero»: un número gigante; `numero` y `rotulo` (qué es). «tiro»: un tiro que entra; `rotulo`, hasta 10 letras.
   «tiro_final»: el tiro decisivo en el aire, a cámara lenta y con silencio; `quien`, el que tira, si está en la lista; `numero`, los segundos que quedan, si los datos lo dicen; el texto no dice si entra. Detrás, siempre, «entra» o «no_entra», con el mismo `quien`.
   Que cambie a menudo y enseñe lo que se está diciendo. Nunca enseñes un resultado antes de contarlo.
 - `cara` es la del balón que lo cuenta y `fondo`, el color: se cambia cuando cambia la emoción.
-- `tono`: cómo lo dice la voz desde esa escena, en pocas palabras y en español («rápido y con guasa»). Solo en la primera escena y en una o dos más, donde cambie la emoción; en las demás, vacío.
+- `tono`: cómo lo dice la voz desde esa escena, corto, concreto y en español: «con guasa», «chafado, con pena», «susurrando, con el corazón a mil», «gritando, con la voz rota», «sin aliento, hundido». Es lo que hace que no suene a robot: ponlo cada vez que cambie la emoción (entre seis y diez veces, siempre en la primera escena) y que se note el contraste.
 - `titulo`: dos o tres palabras en mayúsculas. `texto_del_post`: una o dos frases que den ganas de verlo sin contar el final, con un emoji y sin hashtags.
 - `lecturas`: cómo se lee en español cada nombre propio extranjero que salga, si un español lo leería mal (Giannis → Yánis).
 - Antes de escribir, en `angulos`, tres historias distintas que se podrían contar con estos datos, y en `elegido` la que más engancha y por qué.
@@ -89,8 +92,7 @@ Haz las cuentas con cuidado antes de decir que algo está mal. Que falte context
 
 
 SHOTS = {"tiro_final": None, "entra": "in", "no_entra": "out"}
-# (tono, segundos de silencio detrás): sin esto la voz lo cuenta de pasada
-TENSION = {"tiro_final": ("en voz baja, conteniendo la respiración", 1.6), "entra": ("gritando a pleno pulmón, eufórico", 0.8), "no_entra": ("sin creérselo, con un nudo en la garganta", 0.8)}
+TENSION = {"tiro_final": ("casi sin respirar, cada vez más rápido", 0.8), "entra": ("gritando con todas sus fuerzas, la voz rota", 1.0), "no_entra": ("gritando, sin creérselo", 1.0)}  # (tono, segundos de silencio detrás)
 
 
 def plain(text: str) -> str:
@@ -158,10 +160,11 @@ def problems(script: dict, facts: str, scenes: dict, cast: dict) -> list[str]:
     """Lo que el código puede comprobar solo."""
     out, beats, known, words = [], script["escenas"], allowed(facts), set(re.findall(r"[a-z0-9]+", plain(facts)))
     said = " ".join(b["texto"] for b in beats)
-    if not 9 <= len(beats) <= 18:
-        out.append(f"Tiene {len(beats)} escenas: tienen que ser entre 10 y 16.")
-    if not 70 <= len(said.split()) <= 145:
-        out.append(f"Tiene {len(said.split())} palabras: tienen que ser entre 90 y 120.")
+    long = any(b.get("escena") == "tiro_final" for b in beats)
+    if not 9 <= len(beats) <= (22 if long else 18):
+        out.append(f"Tiene {len(beats)} escenas: tienen que ser entre 10 y {20 if long else 16}.")
+    if not 80 <= len(said.split()) <= (205 if long else 165):
+        out.append(f"Tiene {len(said.split())} palabras: tienen que ser entre 100 y {190 if long else 150}.")
     for b, after in zip([{}, *beats], [*beats, {}]):
         if (b.get("escena") == "tiro_final") != (after.get("escena") in ("entra", "no_entra")):
             out.append(f"«{(b or after)['texto']}»: detrás de «tiro_final» va siempre «entra» o «no_entra», y esas dos solo van detrás de «tiro_final».")
@@ -226,6 +229,19 @@ def viz(b: dict, scenes: dict, cast: dict) -> dict:
     return {"kind": "shout", "lines": [x.upper() for x in b["lineas"]]}
 
 
+def act(scenes: list[dict], beats: list[dict]) -> None:
+    """Cómo se vive el tiro decisivo: sin esto la voz lo cuenta de pasada."""
+    kinds = ["", *(b["escena"] for b in scenes), ""]
+    for (before, kind, after), b, done in zip(zip(kinds, kinds[1:], kinds[2:]), scenes, beats):
+        if kind in TENSION:
+            style, hold = TENSION[kind]
+            done |= {"style": b.get("tono") or style, "hold": 0 if SHOTS[kind] and after == "tiro_final" else hold}  # fallan y sigue viva: sin respiro
+        elif before in TENSION:
+            done["style"] = b.get("tono") or "sin aliento, casi sin voz"
+        if SHOTS.get(before):
+            done["text"] = ("<gasp> " if kind == "tiro_final" else "<exhales> ") + done["text"]
+
+
 def write(guion: dict, before: list[str] = ()) -> dict | None:
     """El guion listo para grabar, o None si con estos datos no hay historia. `before`: lo que ya se contó en las otras versiones."""
     told = [b["text"] or (b["options"][0][0] if b["viz"]["kind"] != "shout" else "") for b in guion["beats"]]
@@ -259,10 +275,7 @@ def write(guion: dict, before: list[str] = ()) -> dict | None:
     else:
         raise SystemExit("el guion sigue diciendo cosas que no están en los datos")
     beats = [{"text": b["texto"].strip(), "bg": b["fondo"], "mood": b["cara"], "viz": viz(b, scenes, cast)} | ({"style": b["tono"]} if b.get("tono") else {}) for b in script["escenas"]]
-    for b, done in zip(script["escenas"], beats):
-        if b["escena"] in TENSION:
-            style, hold = TENSION[b["escena"]]
-            done |= {"style": b.get("tono") or style, "hold": hold}
+    act(script["escenas"], beats)
     beats[0].setdefault("style", "contándole una historia a un amigo, rápido y con guasa")
     if web := next((b for b in guion["beats"] if b["viz"]["kind"] == "web"), None):  # la mención a la web, al final: en medio corta la historia
         beats.append({k: web[k] for k in ("bg", "mood", "viz")} | {"text": random.choice(web["options"])[0]})
@@ -288,6 +301,9 @@ def check() -> None:
     assert wrong(texto="Yo aposté por él desde el primer día, que conste.") and wrong(escena="numero", numero=46, rotulo="PUNTOS") and wrong(escena="jugador", quien=["Curry"])
     last = lambda *kinds: problems(ok | {"escenas": [b | {"escena": k} for b, k in zip(ok["escenas"], [*kinds, *["tiro"] * 9])]}, facts, {}, {"Suggs": {}})
     assert not last("tiro_final", "no_entra", "tiro_final", "entra") and last("tiro_final", "tiro") and last("entra")
+    said = [{"text": k} for k in ("tiro_final", "no_entra", "tiro_final", "entra", "texto")]
+    act([{"escena": b["text"]} for b in said], said)
+    assert [b["text"].split()[0] for b in said] == ["tiro_final", "no_entra", "<gasp>", "entra", "<exhales>"] and [b.get("hold") for b in said] == [0.8, 0, 0.8, 1.0, None]
     assert viz({"escena": "tiro_final", "quien": ["Suggs"], "numero": 2}, {}, {"Suggs": {"num": "4"}}) == {"kind": "last", "who": {"num": "4"}, "clock": [3.4, 2]}
 
 

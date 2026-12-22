@@ -176,7 +176,7 @@ const Count = ({ viz, t }: { viz: V<'count'>; t: number }) => {
   return (
     <>
       <div style={{ ...row(430, 620), transform: `scale(${done ? 1 + 0.35 * (1 - pop(t - 15, 7)) : 0.9}) rotate(${done ? -3 : 0}deg)` }}>
-        <div style={big(fit(dots(viz.to), 580, 880), YELLOW)}>{dots(now)}</div>
+        <div style={big(fit(dots(Math.max(viz.from, viz.to)), 580, 880), YELLOW)}>{dots(now)}</div>
       </div>
       <div style={row(1060, 150)}>
         <div style={{ ...tag(fit(viz.label, 92, 780)), transform: `scale(${pop(t - 18, 9)})` }}>{viz.label}</div>
@@ -345,7 +345,7 @@ const Tries = ({ viz, t }: { viz: V<'tries'>; t: number }) => (
 // El tiro que lo decide todo. En el aire: a oscuras, cámara lenta, el reloj con décimas y la imagen acercándose al aro. Al acabar: entra o se sale.
 const HOOP = [775, 640]
 const Last = ({ viz, t, dur }: { viz: V<'last'>; t: number; dur: number }) => {
-  const { who, end, rim } = viz
+  const { who, block, end, rim } = viz
   const q = interpolate(t, [rim ? 0 : 7, Math.max(12, dur - 2)], [0, 1], clamp)
   const p = 1 - (1 - q) ** 1.5 // sale deprisa y se va frenando según llega
   const air = rim ? [700 + 70 * q, 610 - 1080 * q * (1 - q)] : [(1 - p) ** 2 * 212 + 2 * p * (1 - p) * 470 + p * p * (HOOP[0] - 5), (1 - p) ** 2 * 800 + 2 * p * (1 - p) * 40 + p * p * 612]
@@ -381,6 +381,11 @@ const Last = ({ viz, t, dur }: { viz: V<'last'>; t: number; dur: number }) => {
             <rect x={635} y={648} width={280} height={28} rx={14} fill={RED} stroke={INK} strokeWidth={8} />
           </g>
         </svg>
+        {block && !end && (
+          <div style={{ position: 'absolute', left: 300, top: 760 - 190 * Math.sin(Math.PI * Math.min(1, 0.15 + 0.8 * q)) }}>
+            <Doll who={{ ...block, pose: 'reach' }} width={330} t={t * 0.3} sweat />
+          </div>
+        )}
         {who && (
           <div style={{ position: 'absolute', left, top }}>
             <Doll who={{ ...who, pose: end === 'in' ? 'cheer' : end === 'out' ? 'sad' : !rim && t < 7 ? 'shoot' : 'reach' }} width={w} t={end ? t : t * 0.3} sweat={end !== 'in'} />

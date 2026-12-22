@@ -143,7 +143,7 @@ def make(guion: dict, group: str = "", number: int = 1, before: list[str] = ()) 
             time.sleep(25)  # el plan gratis da 3 audios por minuto
     message, post = offer(SLUG, f"🎬 **{ready['title']}** · {guion['about']}{f' · versión {number}' if number > 1 else ''}\n{ready['caption']}\n\n"
                                 "-# Míralo con sonido. «Otro» cuenta otra historia con los mismos datos y guarda esta; al publicar una, se borran las demás. «Publicar» lo sube a TikTok y a X.", guion["start"])  # fmt: skip
-    save(message, {"guion": guion, "post": post, "group": group or message, "number": number, "x": True, "told": " / ".join(b["text"] for b in ready["beats"])})
+    save(message, {"guion": guion, "post": post, "group": group or message, "number": number, "x": True, "told": re.sub(r"<[^>]+> ?", "", " / ".join(b["text"] for b in ready["beats"]))})
     return message
 
 

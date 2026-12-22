@@ -152,7 +152,7 @@ def test_final_is_told_with_the_basket_that_put_them_ahead(league, monkeypatch):
     plays = [play(105, 103, "2:00"), play(107, 105, "40.0"), play(107, 108, "12.4", pts=3), play(107, 110, "3.0", "Free Throw - 1 of 2", 1)]
     monkeypatch.setattr(clips.espn_nba, "_get", lambda path, **kw: {"athletes": []} if "roster" in path else {"plays": plays})
     g = clips.thriller(_night(league))
-    assert _texts(g)[1:5] == ["Bulls contra Spurs. Los Bulls pierden de 2.", "Quedan 12 segundos…", "Se la juega Jalen Suggs…", "¡Dentro! ¡Dentro!"]
+    assert _texts(g)[1:5] == ["Bulls contra Spurs. Los Bulls pierden de 2.", "Quedan 12 segundos…", "La tiene Jalen Suggs, se la juega él, tira, y…", "¡DENTRO! ¡DENTRO! ¡Toma ya!"]
     assert [b["viz"].get("end") for b in g["beats"] if b["viz"]["kind"] == "last"] == [None, "in"]  # primero en el aire y luego cómo acaba
     plays += [play(107, 110, "2.1") | {"scoringPlay": False, "shootingPlay": True, "text": "Curry misses"}, play(107, 110, "31.0") | {"scoringPlay": False, "shootingPlay": True, "text": "Green misses"}]
     told = " ".join(dossier._game(_night(league), league.s.get(clips.Game, 1)))
