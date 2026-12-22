@@ -6,7 +6,7 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from bet321.models import AlertSent, Game, PickLog, Player, Team
+from bet321.models import AlertSent, Game, Injury, PickLog, Player, Team
 from bet321.notify import clips, tiktok, x_replies
 
 NOW = datetime(2026, 12, 19, 13, tzinfo=UTC)
@@ -220,6 +220,26 @@ def test_channel_keeps_only_what_can_still_be_published(monkeypatch):
     monkeypatch.setattr(tiktok.discord, "_bot", lambda method, path: gone.append(path.split("/")[-1]) or httpx.Response(204) if method == "DELETE"
                         else httpx.Response(200, json=messages))  # fmt: skip
     assert tiktok.clean(now) == 3 and gone == ["caducado", "publicado", "aviso"]
+
+
+def test_a_video_about_someone_who_is_out_is_warned_once(s, monkeypatch):
+    now, ends = datetime(2026, 12, 19, 20, tzinfo=UTC), int(datetime(2026, 12, 20, 0, tzinfo=UTC).timestamp())
+    video = lambda mid, text, end=ends: {"id": mid, "content": text, "components": [{"components": [{"custom_id": f"tt:ok:{end}:{'a' * 24}"}, {"custom_id": f"tt:new:{end}"}]}]}
+    messages = [video("suyo", "🎄 Magic en Nets, con Goga Bitadze"), video("otro", "🎬 Trey Murphy"), video("de ayer", "Goga Bitadze", ends - 86400),
+                {"id": "ya publicado", "content": "Goga Bitadze", "components": []}]  # fmt: skip
+    said = []
+    monkeypatch.setenv("DISCORD_TIKTOK_CHANNEL", "7")
+    monkeypatch.setattr(tiktok.discord, "_bot", lambda method, path, body=None: said.append(body) or httpx.Response(200, json={}) if method == "POST"
+                        else httpx.Response(200, json=messages))  # fmt: skip
+    assert tiktok.warn_out(now) == 0
+    s.add(Injury(sport="nba", player_id=10, team_id=2, status="Out", comment="Rodilla", reported_at=now, source="espn"))
+    s.add(before := Game(id=3, sport="nba", league="nba", start_time=datetime(2026, 12, 19, 21), home_team_id=2, away_team_id=1, status="scheduled"))
+    s.commit()
+    assert tiktok.warn_out(now) == 0  # su equipo juega otro antes: la baja puede ser de ese
+    s.delete(before)
+    s.commit()
+    assert tiktok.warn_out(now) == 1 and tiktok.warn_out(now) == 0
+    assert "**Goga Bitadze es baja** en este partido (Rodilla)" in said[0]["content"] and said[0]["message_reference"]["message_id"] == "suyo"
 
 
 def test_real_formats_never_say_what_tiktok_forbids():

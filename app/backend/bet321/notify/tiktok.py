@@ -35,7 +35,7 @@ from bet321.notify.clips import (
     whole,
 )
 from bet321.notify.x_replies import SUMS, WORDS, goal, plain_name, short_name
-from bet321.tracking import _naive
+from bet321.tracking import OWNER, _naive
 
 log = logging.getLogger(__name__)
 
@@ -387,6 +387,33 @@ def send(now: datetime | None = None) -> int:
                        json={"ref": "main", "inputs": {"action": "make", "guion": json.dumps(guion, ensure_ascii=False)}}).raise_for_status()  # fmt: skip
         alerts._store(s, "TIKTOK", [f"tiktok:{madrid.date()}:{slot}:{name}:{'-'.join(map(str, players))}"])
     return int(guion is not None)
+
+
+def _open(channel: str) -> list[tuple[dict, int]]:
+    """Los vídeos del canal que aún se pueden publicar y hasta cuándo."""
+    r = discord._bot("GET", f"/channels/{channel}/messages?limit=100")
+    found = [(m, b.get("custom_id", "").split(":")) for m in (r.json() if r and r.is_success else []) for row in m.get("components", []) for b in row["components"]]
+    return [(m, int(k[2])) for m, k in found if k[:2] == ["tt", "ok"]]
+
+
+def warn_out(now: datetime | None = None) -> int:
+    """🚑 Un vídeo sin publicar habla de alguien que es baja en ese partido: se le dice al dueño, una vez por jugador."""
+    now, channel, sent = now or datetime.now(UTC), os.environ.get("DISCORD_TIKTOK_CHANNEL"), 0
+    if not channel or not (videos := [(m, end) for m, end in _open(channel) if end > now.timestamp()]):
+        return 0
+    with SessionLocal() as s:
+        told = set(s.scalars(select(AlertSent.key).where(AlertSent.key.like("tiktok-out:%"))))
+        for m, end in videos:
+            for player, comment in x_replies.out_at(s, _naive(datetime.fromtimestamp(end, UTC)), now):
+                key = f"tiktok-out:{m['id']}:{player.id}"
+                if key in told or plain_name(player.name) not in plain_name(m["content"]):
+                    continue
+                text = f"🚑 <@{OWNER}> **{player.name} es baja** en este partido{f' ({comment})' if comment else ''}. Mejor no publiques este vídeo."
+                r = discord._bot("POST", f"/channels/{channel}/messages", {"content": text, "message_reference": {"message_id": m["id"], "fail_if_not_exists": False}})
+                if r and r.is_success:
+                    alerts._store(s, "TIKTOK", [key])
+                    sent += 1
+    return sent
 
 
 def _spent(m: dict, now: datetime) -> bool:

@@ -284,17 +284,29 @@ def send(now: datetime | None = None) -> int:
         return sent
 
 
+def _sooner(now: datetime):
+    """Condición: el equipo de Player juega otro partido antes de Game."""
+    before = aliased(Game)
+    return select(before.id).where(
+        or_(before.home_team_id == Player.team_id, before.away_team_id == Player.team_id), before.status != "final",
+        before.start_time < Game.start_time, before.start_time > _naive(now - timedelta(hours=12))).exists()  # fmt: skip
+
+
+def out_at(s, start: datetime, now: datetime) -> list[tuple[Player, str | None]]:
+    """Las bajas seguras de los partidos de la NBA que empiezan justo a esa hora, con el comentario del parte. Se espera igual que en out_picks."""
+    return [tuple(r) for r in s.execute(
+        select(Player, Injury.comment).join(Injury, Injury.player_id == Player.id)
+        .join(Game, or_(Game.home_team_id == Player.team_id, Game.away_team_id == Player.team_id))
+        .where(Injury.status == "Out", Game.sport == "nba", Game.start_time == start, Game.start_time <= _naive(now + WITHIN), ~_sooner(now)))]  # fmt: skip
+
+
 def out_picks(s, now: datetime) -> list[tuple[PickLog, Game, Player]]:
     """Los picks sin empezar cuyo jugador es baja segura, los haya quitado ya la casa o no. Si su equipo juega otro partido antes,
     la baja es de ese (descansa hoy y juega mañana): se espera."""
-    before = aliased(Game)
-    sooner = select(before.id).where(
-        or_(before.home_team_id == Player.team_id, before.away_team_id == Player.team_id), before.status != "final",
-        before.start_time < Game.start_time, before.start_time > _naive(now - timedelta(hours=12))).exists()  # fmt: skip
     return [tuple(r) for r in s.execute(
         select(PickLog, Game, Player).join(Game, Game.id == PickLog.game_id).join(Player, Player.id == PickLog.player_id)
         .join(Injury, Injury.player_id == PickLog.player_id)
-        .where(Injury.status == "Out", PickLog.result.is_(None), Game.start_time > _naive(now), Game.start_time <= _naive(now + WITHIN), ~sooner))]  # fmt: skip
+        .where(Injury.status == "Out", PickLog.result.is_(None), Game.start_time > _naive(now), Game.start_time <= _naive(now + WITHIN), ~_sooner(now)))]  # fmt: skip
 
 
 def send_out(now: datetime | None = None) -> int:

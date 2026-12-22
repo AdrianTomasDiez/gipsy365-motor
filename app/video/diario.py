@@ -4,12 +4,15 @@
   python diario.py again     otra historia con los mismos datos (botón «Otro»; variable MESSAGE)
   python diario.py publish   publica el borrador (botón «Publicar»; variables POST y MESSAGE)
   python diario.py failed    avisa en Discord de que el vídeo no ha salido
+  python diario.py ready guiones/<slug>.json   desde el PC: deja en Discord, con su botón, un vídeo hecho a mano y ya montado (tiktok.py).
+                             El guion lleva además `about` (partido y nombres completos: el motor avisa si uno es baja), `start` y `tweet`
 
 Del motor llega un dosier con los datos (app/backend/bet321/notify/tiktok.py y dossier.py) y guionista.py lo convierte en una historia,
 o en nada si no la hay. Cada vídeo guarda su dosier, lo que se contó (`told`) y su borrador en tiktok-<mensaje de Discord>.json, en la release "db". «Otro» no borra nada: las versiones de un vídeo comparten `group`
 (el mensaje de la primera) y, al publicar una, se van las demás.
 """
-import json, os, re, subprocess, sys, time
+import json, os, re, subprocess, sys, time, wave
+from datetime import datetime
 from pathlib import Path
 
 import httpx
@@ -35,11 +38,11 @@ def messages() -> str:
     return f"/channels/{publicar.secret('DISCORD_TIKTOK_CHANNEL')}/messages"
 
 
-def buttons(start: int, post: str = "") -> list[dict]:
+def buttons(start: int, post: str = "", again: bool = True) -> list[dict]:
     """Los botones del mensaje; los atiende el Worker de Cloudflare, que no deja publicar con el partido empezado."""
     ok = {"type": 2, "style": 3, "label": "Publicar", "emoji": {"name": "✅"}, "custom_id": f"tt:ok:{start}:{post}"}
     new = {"type": 2, "style": 2, "label": "Otro", "emoji": {"name": "🔄"}, "custom_id": f"tt:new:{start}"}
-    return [{"type": 1, "components": [ok, new] if post else [new]}]
+    return [{"type": 1, "components": [ok, new] if post and again else [ok] if post else [new]}]
 
 
 def gh(*args: str) -> bool:
@@ -94,7 +97,30 @@ def restore(message: str, state: dict) -> None:
     """Devuelve los botones a un vídeo: el Worker los quita al pulsar y añade «⏳ …» al texto."""
     text = discord("GET", f"{messages()}/{message}").get("content", "").split("\n\n⏳")[0]
     if text:
-        discord("PATCH", f"{messages()}/{message}", {"content": text, "components": buttons(state["guion"]["start"], state["post"])})
+        discord("PATCH", f"{messages()}/{message}", {"content": text, "components": buttons(state["guion"]["start"], state["post"], "tweet" not in state)})
+
+
+def offer(path: Path, text: str, start: int, again: bool = True) -> tuple[str, str]:
+    """Un vídeo montado: borrador en Buffer y mensaje en Discord con su botón. Devuelve (mensaje, borrador)."""
+    slug, small = json.loads(path.read_text(encoding="utf-8"))["slug"], Path("out/para-discord.mp4")
+    with wave.open(f"out/voz-{slug}.wav") as w:
+        seconds = w.getnframes() / w.getframerate()  # el vídeo dura esto o algo menos
+    subprocess.run(["npx", "remotion", "ffmpeg", "-y", "-loglevel", "error", "-i", f"out/tiktok-{slug}.mp4", "-vf", "scale=720:-2", "-c:v", "libx264", "-b:v",
+                    f"{int(MAX_MB * 8000 / seconds) - 160}k", "-maxrate", f"{int(MAX_MB * 8000 / seconds) - 100}k", "-bufsize", "2M", "-c:a", "aac", "-b:a", "96k",
+                    str(small)], check=True, shell=tiktok.ON_PC)  # fmt: skip
+    post = publicar.draft(str(path))
+    return discord("POST", messages(), {"content": f"{text} Se puede publicar hasta <t:{start}:f>", "components": buttons(start, post, again)}, small)["id"], post
+
+
+def prepared(path: Path) -> str:
+    """Un vídeo hecho a mano. Sin «Otro», que no hay dosier del que sacar otra historia."""
+    guion = json.loads(path.read_text(encoding="utf-8"))
+    start = int(datetime.fromisoformat(guion["start"]).timestamp())
+    assert start > time.time(), "ese partido ya ha empezado"
+    quote = "\n".join(f"> {line}" for line in guion["tweet"].split("\n"))
+    message, post = offer(path, f"🎄 **{guion['title']}** · {guion['about']}\n{guion['caption']}\n\n**En X, con este texto:**\n{quote}\n-# Publícalo el día del partido; si lo haces antes, en X sale el texto de TikTok, porque ese dice «hoy». «Publicar» lo sube a TikTok y a X.", start, again=False)
+    save(message, {"guion": {"start": start, "about": guion["about"]}, "post": post, "x": True, "tweet": guion["tweet"]})
+    return message
 
 
 def make(guion: dict, group: str = "", number: int = 1, before: list[str] = ()) -> str:
@@ -114,16 +140,10 @@ def make(guion: dict, group: str = "", number: int = 1, before: list[str] = ()) 
             if attempt == 2:
                 raise
             time.sleep(25)  # el plan gratis da 3 audios por minuto
-    video, small = Path(f"out/tiktok-{ready['slug']}.mp4"), Path("out/para-discord.mp4")
-    seconds = json.loads(Path("src/tiktok/actual.json").read_text(encoding="utf-8"))["total"] / tiktok.FPS
-    subprocess.run(["npx", "remotion", "ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-vf", "scale=720:-2", "-c:v", "libx264", "-b:v",
-                    f"{int(MAX_MB * 8000 / seconds) - 160}k", "-maxrate", f"{int(MAX_MB * 8000 / seconds) - 100}k", "-bufsize", "2M", "-c:a", "aac", "-b:a", "96k",
-                    str(small)], check=True, shell=tiktok.ON_PC)  # fmt: skip
-    post = publicar.draft(str(SLUG))
-    sent = discord("POST", messages(), {"content": f"🎬 **{ready['title']}** · {guion['about']}{f' · versión {number}' if number > 1 else ''}\n{ready['caption']}\n\n"
-                                                   f"-# Míralo con sonido. «Otro» cuenta otra historia con los mismos datos y guarda esta; al publicar una, se borran las demás. «Publicar» lo sube a TikTok y a X. Se puede publicar hasta <t:{guion['start']}:f>", "components": buttons(guion["start"], post)}, small)  # fmt: skip
-    save(sent["id"], {"guion": guion, "post": post, "group": group or sent["id"], "number": number, "x": True, "told": " / ".join(b["text"] for b in ready["beats"])})
-    return sent["id"]
+    message, post = offer(SLUG, f"🎬 **{ready['title']}** · {guion['about']}{f' · versión {number}' if number > 1 else ''}\n{ready['caption']}\n\n"
+                                "-# Míralo con sonido. «Otro» cuenta otra historia con los mismos datos y guarda esta; al publicar una, se borran las demás. «Publicar» lo sube a TikTok y a X.", guion["start"])  # fmt: skip
+    save(message, {"guion": guion, "post": post, "group": group or message, "number": number, "x": True, "told": " / ".join(b["text"] for b in ready["beats"])})
+    return message
 
 
 def publish(post: str, message: str) -> None:
@@ -135,7 +155,8 @@ def publish(post: str, message: str) -> None:
         discord("PATCH", f"{messages()}/{message}", {"content": f"✅ **Publicado en TikTok:** {done['externalLink'] or 'lo verás en tu perfil'}", "components": []})
         if found.get(message, {}).get("x"):  # solo los vídeos cuyo mensaje ya decía que también salían en X
             try:
-                x = publicar.wait(publicar.to_x(post))
+                state = found[message]  # `tweet` dice «hoy»: solo vale el día del partido
+                x = publicar.to_x(post, state.get("tweet", "") if time.gmtime(state["guion"]["start"])[:3] == time.gmtime()[:3] else "")
                 note = f"✅ **Y en X:** {x['externalLink'] or 'lo verás en tu perfil'}" if x["status"] == "sent" else f"⚠️ En X no consta: {((x.get('error') or {}).get('message') or 'Buffer sigue en ello')[:300]}"
             except (Exception, SystemExit) as e:  # en TikTok ya está: que X no lo estropee
                 note = f"⚠️ En X no ha salido: {str(e)[:300]}"
@@ -154,6 +175,7 @@ if __name__ == "__main__":
     guionista.check()
     three = {"5": {"group": "5"}, "9": {"group": "5"}, "7": {}, "12": {"group": "5"}}
     assert versions(three, "9") == versions(three, "5") == ["5", "9", "12"] and versions(three, "7") == ["7"]
+    assert [len(buttons(1, *a)[0]["components"]) for a in (("p",), ("p", False), ("",))] == [2, 1, 1]
     action = sys.argv[1]
     message = os.environ.get("MESSAGE", "")
     assert not message or message.isdigit(), "mensaje raro"
@@ -172,6 +194,9 @@ if __name__ == "__main__":
             discord("DELETE", f"{messages()}/{new}")
     elif action == "publish":
         publish(os.environ["POST"], message)
+    elif action == "ready":
+        os.environ.setdefault("GH_REPO", "AdrianTomasDiez/gipsy365-motor")  # la ficha va donde la busca el botón
+        print(prepared(Path(sys.argv[2])))
     elif action == "failed":
         old = load(message) if message else {}
         if old:  # el vídeo sigue ahí: se le devuelven los botones para probar otra vez

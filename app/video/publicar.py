@@ -3,10 +3,8 @@
 Uso, desde app/video:
   python publicar.py guiones/<slug>.json   sube out/tiktok-<slug>.mp4 con el texto `caption` del guion y lo deja en BORRADOR
   python publicar.py --ya <id>             publica ese borrador. Solo cuando el dueño ha visto el vídeo y ha dicho que sí
-  python publicar.py --hora guiones/<slug>.json   lo deja programado en TikTok y en X a la hora `at` del guion, en X con su texto `tweet`. También solo con su sí
 """
 import base64, json, os, re, sys, time, urllib.error, urllib.request
-from datetime import UTC, datetime
 from pathlib import Path
 
 POST = "... on PostActionSuccess { post { id status } } ... on MutationError { message }"
@@ -46,7 +44,7 @@ def channel(service: str) -> tuple[str, dict]:
     return org, next((c for c in channels if c["service"] == service and not c["isDisconnected"]), None) or sys.exit(f"{service} no está conectado en Buffer")
 
 
-def draft(path: str, **extra) -> str:
+def draft(path: str) -> str:
     guion = json.loads(Path(path).read_text(encoding="utf-8"))
     caption, video = guion["caption"], Path(f"out/tiktok-{guion['slug']}.mp4")
     if bad := BANNED.search(caption):
@@ -60,8 +58,8 @@ def draft(path: str, **extra) -> str:
     post = gql("mutation($i: CreatePostInput!) { createPost(input: $i) { " + POST + " } }", i={
         "channelId": tiktok["id"], "text": caption, "schedulingType": "automatic", "mode": "addToQueue", "saveToDraft": True,
         "assets": [{"video": {"id": asset["id"]}}],
-        "metadata": {"tiktok": {"isAiGenerated": True, "isBrandOrganic": True}}, **extra})["createPost"]["post"]
-    print(f"Guardado en @{tiktok['name']}: {post['id']} ({post['status']}) | vídeo {asset.get('video')}")
+        "metadata": {"tiktok": {"isAiGenerated": True, "isBrandOrganic": True}}})["createPost"]["post"]
+    print(f"Borrador en @{tiktok['name']}: {post['id']} ({post['status']}) | vídeo {asset.get('video')}")
     return post["id"]
 
 
@@ -76,26 +74,15 @@ def publish(post_id: str) -> dict:
     return wait(post_id)
 
 
-def to_x(post_id: str, tweet: str = "", **extra) -> str:
+def to_x(post_id: str, tweet: str = "") -> dict:
     """Publica en X el mismo vídeo que en TikTok, con `tweet` o con su mismo texto y dos hashtags como mucho."""
     post = gql("query($i: PostInput!) { post(input: $i) { text assets { id } } }", i={"id": post_id})["post"]
     tags = re.findall(r"#\w+", post["text"])
     text = " ".join([re.sub(r"\s*#\w+", "", post["text"]).strip(), *tags[:2]])
     made = gql("mutation($i: CreatePostInput!) { createPost(input: $i) { " + POST + " } }", i={
         "channelId": channel("twitter")[1]["id"], "text": tweet or text, "schedulingType": "automatic", "mode": "shareNow",
-        "assets": [{"video": {"id": post["assets"][0]["id"]}}], "metadata": {"twitter": {"isAiGenerated": True}}, **extra})  # fmt: skip
-    return made["createPost"]["post"]["id"]
-
-
-def schedule(path: str, **extra) -> list[str]:
-    """Programa el vídeo en TikTok y en X. Si luego hay que quitarlo (una baja), se borra desde Buffer."""
-    guion = json.loads(Path(path).read_text(encoding="utf-8"))
-    due = datetime.fromisoformat(guion["at"]).astimezone(UTC)
-    if due < datetime.now(UTC):
-        sys.exit(f"Ya han pasado las {guion['at']}")
-    when = {"mode": "customScheduled", "dueAt": f"{due:%Y-%m-%dT%H:%M:%S.000Z}", "saveToDraft": False, **extra}
-    post = draft(path, **when)
-    return [post, to_x(post, guion["tweet"], **when)]
+        "assets": [{"video": {"id": post["assets"][0]["id"]}}], "metadata": {"twitter": {"isAiGenerated": True}}})  # fmt: skip
+    return wait(made["createPost"]["post"]["id"])
 
 
 def wait(post_id: str) -> dict:
@@ -111,4 +98,4 @@ def wait(post_id: str) -> dict:
 
 if __name__ == "__main__":
     assert BANNED.search("Pick gratis") and not BANNED.search("Predicción: ¿pasa de 10 o no? #NBA")
-    {"--ya": publish, "--hora": schedule}[sys.argv[1]](sys.argv[2]) if sys.argv[1].startswith("--") else draft(sys.argv[1])
+    publish(sys.argv[2]) if sys.argv[1] == "--ya" else draft(sys.argv[1])
