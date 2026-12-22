@@ -125,24 +125,22 @@ def test_create_sends_one_thread_with_its_images(monkeypatch):
     assert [t["text"] for t in i["metadata"]["twitter"]["thread"]] == ["uno", "dos"]
 
 
-def test_void_quotes_our_tweet_and_if_x_refuses_it_goes_alone(monkeypatch):
+def test_void_quotes_our_tweet_only_if_it_is_still_there(monkeypatch):
+    assert not buffer.void("Jabari Smith Jr.", "no juega")  # sin clave
     monkeypatch.setenv("BUFFER_API_KEY", "clave")
     x = "https://x.com/1/status/"
-    monkeypatch.setattr(buffer, "_last", lambda: [
-        {"text": "📊 Resumen: Jabari Smith Jr. ✅", "externalLink": x + "3"}, {"text": "🔥 Jabari Smith Jr. ha llegado\n\n🎯 Pick: más", "externalLink": x + "2"},
-        {"text": "🎯 Nikola Vucevic, menos", "externalLink": x + "1"}])  # fmt: skip
-    sent, fail = [], []
-
-    def send(thread, **extra):
-        sent.append((thread[0][0], extra.get("metadata", {}).get("twitter", {}).get("retweet", {}).get("id")))
-        if fail:
-            raise fail.pop()
-
-    monkeypatch.setattr(buffer, "_send", send)
-    assert buffer.void("Jabari Smith Jr.", "no juega") and buffer.void("Nikola Vučević", "tampoco") and buffer.void("Otro", "nada")
-    assert sent == [("no juega", "2"), ("tampoco", "1"), ("nada", None)]
-    sent.clear()
-    fail.append(RuntimeError("X no lo ha aceptado"))
-    assert buffer.void("Jabari Smith Jr.", "no juega") and [i for _, i in sent] == ["2", None]  # sin cita
-    fail.append(OSError("sin red"))  # no se sabe si salió: no se repite
-    assert not buffer.void("Jabari Smith Jr.", "no juega") and len(sent) == 3
+    monkeypatch.setattr(buffer, "_last", lambda: [{"text": "📊 Resumen: Jabari Smith Jr. ✅", "externalLink": x + "3"},
+                                                  {"text": "Lo de Smith esta semana", "externalLink": x + "2"}, {"text": "Vučević, otra vez", "externalLink": x + "1"},
+                                                  {"text": "Dru Smith vuelve a casa", "externalLink": x + "0"}])  # fmt: skip
+    sent, status = [], [200]
+    monkeypatch.setattr(buffer.httpx, "get", lambda url, params, **k: SimpleNamespace(status_code=status[0]))
+    monkeypatch.setattr(buffer, "_send", lambda thread, metadata: sent.append((thread[0][0], metadata["twitter"]["retweet"]["id"])))
+    assert buffer.void("Jabari Smith Jr.", "no juega") and buffer.void("Nikola Vučević", "tampoco")
+    assert sent == [("no juega", "2"), ("tampoco", "1")]
+    assert buffer.void("Dru Smith", "este sí") and sent.pop() == ("este sí", "0")  # hay otro Smith más nuevo
+    assert not buffer.void("Otro", "nada")  # no lo encuentra: que se entere el dueño
+    status[0] = 404  # borrado: no hay nada que corregir
+    assert buffer.void("Jabari Smith Jr.", "no juega") and len(sent) == 2
+    status[0] = 200
+    monkeypatch.setattr(buffer, "_send", lambda *a, **k: 1 / 0)
+    assert not buffer.void("Jabari Smith Jr.", "no juega")

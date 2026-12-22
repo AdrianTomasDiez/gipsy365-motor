@@ -291,7 +291,8 @@ def send_out(now: datetime | None = None) -> int:
             if lg.id not in tweeted:
                 continue
             who, when = plain_name(player.name), when_of(game)
-            text = f"🚑 Al final {who} no juega {when}, así que el pick de {pick_words(lg.stat, lg.side, lg.line)} queda anulado."
+            text = (f"Al final {who} no juega {when}, así que este no cuenta", f"Pues {who} es baja {when}. Este pick queda anulado",
+                    f"Cambio de planes, {who} no juega {when}. Este lo quitamos")[lg.id % 3]  # fmt: skip
             mid = "x" if buffer.void(player.name, text) else url and discord.send_tweet(
                 url, f"⚠️ **{player.name} no juega {when}** y el bot no ha podido decirlo en X. Contesta tú a su tuit:\n```\n{text}\n```", [],
                 [("Ver el tuit", f"from:Gipsy365 {who.split()[-1]}")])  # fmt: skip

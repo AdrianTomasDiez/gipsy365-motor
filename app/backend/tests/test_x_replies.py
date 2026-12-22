@@ -188,7 +188,7 @@ def test_tweeted_player_out_is_told_once_on_x_and_not_picked_again(monkeypatch):
         s.commit()
     assert x_replies.send_out(NOW + timedelta(hours=8)) == 0  # ya ha empezado
     assert x_replies.send_out(NOW) == 1 and x_replies.send_out(NOW) == 0
-    assert said == ["🚑 Al final Mild no juega esta noche, así que el pick de más de 19,5 puntos queda anulado."]
+    assert said == ["Pues Mild es baja esta noche. Este pick queda anulado"]
     body, _, searches = sent[0]  # no ha salido en X: aviso para ponerlo a mano
     assert said[0] in body and searches == [("Ver el tuit", "from:Gipsy365 Mild")]
     with SessionLocal() as s:

@@ -30,6 +30,7 @@ log = logging.getLogger(__name__)
 API, UPLOADS = "https://api.buffer.com", "https://uploads.buffer.com/uploads"
 ORG, X_CHANNEL = "6b258ac0ab2e8fa577fab6d7", "6b258b54b77058c04015b208"  # no son secretos; cambian si se vuelve a conectar X
 LATE = timedelta(hours=2)  # si a su hora aún no hay nada que contar, se espera hasta 2 h
+OEMBED = "https://publish.x.com/oembed"
 X_IMAGES = 4  # las que deja X por tuit
 # lo de antes lleva el día o el jugador: X rechaza dos tuits con el mismo texto
 LINKS = f":\n🌐 {telegram.WEB_URL}\n📲 https://t.me/Gipsy365\n\n+18 · Juega con responsabilidad"
@@ -87,19 +88,18 @@ def _send(thread: list, **extra) -> None:
 
 
 def void(name: str, text: str) -> bool:
-    """Dice en X que un jugador que ya tuiteamos no juega, citando su tuit; si no se puede citar, en un tuit suelto. False: no ha salido."""
+    """Dice en X que un jugador que ya tuiteamos no juega, citando su tuit. Si ese tuit ya está borrado no dice nada (True): suelto no
+    se entendería. False: no ha salido."""
     if not os.environ.get("BUFFER_API_KEY"):
         return False
     try:
-        names = {name, x_replies.plain_name(name)}
-        link = next((t["externalLink"] for t in _last() if "🎯" in t["text"] and any(n in t["text"] for n in names)), None)
-        if link:
-            try:
-                _send([(text, [])], metadata={"twitter": {"retweet": {"id": link.rsplit("/", 1)[1], "comment": text}}})
-                return True
-            except RuntimeError:  # lo ha rechazado Buffer o X, así que no ha salido
-                log.exception("Quote failed")
-        _send([(text, [])])
+        full, plain = x_replies.plain_name(name), lambda t: x_replies.plain_name(t["text"])
+        tweets = sorted(_last(), key=lambda t: full not in plain(t))  # delante, los que llevan el nombre entero: hay apellidos repetidos
+        link = next(t["externalLink"] for t in tweets if full.split()[-1] in plain(t) and not t["text"].startswith("📊"))  # 📊: el resumen
+        tweet = link.rsplit("/", 1)[1]
+        # Buffer sigue listando los borrados; esto es de X, gratis y sin clave
+        if httpx.get(OEMBED, params={"url": f"https://x.com/Gipsy365/status/{tweet}"}, follow_redirects=True, timeout=30).status_code != 404:
+            _send([(text, [])], metadata={"twitter": {"retweet": {"id": tweet, "comment": text}}})
         return True
     except Exception:
         log.exception("Void tweet failed")
