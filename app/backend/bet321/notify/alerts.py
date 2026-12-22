@@ -35,7 +35,8 @@ MAX_PER_CHANNEL = 10
 MADRID = ZoneInfo("Europe/Madrid")
 CHANNELS = {"nba": "NBA_VALUE", "football": "FOOTBALL_VALUE"}
 VALUE_ALERTS = False  # 13/12/2026: el usuario borró los canales de value (no los apostaba); True para volver a enviarlos
-PICK_CHANNELS = {"nba": "PICKS_NBA", "football": "PICKS_FOOTBALL"}
+SUREBET_ALERTS = False  # 22/12/2026: el usuario borró #surebets y los canales de fútbol; True para volver a enviarlas
+PICK_CHANNELS = {"nba": "PICKS_NBA"}  # un deporte que no está aquí no publica picks (ni VIP ni Telegram)
 # tope de los picks por jornada (ver matchday) sumando NBA y fútbol, en unidades (1 u = 1 % de la banca): hasta el 10 %
 # de la banca; por encima, hasta el 20 %, solo los muy buenos, para no dejar pasar uno así que salga por la tarde (01/12)
 # 07/12: con 1 u fija, 10 u = 10 picks por jornada (los 10 mejores de la simulación ganaron +10,5 %). Sin la
@@ -87,11 +88,11 @@ def _candidates(session, out: defaultdict) -> dict:
             continue
         out[CHANNELS[bet["game"]["sport"]]].append((_key("value", bet, bet["side"], bet["bookmaker"]), bet["ev"], bet))
     for pick in find_picks(session):  # uno por jugador y partido: otra línea del mismo jugador no se repite
-        if _vip_ev(pick) < PICK_MIN_EV:
+        if pick["game"]["sport"] not in PICK_CHANNELS or _vip_ev(pick) < PICK_MIN_EV:
             continue
         key = f"pick:{pick['game']['id']}:{pick['player']['id'] if pick['player'] else 'team'}"
         out[PICK_CHANNELS[pick["game"]["sport"]]].append((key, rank(pick), pick))
-    for arb in list_arbitrage(session):
+    for arb in list_arbitrage(session) if SUREBET_ALERTS else []:
         if arb["profit"] >= SUREBET_MIN_PROFIT and all(leg["bookmaker"] in SPANISH_BOOKS for leg in arb["legs"]):
             out["SUREBETS"].append((_key("surebet", arb), arb["profit"], arb))
     return out
@@ -1208,7 +1209,7 @@ def clean_channels(now: datetime | None = None) -> int:
                 gone += 1
         s.commit()
     # ⭐ estrella: respaldo por si una se queda colgada (lo normal es que la borre la estrella siguiente)
-    retention = [*((channel, ALERT_DAYS) for channel in ("SUREBETS", *(CHANNELS.values() if VALUE_ALERTS else ()),
+    retention = [*((channel, ALERT_DAYS) for channel in (*(["SUREBETS"] if SUREBET_ALERTS else []), *(CHANNELS.values() if VALUE_ALERTS else ()),
                                                          *(c for c in ("STAR_NBA", "STAR_FOOTBALL") if os.environ.get(f"DISCORD_WEBHOOK_{c}")))),
                  *((who["channel"], BALANCE_DAYS) for who in tracking.BETTORS.values())]  # fmt: skip
     removed = [mid for channel, days in retention for mid in _clean_old(channel, now, days)]

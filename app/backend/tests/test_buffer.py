@@ -114,7 +114,7 @@ def test_summary_waits_for_the_night_to_end_and_says_what_was_not_tweeted(sessio
                      ("history:18/12:99", "buffer:racha:10:2026-12-17", "buffer:racha:10:2026-12-17:2", "buffer:racha:11:2026-12-17:5")])  # fmt: skip
     session.commit()
     assert buffer.publish(TEN) == 1
-    rest = "\n\n✅ 5\n\n👀 Aquí viste 2. Había 6 gratis más en la web y en Telegram\n\n#NBA #apuestas"
+    rest = "\n\n✅ 5\n\n👀 Aquí viste 2. Había 6 gratis más en gipsy365.com y en Telegram\n\n#NBA #apuestas"
     assert out["threads"][0] == [("Un rebote. Nos faltó un rebote." + rest, [("resumen.png", b"P")])]
     monkeypatch.setattr(writer, "opening", lambda *a: "")
     with buffer.SessionLocal() as s:

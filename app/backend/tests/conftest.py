@@ -47,10 +47,11 @@ def _bank_100(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _value_alerts_on(monkeypatch):
-    # los avisos de value están apagados desde el 13/12/2026, pero su código se sigue probando por si se vuelven a encender
+    # los avisos de value están apagados desde el 13/12/2026 y los de surebets desde el 22/12, pero su código se sigue probando por si se vuelven a encender
     from bet321.notify import alerts
 
     monkeypatch.setattr(alerts, "VALUE_ALERTS", True)
+    monkeypatch.setattr(alerts, "SUREBET_ALERTS", True)
 
 
 @pytest.fixture(autouse=True)

@@ -128,9 +128,9 @@ def summary(s, now: datetime):
     seen = sum(lg.id in here for lg in free)
     text, _, tags = text.partition("\n\n#")
     if seen and len(free) > seen:
-        text += f"\n\n👀 Aquí viste {seen}. Había {len(free) - seen} gratis más en la web y en Telegram"
+        text += f"\n\n👀 Aquí viste {seen}. Había {len(free) - seen} gratis más en gipsy365.com y en Telegram"  # enlace: desde el 22/12 la cuenta es Premium y X no lo hunde
     title, _, numbers = (f"{text}\n\n#{tags}" if tags else text).partition("\n\n")
-    first = _opening(lambda: night_facts(s, done), discord.TWEET_MAX - discord.tweet_len(numbers) - 2, task=writer.NIGHT)
+    first = _opening(lambda: night_facts(s, done), discord.TWEET_MAX - discord.tweet_len(numbers) - 13, task=writer.NIGHT)  # 2 del salto y 11 del enlace: X lo cuenta como 23 letras
     return [(f"{first or title}\n\n{numbers}", images[:1])], []  # la segunda es el calendario: va aparte, en recap
 
 

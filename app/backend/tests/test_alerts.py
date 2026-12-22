@@ -274,6 +274,12 @@ def _picks(n, start=1):
     return out
 
 
+def test_football_picks_are_not_published_anywhere(feed, session):
+    feed["picks"] = _picks(2)
+    feed["picks"][1]["game"]["sport"] = "football"
+    assert [(channel, len(rows)) for channel, rows in alerts.candidates(session).items()] == [("PICKS_NBA", 1)]
+
+
 def test_picks_go_to_their_channel_with_card_stake_and_daily_limit(feed, posts, session, monkeypatch):
     monkeypatch.setattr(alerts, "UNITS_PER_DAY", 10.0)  # la mecánica del tope, con el de antes
     monkeypatch.setattr(alerts, "STRONG_UNITS_PER_DAY", 10.0)

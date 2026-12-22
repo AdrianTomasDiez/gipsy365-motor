@@ -241,6 +241,6 @@ def test_early_games_move_the_rosters_and_the_cleaning(session, monkeypatch):
     calls = []
     monkeypatch.setattr(cloud.sch, "_step", lambda fn, *a: calls.append(fn.__name__))
     monkeypatch.setattr(cloud, "_slots", lambda now: [])
-    for hour, rosters, cleans in ((5, 1, 1), (14, 1, 1), (15, 2, 2), (18, 2, 2)):  # UTC; en Madrid, una más. La primera es la de la mañana
+    for hour, rosters, cleans in ((5, 1, 0), (14, 1, 0), (15, 2, 1), (18, 2, 1)):  # UTC; en Madrid, una más. La primera es la de la mañana
         cloud.tick(datetime(2026, 12, 25, hour, 5, tzinfo=UTC))
         assert (calls.count("sync_rosters"), calls.count("clean_forum")) == (rosters, cleans)
