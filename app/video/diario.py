@@ -4,7 +4,7 @@
   python diario.py again     otra historia con los mismos datos (botón «Otro»; variable MESSAGE)
   python diario.py publish   publica el borrador (botón «Publicar»; variables POST y MESSAGE)
   python diario.py failed    avisa en Discord de que el vídeo no ha salido
-  python diario.py ready guiones/<slug>.json   desde el PC: deja en Discord, con su botón, un vídeo hecho a mano y ya montado (tiktok.py).
+  python diario.py ready guiones/<slug>.json [mensaje de la versión anterior]   desde el PC: deja en Discord, con su botón, un vídeo hecho a mano y ya montado (tiktok.py).
                              El guion lleva además `about` (partido y nombres completos: el motor avisa si uno es baja), `start` y `tweet`
 
 Del motor llega un dosier con los datos (app/backend/bet321/notify/tiktok.py y dossier.py) y guionista.py lo convierte en una historia,
@@ -113,14 +113,14 @@ def offer(path: Path, text: str, start: int, again: bool = True) -> tuple[str, s
     return discord("POST", messages(), {"content": f"{text} Se puede publicar hasta <t:{start}:f>", "components": buttons(start, post, again)}, small)["id"], post
 
 
-def prepared(path: Path) -> str:
-    """Un vídeo hecho a mano. Sin «Otro», que no hay dosier del que sacar otra historia."""
+def prepared(path: Path, group: str = "") -> str:
+    """Un vídeo hecho a mano. Sin «Otro», que no hay dosier del que sacar otra historia. `group`: el mensaje de la versión a la que sustituye."""
     guion = json.loads(path.read_text(encoding="utf-8"))
     start = int(datetime.fromisoformat(guion["start"]).timestamp())
     assert start > time.time(), "ese partido ya ha empezado"
     quote = "\n".join(f"> {line}" for line in guion["tweet"].split("\n"))
     message, post = offer(path, f"🎄 **{guion['title']}** · {guion['about']}\n{guion['caption']}\n\n**En X, con este texto:**\n{quote}\n-# Publícalo el día del partido; si lo haces antes, en X sale el texto de TikTok, porque ese dice «hoy». «Publicar» lo sube a TikTok y a X.", start, again=False)
-    save(message, {"guion": {"start": start, "about": guion["about"]}, "post": post, "x": True, "tweet": guion["tweet"]})
+    save(message, {"guion": {"start": start, "about": guion["about"]}, "post": post, "x": True, "tweet": guion["tweet"], "group": group or message})
     return message
 
 
@@ -197,7 +197,7 @@ if __name__ == "__main__":
         publish(os.environ["POST"], message)
     elif action == "ready":
         os.environ.setdefault("GH_REPO", "AdrianTomasDiez/gipsy365-motor")  # la ficha va donde la busca el botón
-        print(prepared(Path(sys.argv[2])))
+        print(prepared(Path(sys.argv[2]), *sys.argv[3:]))
     elif action == "failed":
         old = load(message) if message else {}
         if old:  # el vídeo sigue ahí: se le devuelven los botones para probar otra vez

@@ -17,6 +17,7 @@ from publicar import secret
 
 VOICE, MODELS, FPS = "es-es-training-9", ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"), 30  # el primero actúa; el lite lee más plano
 ON_PC = os.name == "nt"
+PACE, PUSH = 17.5, 1.3  # letras por segundo, pausas incluidas, y lo más que se acelera una toma: más ya suena a ardilla
 WHISPER = "C:/MoneyPrinterTurbo/.venv/Scripts/python.exe" if ON_PC else sys.executable  # ese programa ya trae faster-whisper
 LISTEN = """import json, sys
 from faster_whisper import WhisperModel
@@ -36,7 +37,7 @@ def record(guion: dict, out: Path) -> None:
             turns[-1][1] += " " + text
     body = {"response_format": {"type": "audio"}, "generation_config": {"speech_config": [{"voice": VOICE}]},
             "input": [{"type": "user_input", "content": [
-                {"type": "text", "text": t, "annotations": [{"type": "speech_metadata", "style": s}]} for s, t in turns]}]}
+                {"type": "text", "text": t, "annotations": [{"type": "speech_metadata", "style": f"muy rápido, {s}".rstrip(", ")}]} for s, t in turns]}]}
     for model in MODELS:  # cada uno tiene su tope gratis de audios al día
         req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions", json.dumps({"model": model} | body).encode(),
                                      {"x-goog-api-key": secret("GEMINI_API_KEY"), "Content-Type": "application/json"})
@@ -62,7 +63,7 @@ def polish(pcm: array.array, rate: int) -> array.array:
         j = i
         while j < len(level) and level[j] < 350:
             j += 1
-        keep += range(i, j) if j - i <= 24 else [*range(i, i + 12), *range(j - 12, j)]  # pausas de 0,48 s como mucho
+        keep += range(i, j) if j - i <= 14 else [*range(i, i + 7), *range(j - 7, j)]  # pausas de 0,28 s como mucho
         keep += [j] if j < len(level) else []
         i = j + 1
     spoken = [v for v in level if v >= 350] or [4000]
@@ -75,6 +76,22 @@ def polish(pcm: array.array, rate: int) -> array.array:
         out.extend(max(-32000, min(32000, round(v * (gain + (goal - gain) * x / n)))) for x, v in enumerate(pcm[k * n:(k + 1) * n]))
         gain = goal
     return out
+
+
+def push(letters: int, seconds: float) -> float:
+    """Cuánto hay que acelerar la toma: cada una sale a su aire, y las lentas duermen."""
+    return min(PUSH, max(1.0, PACE * seconds / letters)) if letters else 1.0
+
+
+def faster(pcm: array.array, rate: int, speed: float) -> array.array:
+    """Más rápido, con la misma voz: atempo no la agudiza."""
+    if speed < 1.02:
+        return pcm
+    write_wav(pcm, rate)
+    subprocess.run(["npx", "remotion", "ffmpeg", "-y", "-loglevel", "error", "-i", "public/voz.wav", "-filter:a", f"atempo={speed:.3f}", "-c:a", "pcm_s16le", "out/rapida.wav"], check=True, shell=ON_PC)
+    with wave.open("out/rapida.wav") as w:
+        assert w.getframerate() == rate and w.getnchannels() == 1
+        return array.array("h", w.readframes(w.getnframes()))
 
 
 def louder(pcm: array.array) -> array.array:
@@ -146,7 +163,7 @@ def write_wav(pcm: array.array, rate: int) -> None:
 
 def main(path: str, only_voice: bool = False) -> None:
     guion = json.loads(Path(path).read_text(encoding="utf-8"))
-    sounds = {f"music/{guion.get('song', 'piano')}-suave.ogg"} | {f"sfx/{s}.wav" for b in guion["beats"] for s in b.get("sfx", [])}
+    sounds = {f"music/{guion.get('song', 'trap')}-suave.ogg"} | {f"sfx/{s}.wav" for b in guion["beats"] for s in b.get("sfx", [])}
     if lost := [s for s in sounds if not Path("public", s).exists()]:  # antes de gastar una toma de voz
         sys.exit(f"faltan sonidos: {', '.join(lost)}")
     take = Path(f"out/voz-{guion['slug']}.wav")
@@ -159,6 +176,10 @@ def main(path: str, only_voice: bool = False) -> None:
         assert w.getnchannels() == 1 and w.getsampwidth() == 2
         rate, pcm = w.getframerate(), array.array("h", w.readframes(w.getnframes()))
     pcm = polish(pcm, rate)
+    letters = len(norm(re.sub(r"<[^>]+>", "", " ".join(b["text"] for b in guion["beats"]))))
+    speed = push(letters, len(pcm) / rate)
+    print(f"voz: {letters * rate / len(pcm):.1f} letras por segundo, acelerada x{speed:.2f}")
+    pcm = faster(pcm, rate, speed)
     write_wav(pcm, rate)
     r = subprocess.run([WHISPER, "-c", LISTEN, "public/voz.wav"], capture_output=True, text=True, env={**os.environ} | ({"HF_HUB_OFFLINE": "1"} if ON_PC else {}))
     if r.returncode:
@@ -211,5 +232,6 @@ if __name__ == "__main__":
         assert held.tolist() == (word + hush + [0] * 10 + word + hush + word if right == 1 else word + hush + word + hush + [0] * 10 + word), early
     said = polish(array.array("h", [1000, -1000] * 1000 + [8000, -8000] * 1000), 1000)  # tras el pulido, el grito sigue muy por encima del susurro
     assert max(said[3000:]) > 3 * max(said[:1000])
+    assert push(175, 10) == 1 and push(140, 10) == 1.25 and push(100, 10) == PUSH and push(300, 10) == 1
     assert list(louder(array.array("h", [1000, -1000, 32000])))[:2] == [1500, -1500] and max(louder(array.array("h", [32000]))) < 25501
     main(sys.argv[1], "--voz" in sys.argv)

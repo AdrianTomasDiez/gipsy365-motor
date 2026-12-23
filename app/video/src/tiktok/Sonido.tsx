@@ -1,5 +1,5 @@
 // Todo lo que suena además de la voz, que es la que manda: una sola canción, la misma de principio a fin y muy por debajo, y unos pocos efectos.
-// La canción está grabada en dos capas que van a la vez (public/music/<canción>-suave y -llena): el instrumento solo y la misma pieza con todo.
+// La canción está grabada en dos capas que van a la vez (public/music/<canción>-suave y -llena): la base con ritmo y la misma pieza con todo.
 // `power` dice cuánta hay en cada escena; se pasa de una a otra poco a poco, así que sube y baja con la historia sin cambiar nunca de canción.
 import React from 'react'
 import { Html5Audio, Sequence, staticFile } from 'remotion'
@@ -7,7 +7,7 @@ import type { Partido } from './types'
 
 void React
 export const HEART = 22 // fotogramas entre latidos: la imagen late a la vez (Last, en Escenas.tsx)
-const BED = 0.1 // con las pistas de musica.py queda entre 24 (suave) y 19 dB (con todo) por debajo de la voz: acompaña y no distrae
+const BED = 0.13 // con las pistas de musica.py queda entre 22 (suave) y 17 dB (con todo) por debajo de la voz: se nota el ritmo y no la tapa
 const RISE = 1 / 45 // fotogramas que tarda en subir un punto; en bajar, algo menos
 const FALL = 1 / 28
 
@@ -75,7 +75,7 @@ export const Sonido = ({ p }: { p: Partido }) => {
     <>
       <Html5Audio src={staticFile('voz.wav')} />
       {[false, true].map((full) => (
-        <Html5Audio key={String(full)} src={staticFile(`music/${p.song ?? 'piano'}-${full ? 'llena' : 'suave'}.ogg`)} loop loopVolumeCurveBehavior="extend" volume={layer(full)} />
+        <Html5Audio key={String(full)} src={staticFile(`music/${p.song ?? 'trap'}-${full ? 'llena' : 'suave'}.ogg`)} loop loopVolumeCurveBehavior="extend" volume={layer(full)} />
       ))}
       {p.beats.flatMap((b, n) =>
         hits(p, n).map(([at, name, volume, rate], i) => (

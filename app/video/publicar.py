@@ -88,7 +88,7 @@ def to_x(post_id: str, tweet: str = "") -> dict:
 
 def wait(post_id: str) -> dict:
     """Hasta que la red lo acepta o lo rechaza."""
-    for _ in range(20):
+    for _ in range(50):  # 5 minutos: el 23/12/2026 TikTok tardó más de dos y se dio por fallido
         time.sleep(6)
         p = gql("query($i: PostInput!) { post(input: $i) { status externalLink error { message } } }", i={"id": post_id})["post"]
         if p["status"] in ("sent", "error"):
