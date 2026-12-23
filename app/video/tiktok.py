@@ -6,7 +6,7 @@ Uso, desde app/video:  python tiktok.py guiones/<slug>.json [--voz]   →  out/t
    Si ya existe no se repite; para otra toma, bórrala. Con --voz se queda aquí, para escucharla antes de montar.
 2. Whisper, en el PC, dice cuándo suena cada palabra; con eso se colocan escenas y subtítulos (src/tiktok/actual.json).
 3. Remotion pinta el vídeo con la voz, la música y los efectos (src/tiktok/Sonido.tsx).
-En el guion, `song` es la canción de fondo (public/music, hecha con musica.py), una para todo el vídeo; `power`, cuánta hay desde esa escena, y `sfx`,
+En el guion, `song` es la canción de fondo (public/music, hecha con musica.py), una para todo el vídeo; `power`: 0 la calla en esa escena, y `sfx`,
 efectos sueltos (public/sfx, hechos con sfx.py). `style` es el tono desde esa escena: en español, corto y con pocos cambios, que si no suena forzado. Dentro de
 `text` valen etiquetas de voz como <scream> o <exhales>, que no salen escritas. `say`: los nombres que la voz lee mal.
 """
@@ -163,7 +163,7 @@ def write_wav(pcm: array.array, rate: int) -> None:
 
 def main(path: str, only_voice: bool = False) -> None:
     guion = json.loads(Path(path).read_text(encoding="utf-8"))
-    sounds = {f"music/{guion.get('song', 'trap')}-suave.ogg"} | {f"sfx/{s}.wav" for b in guion["beats"] for s in b.get("sfx", [])}
+    sounds = {f"music/{guion.get('song', 'scooter')}.ogg"} | {f"sfx/{s}.wav" for b in guion["beats"] for s in b.get("sfx", [])}
     if lost := [s for s in sounds if not Path("public", s).exists()]:  # antes de gastar una toma de voz
         sys.exit(f"faltan sonidos: {', '.join(lost)}")
     take = Path(f"out/voz-{guion['slug']}.wav")

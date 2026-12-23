@@ -25,9 +25,9 @@ export type Side = { team: string; pts: number; rec: string }
 export type Who = { name: string; team: string; num: number | string; pose?: 'stand' | 'cheer' | 'shoot' | 'shrug' | 'sad' | 'reach'; value?: number | string; label?: string; out?: boolean; hidden?: boolean; skin?: string; nick?: string }
 export type Set = 'rays' | 'court' | 'news' | 'dark' | 'quiz' | 'snow'
 // style: cómo lo dice la voz desde esa escena en adelante; hold: segundos de silencio detrás, para la tensión
-// power: cuánta música hay desde esa escena, 0 (silencio), 1 (la base sola), 2 o 3 (con todo). Es la misma canción todo el vídeo: solo sube y baja
+// power: 0 si en esa escena se calla la música (el tiro decisivo)
 // sfx: sonidos de public/sfx que arrancan con la escena, además de los que ya lleva cada dibujo (Sonido.tsx)
-export type Beat = { text: string; style?: string; power?: 0 | 1 | 2 | 3; sfx?: string[]; hold?: number; bg: 'red' | 'green' | 'navy' | 'blue' | 'purple' | 'orange'; mood: Mood; viz: Viz }
+export type Beat = { text: string; style?: string; power?: 0; sfx?: string[]; hold?: number; bg: 'red' | 'green' | 'navy' | 'blue' | 'purple' | 'orange'; mood: Mood; viz: Viz }
 // lo que distingue un tipo de vídeo de otro: rótulo, decorado, forma de cortar, lo que lleva puesto el balón y la canción (public/music)
 export type Look = { title?: string; set?: Set; cut?: 'push' | 'iris' | 'slice' | 'zoom'; wear?: 'tie' | 'band' | 'hat' | 'bow' | 'santa'; ticker?: string; song?: string }
 export type Guion = Look & { slug: string; caption: string; say?: Record<string, string>; beats: Beat[] }

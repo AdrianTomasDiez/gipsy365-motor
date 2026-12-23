@@ -1,266 +1,273 @@
 {
- "slug": "navidad-heat-celtics",
- "title": "EL CUÑADO",
+ "slug": "navidad-lebron",
+ "title": "EN FAMILIA",
  "set": "snow",
  "wear": "santa",
- "cut": "push",
- "caption": "Todos tenemos un cuñado que en Navidad gana a todo. La NBA también 😅 🏀 #NBA #MiamiHeat #Celtics #Giannis #nbaespaña",
- "tweet": "Todos tenemos un cuñado que en Navidad gana a todo. La NBA también: Erik Spoelstra, nueve partidos un 25 de diciembre y cero derrotas.\n\nHoy le toca Boston, que empezó el mes ganando los nueve primeros.\n\nA uno de los dos se le atraganta el polvorón. 🎄 20:30",
- "about": "Heat en Celtics",
- "start": "2026-12-25T20:30+01:00",
+ "cut": "iris",
+ "caption": "LeBron vuelve a Los Ángeles el día de Navidad. Y allí se quedó su hijo 🎁 🏀 #NBA #LeBronJames #BronnyJames #Lakers #nbaespaña",
+ "tweet": "LeBron vuelve hoy a Los Ángeles por primera vez desde que se fue. Su hijo se quedó allí, y esta noche lo tiene enfrente.\n\nYa ha avisado, de broma: como se lo encuentre en la pista, le quita el regalo.\n\nHay familias que se han dejado de hablar por menos. 🎄 23:00",
+ "about": "76ers en Lakers, con LeBron James y Bronny James",
+ "start": "2026-12-25T23:00+01:00",
  "say": {
-  "Erik Spoelstra": "Érik Espóulstra",
-  "Spoelstra": "Espóulstra",
-  "Giannis": "Yánis",
-  "Boston": "Bóston"
+  "LeBron James": "Lebrón Yéims",
+  "LeBron": "Lebrón",
+  "Lakers": "Léikers"
  },
  "beats": [
   {
-   "text": "Todos tenemos un cuñado que en Navidad gana a TODO.",
+   "text": "¿Tú has discutido alguna vez con tu padre en Navidad?",
    "style": "contándoselo a un amigo en un bar, con guasa",
-   "power": 2,
    "bg": "red",
    "mood": "worried",
    "viz": {
     "kind": "shout",
     "lines": [
-     "EL CUÑADO QUE",
-     "GANA A TODO"
+     "NAVIDAD",
+     "CON TU PADRE"
     ]
    },
    "from": 0
   },
   {
-   "text": "Al parchís. A las cartas. Al bingo… ¡Y encima lo celebra! Insoportable.",
-   "style": "harto, cada vez más quemado",
+   "text": "Pues imagínate tenerlo ENFRENTE. Con medio mundo mirando.",
+   "style": "riéndose, apurado",
    "bg": "navy",
-   "mood": "boil",
+   "mood": "worried",
    "viz": {
     "kind": "shout",
     "lines": [
-     "INSO-",
-     "PORTABLE"
+     "LO TIENES",
+     "ENFRENTE"
     ]
    },
-   "from": 91
+   "from": 84
   },
   {
-   "text": "Pues la NBA tiene el suyo. Se llama Erik Spoelstra y entrena a Miami.",
-   "style": "en confianza, con media sonrisa",
+   "text": "LeBron James pasó ocho temporadas en los Lakers.",
+   "style": "más tranquilo, en confianza",
+   "bg": "purple",
+   "mood": "calm",
+   "viz": {
+    "kind": "dolls",
+    "who": [
+     {
+      "name": "LeBron James",
+      "team": "LAL",
+      "num": "23",
+      "pose": "stand",
+      "nick": "LEBRON",
+      "value": 8,
+      "label": "TEMPORADAS"
+     }
+    ]
+   },
+   "from": 184
+  },
+  {
+   "text": "Y allí, un día, salió a jugar… con su hijo al lado.",
+   "style": "emocionado, casi en voz baja",
+   "bg": "blue",
+   "mood": "hopeful",
+   "viz": {
+    "kind": "dolls",
+    "who": [
+     {
+      "name": "LeBron James",
+      "team": "LAL",
+      "num": "23",
+      "pose": "stand",
+      "nick": "LEBRON"
+     },
+     {
+      "name": "Bronny James",
+      "team": "LAL",
+      "num": "9",
+      "pose": "stand",
+      "nick": "BRONNY"
+     }
+    ],
+    "title": "PADRE E HIJO"
+   },
+   "from": 253
+  },
+  {
+   "text": "Padre e hijo, en el mismo equipo. ¡Eso en la NBA no lo había hecho NADIE!",
+   "style": "orgulloso, cada vez más arriba",
+   "bg": "orange",
+   "mood": "hopeful",
+   "viz": {
+    "kind": "shout",
+    "lines": [
+     "NADIE LO",
+     "HABÍA HECHO"
+    ],
+    "fx": "confetti"
+   },
+   "from": 337
+  },
+  {
+   "text": "Pero este verano, el padre se fue. A Filadelfia.",
+   "style": "serio, apagándose",
+   "bg": "navy",
+   "mood": "worried",
+   "viz": {
+    "kind": "dolls",
+    "who": [
+     {
+      "name": "LeBron James",
+      "team": "PHI",
+      "num": "23",
+      "pose": "stand",
+      "nick": "LEBRON"
+     }
+    ],
+    "title": "ADIÓS, LOS ÁNGELES"
+   },
+   "from": 444
+  },
+  {
+   "text": "Y el chaval… se quedó.",
+   "style": "bajito, con pena",
+   "hold": 0.4,
+   "bg": "navy",
+   "mood": "worried",
+   "viz": {
+    "kind": "dolls",
+    "who": [
+     {
+      "name": "Bronny James",
+      "team": "LAL",
+      "num": "9",
+      "pose": "sad",
+      "nick": "BRONNY"
+     }
+    ]
+   },
+   "from": 510
+  },
+  {
+   "text": "¿Y sabes qué día vuelve por primera vez? <short pause> En Navidad.",
+   "style": "bajando la voz, intrigante",
+   "bg": "purple",
+   "mood": "worried",
+   "viz": {
+    "kind": "dolls",
+    "who": [
+     {
+      "name": "LeBron James",
+      "team": "PHI",
+      "num": "23",
+      "pose": "shrug",
+      "nick": "LEBRON"
+     }
+    ],
+    "title": "25 DIC · 23:00"
+   },
+   "from": 569
+  },
+  {
+   "text": "El chaval casi no juega. Un minuto aquí, dos allá…",
+   "style": "con cariño",
+   "bg": "navy",
+   "mood": "calm",
+   "viz": {
+    "kind": "dolls",
+    "who": [
+     {
+      "name": "Bronny James",
+      "team": "LAL",
+      "num": "9",
+      "pose": "shrug",
+      "nick": "BRONNY"
+     }
+    ]
+   },
+   "from": 636
+  },
+  {
+   "text": "Pero como salga… ¡padre contra HIJO! En la NBA, eso no ha pasado JAMÁS.",
+   "style": "con la piel de gallina, cada vez más alto",
+   "bg": "purple",
+   "mood": "shocked",
+   "viz": {
+    "kind": "dolls",
+    "who": [
+     {
+      "name": "LeBron James",
+      "team": "PHI",
+      "num": "23",
+      "pose": "stand",
+      "nick": "LEBRON"
+     },
+     {
+      "name": "Bronny James",
+      "team": "LAL",
+      "num": "9",
+      "pose": "stand",
+      "nick": "BRONNY"
+     }
+    ],
+    "title": "NUNCA HA PASADO"
+   },
+   "from": 712
+  },
+  {
+   "text": "LeBron ya le ha avisado, de broma: como se lo encuentre en la pista, le quita el regalo.",
+   "style": "riéndose a carcajadas",
+   "bg": "green",
+   "mood": "wink",
+   "viz": {
+    "kind": "shout",
+    "lines": [
+     "LE QUITA",
+     "EL REGALO"
+    ]
+   },
+   "from": 830
+  },
+  {
+   "text": "Toda la vida viéndolo jugar. Y ahora, a lo mejor… le toca pararlo.",
+   "style": "de corazón, emocionado",
    "bg": "blue",
    "mood": "calm",
    "viz": {
     "kind": "dolls",
     "who": [
      {
-      "name": "Erik Spoelstra",
-      "team": "MIA",
-      "num": "",
-      "pose": "stand"
-     }
-    ],
-    "title": "ENTRENADOR"
-   },
-   "from": 215
-  },
-  {
-   "text": "Nueve partidos ha dirigido en Navidad. ¿Y sabes cuántos ha perdido?",
-   "style": "bajando la voz, intrigante",
-   "hold": 0.4,
-   "bg": "purple",
-   "mood": "worried",
-   "viz": {
-    "kind": "count",
-    "from": 0,
-    "to": 9,
-    "label": "PARTIDOS EN NAVIDAD"
-   },
-   "from": 327
-  },
-  {
-   "text": "¡NINGUNO! ¡Nueve de nueve!",
-   "style": "gritando, indignado",
-   "power": 2,
-   "bg": "green",
-   "mood": "shocked",
-   "viz": {
-    "kind": "tries",
-    "rows": [
+      "name": "LeBron James",
+      "team": "PHI",
+      "num": "23",
+      "pose": "shoot",
+      "nick": "LEBRON"
+     },
      {
-      "title": "SPOELSTRA EN NAVIDAD",
-      "shots": [
-       true,
-       true,
-       true,
-       true,
-       true,
-       true,
-       true,
-       true,
-       true
-      ]
+      "name": "Bronny James",
+      "team": "LAL",
+      "num": "9",
+      "pose": "reach",
+      "nick": "BRONNY"
      }
     ]
    },
-   "from": 446
+   "from": 922
   },
   {
-   "text": "Y este verano va y le traen a Giannis. ¡A GIANNIS!",
-   "style": "con envidia, subiendo",
-   "bg": "orange",
-   "mood": "hopeful",
-   "viz": {
-    "kind": "dolls",
-    "who": [
-     {
-      "name": "Giannis Antetokounmpo",
-      "team": "MIA",
-      "num": "7",
-      "pose": "cheer",
-      "nick": "GIANNIS"
-     },
-     {
-      "name": "Erik Spoelstra",
-      "team": "MIA",
-      "num": "",
-      "pose": "cheer"
-     }
-    ],
-    "title": "VAYA REGALO"
-   },
-   "from": 504
-  },
-  {
-   "text": "Más de veinticinco puntos por partido. Así cualquiera, ¿no?",
-   "bg": "orange",
-   "mood": "wink",
-   "viz": {
-    "kind": "count",
-    "from": 0,
-    "to": 25,
-    "label": "PUNTOS… Y MÁS"
-   },
-   "from": 591
-  },
-  {
-   "text": "Pero mira quién le toca este año.",
-   "style": "más bajo, frotándose las manos",
-   "power": 2,
-   "bg": "navy",
-   "mood": "worried",
-   "viz": {
-    "kind": "shout",
-    "lines": [
-     "MIRA QUIÉN",
-     "LE TOCA"
-    ]
-   },
-   "from": 684
-  },
-  {
-   "text": "Boston. Que empezó diciembre y ganó uno. Y otro. Y otro. Y otro…",
-   "style": "cada vez más rápido y más alto",
-   "power": 2,
-   "bg": "purple",
-   "mood": "worried",
-   "viz": {
-    "kind": "dolls",
-    "who": [
-     {
-      "name": "Jayson Tatum",
-      "team": "BOS",
-      "num": "0",
-      "pose": "shoot"
-     }
-    ]
-   },
-   "from": 724
-  },
-  {
-   "text": "¡Los NUEVE primeros! ¡TODOS!",
-   "style": "gritando, eufórico",
-   "power": 3,
-   "bg": "green",
-   "mood": "shocked",
-   "viz": {
-    "kind": "tries",
-    "rows": [
-     {
-      "title": "SPOELSTRA EN NAVIDAD",
-      "shots": [
-       true,
-       true,
-       true,
-       true,
-       true,
-       true,
-       true,
-       true,
-       true
-      ]
-     },
-     {
-      "title": "BOSTON EN DICIEMBRE",
-      "shots": [
-       true,
-       true,
-       true,
-       true,
-       true,
-       true,
-       true,
-       true,
-       true
-      ]
-     }
-    ],
-    "still": 1
-   },
-   "from": 853
-  },
-  {
-   "text": "El que nunca ha perdido en Navidad… contra los que no perdían en diciembre.",
-   "style": "como en la final de una película, emocionado",
-   "bg": "blue",
-   "mood": "hopeful",
-   "viz": {
-    "kind": "dolls",
-    "who": [
-     {
-      "name": "Erik Spoelstra",
-      "team": "MIA",
-      "num": "",
-      "pose": "stand"
-     },
-     {
-      "name": "Jayson Tatum",
-      "team": "BOS",
-      "num": "0",
-      "pose": "stand"
-     }
-    ],
-    "title": "EL DUELO"
-   },
-   "from": 916
-  },
-  {
-   "text": "¿Será este el año… en que alguien le gane al cuñado?",
-   "style": "ilusionado, saboreándolo",
-   "power": 2,
+   "text": "¿Qué habrá debajo del árbol? ¿Un abrazo… o un tapón?",
+   "style": "ilusionado, con media sonrisa",
    "hold": 0.6,
    "bg": "green",
    "mood": "hopeful",
    "viz": {
     "kind": "gift",
-    "title": "¿ESTE AÑO SÍ?",
-    "label": "25 DIC · 20:30"
+    "title": "¿ABRAZO O TAPÓN?",
+    "label": "25 DIC · 23:00"
    },
-   "from": 999
+   "from": 1029
   }
  ],
- "song": "funk",
- "total": 1077,
- "amp": "799857753000575638748641286457656620553334445367610001337844551000016797200002999211000000000059405850001124323311003445110049932047312441254444483001576330015235784779400003865678757841000000000132223122127621000000000198799699799731545722743310000000000155877640001586950000253210049961110100000027643656744533210000000000134347787738837853003432851245252320043564556445234300000000001148610763559269559875100000000000009900000000000000000000016999999749997751000000059798899719951259979999948300000000002673059678846629763750375479741129877686310000000003976200039998999979986311110000000000233223647646520453000455424930166441761016413842034321000000000022232299200782211100000000001345347553017569336175002531110000000000122499511001100000000025310520274441004534443000074574354211000000000056530000000000006799501210000000000589997024510000000000346998126568999799710645345993861100000005999229631332100000000001300256762691572344222232244566100000000013754312444311155743534543311100110000000000326777510075445953333221000023202875244486854420233688530000000000000000000",
+ "song": "scooter",
+ "total": 1137,
+ "amp": "357882000016745421551528752636897119596199877536956459300000000000099400097100093000222009997375499921266995372173563379984001859756318620000010029744586359456455746546986545300000000000486364344444110294249600891471675288899811223201220021000000000000100157467421003457567784100229668204634520000000039874234335586241595454586211000000000267656760003554442110100003754457867974013300100000000000165799668679986979768731375654787113222200000000000956308894994741000244107642323207510000000000501861264635410011000000000355115888520000000000113035420000000000000000000000335855103737996379669628632464668754100000000003432342330120000000000220237961962421001998653110123221002200276667679268322222589988530000000000020000352203544223553142000000000045769561003955304113941211100000000006787899699942555981731678424267376321100000000000663568569794211499752112579331000000000179677436775399979999915831896735175143145220000000000173656548555564467500143441000000000013435353000000000014444342131563000000000047507337187342111000000000003766969993187952212121100000000000099889998423730000000000799877409910554221000000000000000000000000000",
  "cues": [
   {
    "from": 0,
@@ -268,789 +275,923 @@
    "words": [
     {
      "from": 0,
-     "text": "Todos"
+     "text": "¿Tú"
     },
     {
-     "from": 6,
-     "text": "tenemos"
+     "from": 3,
+     "text": "has"
     },
     {
-     "from": 15,
-     "text": "un"
+     "from": 13,
+     "text": "discutido"
     }
    ]
   },
   {
    "from": 22,
-   "to": 39,
+   "to": 36,
    "words": [
     {
      "from": 22,
-     "text": "cuñado"
+     "text": "alguna"
     },
     {
-     "from": 32,
-     "text": "que"
+     "from": 28,
+     "text": "vez"
     },
+    {
+     "from": 33,
+     "text": "con"
+    }
+   ]
+  },
+  {
+   "from": 36,
+   "to": 47,
+   "words": [
     {
      "from": 36,
+     "text": "tu"
+    },
+    {
+     "from": 38,
+     "text": "padre"
+    },
+    {
+     "from": 42,
      "text": "en"
     }
    ]
   },
   {
-   "from": 39,
-   "to": 72,
+   "from": 47,
+   "to": 77,
    "words": [
     {
-     "from": 39,
-     "text": "Navidad"
-    },
-    {
-     "from": 48,
-     "text": "gana"
-    },
-    {
-     "from": 60,
-     "text": "a"
+     "from": 47,
+     "text": "Navidad?"
     }
    ]
   },
   {
-   "from": 72,
-   "to": 91,
+   "from": 84,
+   "to": 108,
    "words": [
     {
-     "from": 72,
-     "text": "TODO"
-    }
-   ]
-  },
-  {
-   "from": 91,
-   "to": 117,
-   "words": [
-    {
-     "from": 91,
-     "text": "Al"
-    },
-    {
-     "from": 96,
-     "text": "parchís"
-    }
-   ]
-  },
-  {
-   "from": 117,
-   "to": 135,
-   "words": [
-    {
-     "from": 117,
-     "text": "A"
-    },
-    {
-     "from": 117,
-     "text": "las"
-    },
-    {
-     "from": 121,
-     "text": "cartas"
-    }
-   ]
-  },
-  {
-   "from": 135,
-   "to": 150,
-   "words": [
-    {
-     "from": 135,
-     "text": "Al"
-    },
-    {
-     "from": 138,
-     "text": "bingo…"
-    },
-    {
-     "from": 145,
-     "text": "¡Y"
-    }
-   ]
-  },
-  {
-   "from": 150,
-   "to": 192,
-   "words": [
-    {
-     "from": 150,
-     "text": "encima"
-    },
-    {
-     "from": 160,
-     "text": "lo"
-    },
-    {
-     "from": 168,
-     "text": "celebra!"
-    }
-   ]
-  },
-  {
-   "from": 192,
-   "to": 215,
-   "words": [
-    {
-     "from": 192,
-     "text": "Insoportable"
-    }
-   ]
-  },
-  {
-   "from": 215,
-   "to": 229,
-   "words": [
-    {
-     "from": 215,
+     "from": 84,
      "text": "Pues"
     },
     {
-     "from": 220,
-     "text": "la"
-    },
-    {
-     "from": 223,
-     "text": "NBA"
+     "from": 96,
+     "text": "imagínate"
     }
    ]
   },
   {
-   "from": 229,
-   "to": 252,
+   "from": 108,
+   "to": 141,
    "words": [
     {
-     "from": 229,
-     "text": "tiene"
+     "from": 108,
+     "text": "tenerlo"
     },
     {
-     "from": 235,
-     "text": "el"
-    },
-    {
-     "from": 238,
-     "text": "suyo"
+     "from": 118,
+     "text": "ENFRENTE"
     }
    ]
   },
   {
-   "from": 252,
-   "to": 271,
+   "from": 141,
+   "to": 160,
    "words": [
     {
-     "from": 252,
-     "text": "Se"
+     "from": 141,
+     "text": "Con"
     },
     {
-     "from": 256,
-     "text": "llama"
+     "from": 147,
+     "text": "medio"
     },
     {
-     "from": 261,
-     "text": "Erik"
+     "from": 153,
+     "text": "mundo"
     }
    ]
   },
   {
-   "from": 271,
-   "to": 299,
+   "from": 160,
+   "to": 184,
    "words": [
     {
-     "from": 271,
-     "text": "Spoelstra"
-    },
-    {
-     "from": 291,
-     "text": "y"
+     "from": 160,
+     "text": "mirando"
     }
    ]
   },
   {
-   "from": 299,
-   "to": 327,
+   "from": 184,
+   "to": 204,
    "words": [
     {
-     "from": 299,
-     "text": "entrena"
+     "from": 184,
+     "text": "LeBron"
     },
     {
-     "from": 305,
-     "text": "a"
+     "from": 191,
+     "text": "James"
     },
     {
-     "from": 307,
-     "text": "Miami"
+     "from": 196,
+     "text": "pasó"
     }
    ]
   },
   {
-   "from": 327,
-   "to": 353,
+   "from": 204,
+   "to": 228,
    "words": [
     {
-     "from": 327,
-     "text": "Nueve"
+     "from": 204,
+     "text": "ocho"
     },
     {
-     "from": 336,
-     "text": "partidos"
+     "from": 214,
+     "text": "temporadas"
     },
     {
-     "from": 348,
-     "text": "ha"
-    }
-   ]
-  },
-  {
-   "from": 353,
-   "to": 366,
-   "words": [
-    {
-     "from": 353,
-     "text": "dirigido"
-    },
-    {
-     "from": 363,
+     "from": 225,
      "text": "en"
     }
    ]
   },
   {
-   "from": 366,
-   "to": 384,
+   "from": 228,
+   "to": 253,
    "words": [
     {
-     "from": 366,
-     "text": "Navidad"
+     "from": 228,
+     "text": "los"
+    },
+    {
+     "from": 231,
+     "text": "Lakers"
     }
    ]
   },
   {
-   "from": 384,
-   "to": 396,
+   "from": 253,
+   "to": 261,
    "words": [
     {
-     "from": 384,
-     "text": "¿Y"
-    },
-    {
-     "from": 387,
-     "text": "sabes"
-    },
-    {
-     "from": 390,
-     "text": "cuántos"
-    }
-   ]
-  },
-  {
-   "from": 396,
-   "to": 428,
-   "words": [
-    {
-     "from": 396,
-     "text": "ha"
-    },
-    {
-     "from": 398,
-     "text": "perdido?"
-    }
-   ]
-  },
-  {
-   "from": 446,
-   "to": 470,
-   "words": [
-    {
-     "from": 446,
-     "text": "¡NINGUNO!"
-    }
-   ]
-  },
-  {
-   "from": 470,
-   "to": 504,
-   "words": [
-    {
-     "from": 470,
-     "text": "¡Nueve"
-    },
-    {
-     "from": 480,
-     "text": "de"
-    },
-    {
-     "from": 486,
-     "text": "nueve!"
-    }
-   ]
-  },
-  {
-   "from": 504,
-   "to": 518,
-   "words": [
-    {
-     "from": 504,
+     "from": 253,
      "text": "Y"
     },
     {
-     "from": 507,
+     "from": 256,
+     "text": "allí"
+    }
+   ]
+  },
+  {
+   "from": 261,
+   "to": 274,
+   "words": [
+    {
+     "from": 261,
+     "text": "un"
+    },
+    {
+     "from": 268,
+     "text": "día"
+    }
+   ]
+  },
+  {
+   "from": 274,
+   "to": 292,
+   "words": [
+    {
+     "from": 274,
+     "text": "salió"
+    },
+    {
+     "from": 283,
+     "text": "a"
+    },
+    {
+     "from": 286,
+     "text": "jugar…"
+    }
+   ]
+  },
+  {
+   "from": 292,
+   "to": 317,
+   "words": [
+    {
+     "from": 292,
+     "text": "con"
+    },
+    {
+     "from": 303,
+     "text": "su"
+    },
+    {
+     "from": 312,
+     "text": "hijo"
+    }
+   ]
+  },
+  {
+   "from": 317,
+   "to": 337,
+   "words": [
+    {
+     "from": 317,
+     "text": "al"
+    },
+    {
+     "from": 322,
+     "text": "lado"
+    }
+   ]
+  },
+  {
+   "from": 337,
+   "to": 365,
+   "words": [
+    {
+     "from": 337,
+     "text": "Padre"
+    },
+    {
+     "from": 345,
+     "text": "e"
+    },
+    {
+     "from": 352,
+     "text": "hijo"
+    }
+   ]
+  },
+  {
+   "from": 365,
+   "to": 375,
+   "words": [
+    {
+     "from": 365,
+     "text": "en"
+    },
+    {
+     "from": 367,
+     "text": "el"
+    },
+    {
+     "from": 369,
+     "text": "mismo"
+    }
+   ]
+  },
+  {
+   "from": 375,
+   "to": 393,
+   "words": [
+    {
+     "from": 375,
+     "text": "equipo"
+    }
+   ]
+  },
+  {
+   "from": 393,
+   "to": 400,
+   "words": [
+    {
+     "from": 393,
+     "text": "¡Eso"
+    },
+    {
+     "from": 396,
+     "text": "en"
+    },
+    {
+     "from": 398,
+     "text": "la"
+    }
+   ]
+  },
+  {
+   "from": 400,
+   "to": 413,
+   "words": [
+    {
+     "from": 400,
+     "text": "NBA"
+    },
+    {
+     "from": 406,
+     "text": "no"
+    },
+    {
+     "from": 411,
+     "text": "lo"
+    }
+   ]
+  },
+  {
+   "from": 413,
+   "to": 444,
+   "words": [
+    {
+     "from": 413,
+     "text": "había"
+    },
+    {
+     "from": 416,
+     "text": "hecho"
+    },
+    {
+     "from": 420,
+     "text": "NADIE!"
+    }
+   ]
+  },
+  {
+   "from": 444,
+   "to": 466,
+   "words": [
+    {
+     "from": 444,
+     "text": "Pero"
+    },
+    {
+     "from": 448,
      "text": "este"
     },
     {
-     "from": 511,
+     "from": 451,
      "text": "verano"
     }
    ]
   },
   {
-   "from": 518,
-   "to": 524,
+   "from": 466,
+   "to": 476,
    "words": [
     {
-     "from": 518,
-     "text": "va"
+     "from": 466,
+     "text": "el"
     },
     {
-     "from": 520,
-     "text": "y"
+     "from": 468,
+     "text": "padre"
     },
     {
-     "from": 521,
-     "text": "le"
+     "from": 472,
+     "text": "se"
     }
    ]
   },
   {
-   "from": 524,
-   "to": 555,
+   "from": 476,
+   "to": 480,
    "words": [
     {
-     "from": 524,
-     "text": "traen"
-    },
-    {
-     "from": 531,
-     "text": "a"
-    },
-    {
-     "from": 534,
-     "text": "Giannis"
+     "from": 476,
+     "text": "fue"
     }
    ]
   },
   {
-   "from": 555,
-   "to": 589,
+   "from": 480,
+   "to": 510,
    "words": [
     {
-     "from": 555,
-     "text": "¡A"
+     "from": 480,
+     "text": "A"
     },
     {
-     "from": 559,
-     "text": "GIANNIS!"
+     "from": 496,
+     "text": "Filadelfia"
     }
    ]
   },
   {
-   "from": 591,
-   "to": 615,
+   "from": 510,
+   "to": 528,
    "words": [
     {
-     "from": 591,
-     "text": "Más"
+     "from": 510,
+     "text": "Y"
     },
     {
-     "from": 597,
-     "text": "de"
+     "from": 519,
+     "text": "el"
+    },
+    {
+     "from": 522,
+     "text": "chaval…"
+    }
+   ]
+  },
+  {
+   "from": 528,
+   "to": 569,
+   "words": [
+    {
+     "from": 528,
+     "text": "se"
+    },
+    {
+     "from": 541,
+     "text": "quedó"
+    }
+   ]
+  },
+  {
+   "from": 569,
+   "to": 579,
+   "words": [
+    {
+     "from": 569,
+     "text": "¿Y"
+    },
+    {
+     "from": 571,
+     "text": "sabes"
+    },
+    {
+     "from": 574,
+     "text": "qué"
+    }
+   ]
+  },
+  {
+   "from": 579,
+   "to": 594,
+   "words": [
+    {
+     "from": 579,
+     "text": "día"
+    },
+    {
+     "from": 582,
+     "text": "vuelve"
+    },
+    {
+     "from": 590,
+     "text": "por"
+    }
+   ]
+  },
+  {
+   "from": 594,
+   "to": 608,
+   "words": [
+    {
+     "from": 594,
+     "text": "primera"
     },
     {
      "from": 600,
-     "text": "veinticinco"
+     "text": "vez?"
     }
    ]
   },
   {
-   "from": 615,
-   "to": 655,
+   "from": 608,
+   "to": 636,
    "words": [
     {
-     "from": 615,
-     "text": "puntos"
+     "from": 608,
+     "text": "En"
     },
     {
-     "from": 628,
-     "text": "por"
-    },
+     "from": 619,
+     "text": "Navidad"
+    }
+   ]
+  },
+  {
+   "from": 636,
+   "to": 649,
+   "words": [
     {
      "from": 636,
-     "text": "partido"
-    }
-   ]
-  },
-  {
-   "from": 655,
-   "to": 675,
-   "words": [
-    {
-     "from": 655,
-     "text": "Así"
-    },
-    {
-     "from": 661,
-     "text": "cualquiera"
-    }
-   ]
-  },
-  {
-   "from": 675,
-   "to": 684,
-   "words": [
-    {
-     "from": 675,
-     "text": "¿no?"
-    }
-   ]
-  },
-  {
-   "from": 684,
-   "to": 698,
-   "words": [
-    {
-     "from": 684,
-     "text": "Pero"
-    },
-    {
-     "from": 688,
-     "text": "mira"
-    },
-    {
-     "from": 693,
-     "text": "quién"
-    }
-   ]
-  },
-  {
-   "from": 698,
-   "to": 711,
-   "words": [
-    {
-     "from": 698,
-     "text": "le"
-    },
-    {
-     "from": 701,
-     "text": "toca"
-    },
-    {
-     "from": 704,
-     "text": "este"
-    }
-   ]
-  },
-  {
-   "from": 711,
-   "to": 724,
-   "words": [
-    {
-     "from": 711,
-     "text": "año"
-    }
-   ]
-  },
-  {
-   "from": 724,
-   "to": 747,
-   "words": [
-    {
-     "from": 724,
-     "text": "Boston"
-    }
-   ]
-  },
-  {
-   "from": 747,
-   "to": 757,
-   "words": [
-    {
-     "from": 747,
-     "text": "Que"
-    },
-    {
-     "from": 748,
-     "text": "empezó"
-    }
-   ]
-  },
-  {
-   "from": 757,
-   "to": 782,
-   "words": [
-    {
-     "from": 757,
-     "text": "diciembre"
-    },
-    {
-     "from": 768,
-     "text": "y"
-    },
-    {
-     "from": 776,
-     "text": "ganó"
-    }
-   ]
-  },
-  {
-   "from": 782,
-   "to": 793,
-   "words": [
-    {
-     "from": 782,
-     "text": "uno"
-    }
-   ]
-  },
-  {
-   "from": 793,
-   "to": 811,
-   "words": [
-    {
-     "from": 793,
-     "text": "Y"
-    },
-    {
-     "from": 797,
-     "text": "otro"
-    }
-   ]
-  },
-  {
-   "from": 811,
-   "to": 819,
-   "words": [
-    {
-     "from": 811,
-     "text": "Y"
-    },
-    {
-     "from": 813,
-     "text": "otro"
-    }
-   ]
-  },
-  {
-   "from": 819,
-   "to": 853,
-   "words": [
-    {
-     "from": 819,
-     "text": "Y"
-    },
-    {
-     "from": 832,
-     "text": "otro…"
-    }
-   ]
-  },
-  {
-   "from": 853,
-   "to": 870,
-   "words": [
-    {
-     "from": 853,
-     "text": "¡Los"
-    },
-    {
-     "from": 856,
-     "text": "NUEVE"
-    }
-   ]
-  },
-  {
-   "from": 870,
-   "to": 894,
-   "words": [
-    {
-     "from": 870,
-     "text": "primeros!"
-    }
-   ]
-  },
-  {
-   "from": 894,
-   "to": 916,
-   "words": [
-    {
-     "from": 894,
-     "text": "¡TODOS!"
-    }
-   ]
-  },
-  {
-   "from": 916,
-   "to": 925,
-   "words": [
-    {
-     "from": 916,
      "text": "El"
     },
     {
-     "from": 919,
-     "text": "que"
+     "from": 640,
+     "text": "chaval"
     },
     {
-     "from": 921,
-     "text": "nunca"
+     "from": 645,
+     "text": "casi"
     }
    ]
   },
   {
-   "from": 925,
-   "to": 939,
+   "from": 649,
+   "to": 660,
    "words": [
     {
-     "from": 925,
-     "text": "ha"
+     "from": 649,
+     "text": "no"
     },
     {
-     "from": 929,
-     "text": "perdido"
-    },
-    {
-     "from": 937,
-     "text": "en"
+     "from": 653,
+     "text": "juega"
     }
    ]
   },
   {
-   "from": 939,
-   "to": 964,
+   "from": 660,
+   "to": 687,
    "words": [
     {
-     "from": 939,
-     "text": "Navidad…"
+     "from": 660,
+     "text": "Un"
     },
     {
-     "from": 948,
+     "from": 666,
+     "text": "minuto"
+    },
+    {
+     "from": 673,
+     "text": "aquí"
+    }
+   ]
+  },
+  {
+   "from": 687,
+   "to": 712,
+   "words": [
+    {
+     "from": 687,
+     "text": "dos"
+    },
+    {
+     "from": 690,
+     "text": "allá…"
+    }
+   ]
+  },
+  {
+   "from": 712,
+   "to": 744,
+   "words": [
+    {
+     "from": 712,
+     "text": "Pero"
+    },
+    {
+     "from": 722,
+     "text": "como"
+    },
+    {
+     "from": 727,
+     "text": "salga…"
+    }
+   ]
+  },
+  {
+   "from": 744,
+   "to": 764,
+   "words": [
+    {
+     "from": 744,
+     "text": "¡padre"
+    },
+    {
+     "from": 753,
      "text": "contra"
     }
    ]
   },
   {
-   "from": 964,
-   "to": 975,
+   "from": 764,
+   "to": 782,
    "words": [
     {
-     "from": 964,
-     "text": "los"
+     "from": 764,
+     "text": "HIJO!"
+    }
+   ]
+  },
+  {
+   "from": 782,
+   "to": 792,
+   "words": [
+    {
+     "from": 782,
+     "text": "En"
     },
     {
-     "from": 969,
-     "text": "que"
+     "from": 786,
+     "text": "la"
     },
     {
-     "from": 973,
+     "from": 787,
+     "text": "NBA"
+    }
+   ]
+  },
+  {
+   "from": 792,
+   "to": 802,
+   "words": [
+    {
+     "from": 792,
+     "text": "eso"
+    },
+    {
+     "from": 798,
      "text": "no"
+    },
+    {
+     "from": 801,
+     "text": "ha"
     }
    ]
   },
   {
-   "from": 975,
-   "to": 985,
+   "from": 802,
+   "to": 830,
    "words": [
     {
-     "from": 975,
-     "text": "perdían"
+     "from": 802,
+     "text": "pasado"
     },
     {
-     "from": 983,
+     "from": 807,
+     "text": "JAMÁS"
+    }
+   ]
+  },
+  {
+   "from": 830,
+   "to": 844,
+   "words": [
+    {
+     "from": 830,
+     "text": "LeBron"
+    },
+    {
+     "from": 839,
+     "text": "ya"
+    },
+    {
+     "from": 843,
+     "text": "le"
+    }
+   ]
+  },
+  {
+   "from": 844,
+   "to": 855,
+   "words": [
+    {
+     "from": 844,
+     "text": "ha"
+    },
+    {
+     "from": 844,
+     "text": "avisado"
+    }
+   ]
+  },
+  {
+   "from": 855,
+   "to": 862,
+   "words": [
+    {
+     "from": 855,
+     "text": "de"
+    },
+    {
+     "from": 856,
+     "text": "broma"
+    }
+   ]
+  },
+  {
+   "from": 862,
+   "to": 883,
+   "words": [
+    {
+     "from": 862,
+     "text": "como"
+    },
+    {
+     "from": 877,
+     "text": "se"
+    },
+    {
+     "from": 880,
+     "text": "lo"
+    }
+   ]
+  },
+  {
+   "from": 883,
+   "to": 894,
+   "words": [
+    {
+     "from": 883,
+     "text": "encuentre"
+    },
+    {
+     "from": 890,
      "text": "en"
+    },
+    {
+     "from": 893,
+     "text": "la"
     }
    ]
   },
   {
-   "from": 985,
-   "to": 999,
+   "from": 894,
+   "to": 898,
    "words": [
     {
-     "from": 985,
-     "text": "diciembre"
+     "from": 894,
+     "text": "pista"
     }
    ]
   },
   {
-   "from": 999,
-   "to": 1016,
+   "from": 898,
+   "to": 909,
    "words": [
     {
-     "from": 999,
-     "text": "¿Será"
+     "from": 898,
+     "text": "le"
     },
     {
-     "from": 1005,
-     "text": "este"
+     "from": 903,
+     "text": "quita"
     },
     {
-     "from": 1012,
+     "from": 907,
      "text": "el"
     }
    ]
   },
   {
-   "from": 1016,
-   "to": 1034,
+   "from": 909,
+   "to": 922,
    "words": [
     {
-     "from": 1016,
-     "text": "año…"
-    },
-    {
-     "from": 1021,
-     "text": "en"
-    },
-    {
-     "from": 1032,
-     "text": "que"
+     "from": 909,
+     "text": "regalo"
     }
    ]
   },
   {
-   "from": 1034,
-   "to": 1045,
+   "from": 922,
+   "to": 936,
    "words": [
     {
-     "from": 1034,
-     "text": "alguien"
+     "from": 922,
+     "text": "Toda"
     },
     {
-     "from": 1039,
+     "from": 931,
+     "text": "la"
+    },
+    {
+     "from": 933,
+     "text": "vida"
+    }
+   ]
+  },
+  {
+   "from": 936,
+   "to": 950,
+   "words": [
+    {
+     "from": 936,
+     "text": "viéndolo"
+    },
+    {
+     "from": 945,
+     "text": "jugar"
+    }
+   ]
+  },
+  {
+   "from": 950,
+   "to": 970,
+   "words": [
+    {
+     "from": 950,
+     "text": "Y"
+    },
+    {
+     "from": 964,
+     "text": "ahora"
+    }
+   ]
+  },
+  {
+   "from": 970,
+   "to": 995,
+   "words": [
+    {
+     "from": 970,
+     "text": "a"
+    },
+    {
+     "from": 984,
+     "text": "lo"
+    },
+    {
+     "from": 986,
+     "text": "mejor…"
+    }
+   ]
+  },
+  {
+   "from": 995,
+   "to": 1029,
+   "words": [
+    {
+     "from": 995,
      "text": "le"
     },
     {
-     "from": 1042,
-     "text": "gane"
+     "from": 1008,
+     "text": "toca"
+    },
+    {
+     "from": 1011,
+     "text": "pararlo"
     }
    ]
   },
   {
-   "from": 1045,
-   "to": 1077,
+   "from": 1029,
+   "to": 1044,
    "words": [
     {
-     "from": 1045,
-     "text": "al"
+     "from": 1029,
+     "text": "¿Qué"
     },
     {
-     "from": 1049,
-     "text": "cuñado?"
+     "from": 1033,
+     "text": "habrá"
+    },
+    {
+     "from": 1039,
+     "text": "debajo"
+    }
+   ]
+  },
+  {
+   "from": 1044,
+   "to": 1066,
+   "words": [
+    {
+     "from": 1044,
+     "text": "del"
+    },
+    {
+     "from": 1048,
+     "text": "árbol?"
+    }
+   ]
+  },
+  {
+   "from": 1066,
+   "to": 1093,
+   "words": [
+    {
+     "from": 1066,
+     "text": "¿Un"
+    },
+    {
+     "from": 1070,
+     "text": "abrazo…"
+    },
+    {
+     "from": 1082,
+     "text": "o"
+    }
+   ]
+  },
+  {
+   "from": 1093,
+   "to": 1127,
+   "words": [
+    {
+     "from": 1093,
+     "text": "un"
+    },
+    {
+     "from": 1097,
+     "text": "tapón?"
     }
    ]
   }
