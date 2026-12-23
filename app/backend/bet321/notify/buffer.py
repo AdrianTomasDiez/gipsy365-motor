@@ -2,7 +2,7 @@
 
 - 10:00 resumen de la noche (el mismo de #historial, gane o pierda), solo con su imagen, y cuántos picks gratis había solo en la web y en Telegram;
 - 12:00 del día siguiente a cerrar una semana o un mes, su balance con el calendario (recap);
-- 13:30, 19:00 y 22:00, un pick gratis cada vez: el que más viene cumpliendo, con su cuota y su casa. Los días que se juega por la
+- 19:00, 20:30 y 22:00, un pick gratis cada vez: el que más viene cumpliendo, con su cuota y su casa. Los días que se juega por la
   tarde (Navidad, algunos fines de semana), 90 min antes de cada partido, con un pick suyo si lo hay (slots);
 - cuando acaba un partido de la tarde, cómo quedó lo que tuiteamos, acierto o fallo, citando ese tuit (results).
 
@@ -322,7 +322,7 @@ def week_report(now: datetime | None = None) -> bool:
         return True
 
 
-SLOTS = ((time(10), summary), (time(12), recap), (time(13, 30), streak), (time(19), streak), (time(22), streak))
+SLOTS = ((time(10), summary), (time(12), recap), (time(19), streak), (time(20, 30), streak), (time(22), streak))  # 23/12: era a las 13:30, y a esa hora casi nunca hay picks
 
 
 def slots(s, day: date) -> list[tuple[datetime, Callable]]:

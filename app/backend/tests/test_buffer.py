@@ -7,7 +7,7 @@ from bet321.models import AlertSent, Game, PickLog, Player, Team
 from bet321.notify import alerts, buffer, discord, writer
 
 DAY = datetime(2026, 12, 18, tzinfo=UTC)
-TEN, HALF_PAST_ONE, SEVEN, LATE = (DAY + timedelta(hours=h, minutes=m) for h, m in ((9, 5), (12, 30), (18, 0), (21, 0)))  # 10:05, 13:30, 19:00 y 22:00
+TEN, SEVEN, HALF_PAST_EIGHT, LATE = (DAY + timedelta(hours=h, minutes=m) for h, m in ((9, 5), (18, 0), (19, 30), (21, 0)))  # 10:05, 19:00, 20:30 y 22:00
 
 
 @pytest.fixture
@@ -49,13 +49,13 @@ def picks(session, monkeypatch):
 
 
 def test_one_pick_at_each_hour_without_repeating_the_player(session, out, picks):
-    assert buffer.publish(HALF_PAST_ONE - timedelta(minutes=5)) == 0
-    assert buffer.publish(HALF_PAST_ONE) == 1 and buffer.publish(HALF_PAST_ONE + timedelta(minutes=2)) == 0
+    assert buffer.publish(SEVEN - timedelta(minutes=5)) == 0
+    assert buffer.publish(SEVEN) == 1 and buffer.publish(SEVEN + timedelta(minutes=2)) == 0
     tweet, (more, no_images) = out["threads"][0]  # debajo, los enlaces y quién más tiene pick
     assert more == "¿No te convence Cedric Coward? Hoy también hay pick de Ja Morant, gratis\n\n👉 t.me/Gipsy365\n🌐 gipsy365.com" and not no_images
     assert tweet == ("Contra estos mismos cogió 9.\n\n🎯 Cedric Coward, más de 6,5 rebotes\n💰 1,85 en Paf\n\nEsta noche, contra Houston Rockets · +18\n\n#NBA #Grizzlies", [("racha.png", b"P")])
-    assert buffer.publish(HALF_PAST_ONE + timedelta(hours=3)) == 0  # entre horas, nada
-    assert buffer.publish(SEVEN + timedelta(minutes=31)) == 1 and "Ja Morant" in out["threads"][1][0][0]  # los picks salieron tarde y aún vale
+    assert buffer.publish(SEVEN + timedelta(hours=1)) == 0  # entre horas, nada
+    assert buffer.publish(HALF_PAST_EIGHT + timedelta(minutes=31)) == 1 and "Ja Morant" in out["threads"][1][0][0]  # los picks salieron tarde y aún vale
     assert out["threads"][1][1][0].startswith("Hoy también hay pick de Cedric Coward. ")  # la frase no se repite de un tuit al siguiente
     assert buffer.publish(LATE) == 0 and picks[-1] == {10, 11}  # ya no queda otro jugador
 
@@ -63,11 +63,11 @@ def test_one_pick_at_each_hour_without_repeating_the_player(session, out, picks)
 def test_no_story_no_tweet_and_the_ai_is_asked_twice_an_hour(session, monkeypatch, out, picks):
     asked = []
     monkeypatch.setattr(writer, "opening", lambda *a: asked.append(a) or "")
-    assert [buffer.publish(HALF_PAST_ONE + timedelta(minutes=m)) for m in (9, 16, 29, 30)] == [0] * 4 and not out["threads"]
+    assert [buffer.publish(HALF_PAST_EIGHT + timedelta(minutes=m)) for m in (9, 16, 29, 30)] == [0] * 4 and not out["threads"]
     assert [(facts, before, task) for facts, before, _, _, task in asked] == [(["datos"], ["El de ayer"], writer.PICK)] * 2
     assert all(room + 2 + 93 <= discord.TWEET_MAX for *_, room, _ in asked)  # debajo van 93 letras de pick
     monkeypatch.setattr(buffer, "story_facts", lambda *a: 1 / 0)
-    assert buffer.publish(HALF_PAST_ONE + timedelta(hours=1)) == 0  # sin datos, tampoco; y no se cae
+    assert buffer.publish(HALF_PAST_EIGHT + timedelta(hours=1)) == 0  # sin datos, tampoco; y no se cae
 
 
 def test_writer_only_lets_true_and_clean_lines_through(monkeypatch):
@@ -204,11 +204,11 @@ def _log(i, pid, game, **kw):
 def test_picks_go_out_before_each_early_game(session):
     _christmas(session)
     hours = lambda day: [f"{at:%H:%M}" for at, job in buffer.slots(session, day) if job is buffer.streak]
-    assert hours(XMAS.date()) == ["13:30", "16:30", "19:00", "22:00"]
-    assert hours(DAY.date()) == ["13:30", "19:00", "22:00"]  # un día normal, como siempre
+    assert hours(XMAS.date()) == ["16:30", "19:00", "20:30", "22:00"]
+    assert hours(DAY.date()) == ["19:00", "20:30", "22:00"]  # un día normal, como siempre
     session.add(Game(id=4, sport="nba", league="nba", start_time=datetime(2026, 12, 25, 20), home_team_id=1, away_team_id=3, status="scheduled"))
     session.commit()
-    assert hours(XMAS.date()) == ["13:30", "16:30", "19:00", "22:00"]  # a las 21:00: va con el de las 20:30
+    assert hours(XMAS.date()) == ["16:30", "19:00", "20:30", "22:00"]  # a las 21:00: va con el de las 20:30
 
 
 def test_a_late_tweet_never_meets_the_next_one(session, monkeypatch, out):
