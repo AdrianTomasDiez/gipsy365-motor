@@ -62,7 +62,7 @@ def answers(tweets: list[dict], people: dict[str, tuple[list[str], bool]]) -> li
     said = "\n".join(f"{i}. {json.dumps(t['text'], ensure_ascii=False)}" for i, t in enumerate(tweets))
     data = "\n\n".join(f"{name}\n" + "\n".join(facts) for name, (facts, _) in people.items())
     text, num = {"type": "STRING"}, {"type": "INTEGER"}
-    for model in writer.MODELS:
+    for model in (*writer.MODELS[1:], writer.MODELS[0]):  # el primero, solo si no queda otro: su cupo es de los tuits
         try:
             good = {}
             for a in writer._ask(model, f"{PROMPT}\n\nJUGADORES\n{data}\n\nTUITS\n{said}", 0.9, {"tuit": num, "jugador": text, "respuesta": text}):

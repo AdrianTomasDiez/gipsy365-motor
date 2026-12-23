@@ -13,7 +13,7 @@ import publicar
 import tiktok
 
 # gratis, 20 peticiones al día cada uno (se renuevan a las 9:00 de Madrid): si uno no va o se acaba, el siguiente
-WRITERS = ("gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3-flash-preview", "gemini-3.6-flash", "gemini-3.5-flash")
+WRITERS = ("gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3-flash-preview", "gemini-3.6-flash")  # sin gemini-3.5-flash: su cupo es de los tuits (writer.py); el 23/12 se lo gastaron los vídeos
 SPARE = "gemini-3.5-flash-lite"  # casi sin tope, pero escribe soso: solo revisa, y si no queda otro
 spent: set[str] = set()  # los que ya han gastado el día
 resting: dict[str, float] = {}  # hasta cuándo se deja en paz a uno saturado: los intentos fallidos también gastan cupo

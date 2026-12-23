@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -68,6 +69,12 @@ def test_no_story_no_tweet_and_the_ai_is_asked_twice_an_hour(session, monkeypatc
     assert all(room + 2 + 93 <= discord.TWEET_MAX for *_, room, _ in asked)  # debajo van 93 letras de pick
     monkeypatch.setattr(buffer, "story_facts", lambda *a: 1 / 0)
     assert buffer.publish(HALF_PAST_EIGHT + timedelta(hours=1)) == 0  # sin datos, tampoco; y no se cae
+
+
+def test_the_videos_leave_the_first_model_to_the_tweets():
+    script = (Path(__file__).parents[2] / "video/guionista.py").read_text(encoding="utf-8")
+    writers = next(x for x in script.splitlines() if x.startswith("WRITERS")).split("#")[0]
+    assert "gemini-3-flash-preview" in writers and f'"{writer.MODELS[0]}"' not in writers
 
 
 def test_writer_only_lets_true_and_clean_lines_through(monkeypatch):

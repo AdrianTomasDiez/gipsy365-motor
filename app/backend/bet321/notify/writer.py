@@ -15,7 +15,7 @@ import httpx
 
 log = logging.getLogger(__name__)
 
-# 20 peticiones al día cada uno y los gastan sobre todo los vídeos (app/video/guionista.py), que empiezan por el otro lado de la lista
+# 20 peticiones al día cada uno. El primero es solo de los tuits; los demás los gastan también los vídeos (app/video/guionista.py)
 MODELS = ("gemini-3.5-flash", "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-3.5-flash-lite")
 CHECKER = "gemini-3.5-flash-lite"  # casi sin tope; revisa las respuestas (x_answers.py)
 GOOD = 7  # el gancho mínimo, del 1 al 10: por debajo, mejor no publicar
