@@ -11,7 +11,7 @@ const tense = (p: Partido, n: number) => {
   const { viz } = p.beats[n]
   return (viz.kind === 'last' && !viz.end) || (viz.kind === 'clock' && p.beats[n + 1]?.viz.kind === 'last')
 }
-// por fotograma, de 0 a 1: siempre la misma, menos en el tiro decisivo (`power: 0`) y cuando la voz habla bajito, que se agacha con ella
+// por fotograma, de 0 a 1: siempre la misma, menos en la tensión (`tense`) y en el tiro decisivo (`power: 0`), que se va, y cuando la voz habla bajito, que se agacha con ella
 const curve = (p: Partido) => {
   const loud = (a: string) => {
     const said = [...a].map(Number).filter((v) => v >= 2)
@@ -23,7 +23,8 @@ const curve = (p: Partido) => {
   let under = 1
   return Array.from({ length: p.total }, (_, x) => {
     while (p.beats[n + 1] && p.beats[n + 1].from <= x) n++
-    on += Math.max(-1 / 20, Math.min(1 / 40, (p.beats[n].power ?? 1) - on))
+    const b = p.beats[n]
+    on += Math.max(-1 / 20, Math.min(p.beats[n - 1]?.tense ? 1 / 12 : 1 / 40, (b.tense ? 0 : (b.power ?? 1)) - on)) // al resolverse la tensión vuelve de golpe
     under += (Math.min(1, Math.max(0.4, loud(p.amp.slice(Math.max(0, x - 25), x + 26)) / usual)) - under) * 0.08
     return on * under * Math.min(1, (p.total - x) / 24)
   })
@@ -36,6 +37,12 @@ const hits = (p: Partido, n: number): Hit[] => {
   const { viz } = b
   const long = (p.beats[n + 1]?.from ?? p.total) - b.from
   const out: Hit[] = (b.sfx ?? []).map((s) => [0, s, 0.27])
+  if (b.tense && !tense(p, n)) {
+    let first = n
+    while (p.beats[first - 1]?.tense) first--
+    const gone = b.from - p.beats[first].from // el latido sigue de una escena a otra, creciendo y sin perder el paso
+    for (let k = Math.ceil(gone / HEART); k * HEART - gone < long; k++) out.push([k * HEART - gone, 'heart', Math.min(0.6, 0.3 + 0.04 * k)])
+  }
   if (tense(p, n)) for (let k = 0; k * HEART < long; k++) out.push([k * HEART, 'heart', Math.min(0.9, 0.6 + 0.07 * k)])
   if (viz.kind === 'last') {
     if (viz.end === 'in') out.push([0, 'swish', 0.45], [1, 'boom', 0.2], [2, 'crowd', 0.3])
