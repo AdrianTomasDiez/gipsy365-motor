@@ -232,7 +232,7 @@ def test_a_streak_from_when_he_played_less_is_not_a_pick():
     assert picks.is_streak(a, 20) and a["now20"] < 0.3 and not picks.is_pick(a, 20)
     same = [g | {"minutes": 16} for g in games]
     a = picks.analyze(GAME, MARKET, _side(1.90, "under"), same, 1, "pts", "2025-26", {})
-    assert picks.is_pick(a, 20) and not picks.is_pick(a | {"missing": 0.3}, 20)  # sin sus compañeros, tampoco
+    assert picks.is_pick(a, 20) and picks.is_pick(a | {"missing": 3}, 20)  # las bajas de su equipo ya no lo quitan
     assert any("Más minutos" in c for c in picks.analyze(GAME, MARKET, _side(1.90, "under"), games, 1, "pts", "2025-26", {})["cons"])
 
 
@@ -275,7 +275,9 @@ def test_secret_versions_compete_with_the_published_rule():
     v = picks.versions(a, 20)
     assert set(v) == {"unidades", "clv"}  # 12 de 20: la publicada pide 14
     assert (v["unidades"]["bookmaker"], v["clv"]["bookmaker"], v["clv"]["price"]) == ("Bet365", "Paf", 2.02)  # clv: casa rápida
-    assert set(picks.versions(a | {"rates": [("L5", 4, 5), ("L20", 14, 20)], "now20": 0.7}, 20)) == {"publicada", "unidades", "clv"}
+    streak = a | {"rates": [("L5", 4, 5), ("L20", 14, 20)], "now20": 0.7}
+    assert set(picks.versions(streak, 20)) == {"publicada", "bajas", "unidades", "clv"}
+    assert set(picks.versions(streak | {"missing": 0.3}, 20)) == {"publicada", "clv"}  # la de las bajas sigue en secreto
     assert set(picks.versions(a | {"missing": 0.3}, 20)) == {"clv"}  # "menos de" sin compañeros
     assert set(picks.versions(a | {"proj_prob": 0.51}, 20)) == {"unidades"}  # a favor, pero por poco
     assert set(picks.versions(a | {"price": 1.8, "market_prob": 0.49}, 20)) == set()

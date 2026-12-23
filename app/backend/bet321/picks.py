@@ -13,7 +13,7 @@ from bet321.analysis import insights
 from bet321.analysis.reasons import reasons
 from bet321.analysis.value import SPANISH_BOOKS
 from bet321.injuries_api import list_injuries
-from bet321.models import Game, PickLog, Player, PlayerGameStats, Team
+from bet321.models import Game, PlayerGameStats, Team
 from bet321.notify.card import stat_value
 from bet321.odds_api import FOOTBALL_PROP_STATS, PROP_STATS, _upcoming_markets
 from bet321.players_api import _season, player_games
@@ -41,9 +41,11 @@ PROP_MAX_PRICE = 2.30
 PROP_MIN_PRICE, STUDY_PROP_MIN_PRICE = 1.70, MIN_PRICE
 PROP_L5, PROP_L20 = 0.8, 0.7  # L5 de 0,8 a 1 (sin llegar): 4 de 5
 # 22/12, con lo guardado a su cuota real del 12 al 21/12: la racha salía sobre todo en jugadores con el papel cambiado
-# (los 5 "menos de" de Coby White, perdidos). Las 20 últimas tienen que cumplir también con los minutos de ahora, y un
-# "menos de" no sale si faltan compañeros que suman esta parte o más de la media del jugador en ese stat (secretos con
-# la regla: de 197 y +6,7 u a 81 y +13,7 u; publicados: de 146 y +2,5 u a 49 y +7,0 u)
+# (los 5 "menos de" de Coby White, perdidos). Las 20 últimas tienen que cumplir también con los minutos de ahora.
+# Además, un "menos de" no salía si faltaban compañeros que suman esta parte o más de la media del jugador en ese stat.
+# Quitado de lo publicado esa misma noche: solo dejaba pasar 13 de 111 "menos de" y los que quitaba quedaban en 0 (12 al
+# 21/12: publicados 54 y −0,1 u solo con minutos, 28 y −1,7 u con las dos; secretos 101 y +5,8 u, 39 y +5,5 u). Sigue en
+# secreto en la versión "bajas", para comparar
 MAX_MISSING = 0.25
 RULE_ROI = 0.10  # lo que ganó la regla en la simulación (+13 %), algo rebajado: fija la cuota mínima del pick
 # casas que se descargan cada 5 min: su cuota es la de ahora; si pagan casi lo mismo que la mejor, mandan ellas
@@ -203,21 +205,6 @@ def side_prob(expected_value: float, stat: str, side: str, line: float) -> float
     return under if side == "under" else 1 - under
 
 
-def short_handed(session: Session, logs: list[PickLog]) -> list[PickLog]:
-    """De esos picks, los "menos de" de la NBA que hoy ya no saldrían por las bajas de su equipo."""
-    out = {i["player"]["id"] for i in list_injuries(session, "nba") if i["status"] in SKIP_STATUS}
-    boxes, found = {}, []
-    for lg in logs:
-        team = lg.sport == "nba" and lg.side == "under" and lg.player_id and lg.stat and session.get(Player, lg.player_id).team_id
-        if not team:
-            continue
-        if team not in boxes:
-            boxes[team] = _box_scores(session, team)
-        if missing_share(boxes[team], lg.player_id, lg.stat, out) >= MAX_MISSING:
-            found.append(lg)
-    return found
-
-
 def analyze(game: dict, market: dict, side: dict, games: list[dict], team_id: int | None, stat: str, season: str,
             allowed: dict[int, float], absent: list[dict] | None = None) -> dict | None:
     """Análisis completo de un lado de una prop, sin filtros de pick (la web enseña todas).
@@ -320,9 +307,8 @@ def is_streak(a: dict, n_games: int, min_price: float | None = None) -> bool:
 
 
 def is_pick(a: dict, n_games: int) -> bool:
-    """La racha sólida, si además encaja con el papel que tiene hoy el jugador (minutos y bajas de su equipo, 22/12)."""
-    return (is_streak(a, n_games) and (a.get("now20") is None or a["now20"] >= PROP_L20)
-            and (a["side"] == "over" or a.get("missing", 0) < MAX_MISSING))  # fmt: skip
+    """La racha sólida, si además se sostiene con los minutos que juega ahora (22/12)."""
+    return is_streak(a, n_games) and (a.get("now20") is None or a["now20"] >= PROP_L20)
 
 
 def rank(p: dict) -> float:
@@ -473,6 +459,9 @@ def versions(a: dict, n_games: int) -> dict[str, dict]:
     edge = a["price"] * fair - 1 if fair else None
     if is_pick(a, n_games):
         out["publicada"] = a | {"score": rank(a), "prudent_ev": edge}
+        # la publicada hasta la noche del 22/12 (lo apuntado antes como "publicada" es de esta): comparar desde el 23/12
+        if a["side"] == "over" or a["missing"] < MAX_MISSING:
+            out["bajas"] = out["publicada"]
     if (UNITS_MIN_PRICE <= a["price"] <= UNITS_MAX_PRICE and PROP_L5 <= pct["L5"] < 1 and pct["L20"] >= UNITS_L20
             and (a["now20"] is None or a["now20"] >= UNITS_NOW20) and (a["side"] == "over" or a["missing"] < MAX_MISSING)
             and a["proj_prob"] > (fair or 1 / a["price"])):  # fmt: skip

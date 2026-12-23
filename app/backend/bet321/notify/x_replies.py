@@ -43,7 +43,7 @@ GUIDE_FROM, GUIDE_LAST, GUIDE_PICKS = 19, 21, 3  # horas de Madrid: a las 21 sal
 SOON = timedelta(hours=2)  # un partido de la tarde que empieza en menos de esto va primero
 
 # cuentas a las que responder (Proyecto/Plan de marketing.md): aficionados que hablan de NBA a diario y con miles de seguidores, vistos en X el 22/12/2026, y medios
-FANS = ("Heat_Spain", "PlanetaHeat", "SomosMavs", "WarriorsLatam_", "Spurs_Latam", "NBALAKERSBLOG", "TheNightMVP", "crossoverxnba",
+FANS = ("demas6Basket", "Heat_Spain", "PlanetaHeat", "SomosMavs", "WarriorsLatam_", "Spurs_Latam", "NBALAKERSBLOG", "TheNightMVP", "crossoverxnba",
         "RodAzurmendi", "AdriMercaderNBA")  # fmt: skip
 MEDIA = ("NBAspain", "GIGANTESbasket", "nbamaniacs", "hispanosnba", "NBALatam")
 NO_SELLERS = "-pick -picks -stake -cuota -parlay -combinada -apuesta -apuestas"  # quien cuelga su apuesta no da pie a responder
