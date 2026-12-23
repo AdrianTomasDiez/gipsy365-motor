@@ -17,7 +17,7 @@ from publicar import secret
 
 VOICE, MODELS, FPS = "es-es-training-9", ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"), 30  # el primero actúa; el lite lee más plano
 ON_PC = os.name == "nt"
-PACE, PUSH = 17.5, 1.3  # letras por segundo, pausas incluidas, y lo más que se acelera una toma: más ya suena a ardilla
+PACE, PUSH = 15.5, 1.1  # letras por segundo, pausas incluidas, y lo más que se acelera una toma: con 1,25 se notaba que el audio iba acelerado (23/12/2026)
 WHISPER = "C:/MoneyPrinterTurbo/.venv/Scripts/python.exe" if ON_PC else sys.executable  # ese programa ya trae faster-whisper
 LISTEN = """import json, sys
 from faster_whisper import WhisperModel
@@ -63,7 +63,7 @@ def polish(pcm: array.array, rate: int) -> array.array:
         j = i
         while j < len(level) and level[j] < 350:
             j += 1
-        keep += range(i, j) if j - i <= 14 else [*range(i, i + 7), *range(j - 7, j)]  # pausas de 0,28 s como mucho
+        keep += range(i, j) if j - i <= 18 else [*range(i, i + 9), *range(j - 9, j)]  # pausas de 0,36 s como mucho
         keep += [j] if j < len(level) else []
         i = j + 1
     spoken = [v for v in level if v >= 350] or [4000]
@@ -232,6 +232,6 @@ if __name__ == "__main__":
         assert held.tolist() == (word + hush + [0] * 10 + word + hush + word if right == 1 else word + hush + word + hush + [0] * 10 + word), early
     said = polish(array.array("h", [1000, -1000] * 1000 + [8000, -8000] * 1000), 1000)  # tras el pulido, el grito sigue muy por encima del susurro
     assert max(said[3000:]) > 3 * max(said[:1000])
-    assert push(175, 10) == 1 and push(140, 10) == 1.25 and push(100, 10) == PUSH and push(300, 10) == 1
+    assert push(155, 10) == 1 and push(150, 10) == 15.5 / 15 and push(100, 10) == PUSH and push(300, 10) == 1
     assert list(louder(array.array("h", [1000, -1000, 32000])))[:2] == [1500, -1500] and max(louder(array.array("h", [32000]))) < 25501
     main(sys.argv[1], "--voz" in sys.argv)
