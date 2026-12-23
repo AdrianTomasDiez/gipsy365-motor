@@ -40,7 +40,6 @@ OEMBED = "https://publish.x.com/oembed"
 X_IMAGES = 4  # las que deja X por tuit
 CREATE = "mutation($i: CreatePostInput!) { createPost(input: $i) { ... on PostActionSuccess { post { id } } ... on MutationError { message } } }"
 LAST = "query($i: PostsInput!) { posts(first: 8, input: $i) { edges { node { text externalLink } } } }"
-TRY = 4  # solo se le pide a la IA en los primeros minutos de cada media hora: su cupo gratis es de 20 al día y lo usan los vídeos
 STORY = 190  # letras del principio, como mucho
 LEAD = timedelta(minutes=90)  # lo que sale un pick antes de un partido de la tarde
 HOUR = timedelta(hours=1)  # los partidos (o los tuits) con menos de esto entre ellos van juntos
@@ -265,13 +264,16 @@ def _more(s, player: Player, hits: int, now: datetime, turn: int) -> str:
 
 
 def streak(s, now: datetime):
-    if now.minute % 30 >= TRY:
-        return None
     today = now.astimezone(alerts.MADRID).date()
     days = {f"{today - timedelta(days=i)}" for i in range(x_replies.STREAK_REPEAT_DAYS)}
     keys = [k.split(":") for k in s.scalars(select(AlertSent.key).where(AlertSent.key.like("buffer:racha:%")))]
     if not (found := x_replies.pick_streak(s, now, {int(pid) for _, _, pid, day, *_ in keys if day in days})):
         return None
+    # a la IA, una vez cada media hora: su cupo gratis es de 20 al día y lo usan los vídeos. Se apunta en vez de mirar el minuto: el 23/12
+    # solo valían los 4 primeros y las pasadas, de 7 min, se los saltaban
+    if _seen(s, asked := f"buffer:ia:{now:%Y-%m-%d-%H}:{now.minute // 30}"):
+        return None
+    alerts._store(s, "BUFFER", [asked])
     lg, game, games, hits = found
     player = s.get(Player, lg.player_id)
     rival = s.get(Team, game.away_team_id if game.home_team_id == player.team_id else game.home_team_id).name

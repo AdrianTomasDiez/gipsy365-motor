@@ -63,7 +63,7 @@ def test_one_pick_at_each_hour_without_repeating_the_player(session, out, picks)
 def test_no_story_no_tweet_and_the_ai_is_asked_twice_an_hour(session, monkeypatch, out, picks):
     asked = []
     monkeypatch.setattr(writer, "opening", lambda *a: asked.append(a) or "")
-    assert [buffer.publish(HALF_PAST_ONE + timedelta(minutes=m)) for m in (0, 5, 29, 30)] == [0] * 4 and not out["threads"]
+    assert [buffer.publish(HALF_PAST_ONE + timedelta(minutes=m)) for m in (9, 16, 29, 30)] == [0] * 4 and not out["threads"]
     assert [(facts, before, task) for facts, before, _, _, task in asked] == [(["datos"], ["El de ayer"], writer.PICK)] * 2
     assert all(room + 2 + 93 <= discord.TWEET_MAX for *_, room, _ in asked)  # debajo van 93 letras de pick
     monkeypatch.setattr(buffer, "story_facts", lambda *a: 1 / 0)
