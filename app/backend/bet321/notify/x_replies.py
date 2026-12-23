@@ -410,11 +410,11 @@ def send_guide(now: datetime | None = None) -> int:
         names = [(p.name, lg, when_of(g), hits) for p, (lg, g, _, hits) in zip(players, top, strict=True)]
         last = [plain_name(p.name).split()[-1] for p in players]
         body = ("📋 **A quién responder hoy** · 10 minutos, 5 respuestas (los botones 🔎 abren sus tuits, lo último primero)\n"
-                "1. **Aficionados:** cuentas de equipos y de NBA que opinan y preguntan. Ahí es donde mejor cae una respuesta.\n"
+                "1. **Aficionados:** gente con tirón que habla de NBA a diario. No valen todos sus tuits: busca los que comentan un jugador o un partido.\n"
                 + (f"2. **{', '.join(last)}:** quien habla de tus jugadores de hoy. Muchos llevan tu mismo pick: diles que coincidís.\n" if last else "")
                 + f"{3 if last else 2}. **Medios NBA:** solo si preguntan algo y hace menos de 30 minutos; después hay cientos de respuestas.\n"
                 "**Pasa de** quien solo vende su canal y de las noticias sin opinión: no dan pie a nada.\n"
-                "**El tuit bueno:** de hace menos de 2 horas y con pocas respuestas. **La tuya:** una frase, sin enlaces y nunca igual dos veces. "
+                "**El tuit bueno:** de hace menos de 2 horas y con pocas respuestas. No hace falta que pregunte: a un «Wemby está que se sale» le pega un «ya ves, tío» y un dato suyo. **La tuya:** una frase, sin enlaces y nunca igual dos veces. "
                 "Si te contestan, sigue tú la charla.\n"
                 "**¿No sabes qué poner?** Comparte el tuit por privado con el bot Gipsy365 y te escribe la respuesta.")  # fmt: skip
         if top:
