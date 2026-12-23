@@ -48,7 +48,7 @@ Elige UN solo hilo y tira lo demás. Cinco números como mucho en todo el vídeo
 CÓMO SE CUENTA
 1. Gancho: una frase que le pueda pasar a cualquiera o que deje una pregunta abierta. Nunca un nombre ni una estadística.
 2. Quién es y qué le pasa. Que duela o que dé apuro.
-3. Un golpe de guasa sobre lo que está pasando en la historia. El narrador no sale NUNCA: nada de contar qué haría él («yo ahí me voy a casa», «yo ese día no salgo», «a mí me pasa eso y…»). Ni «yo», ni «a mí», ni «me voy».
+3. Cuenta, no comentes. NO hay que hacer gracia: casi ningún vídeo lleva una broma. Fuera la frase que comenta lo que se acaba de oír en vez de contar algo nuevo: remates («¡Ni los Reyes Magos aciertan tanto!»), comparaciones traídas de fuera, exageraciones para rellenar («hace las maletas y se deja al hijo») o lo que haría el narrador («yo ahí me voy a casa»). El narrador no sale nunca: ni «yo», ni «a mí», ni «me voy». Si algo hace gracia, que sea porque pasó de verdad.
 4. El giro. Frases cortísimas, cortadas en el mejor momento, y la siguiente escena resuelve.
 5. Lo gordo.
 SI TODO SE DECIDE AL FINAL (canasta ganadora, tiro fallado que lo habría ganado, prórroga), ESE es el momento del vídeo: párate ahí y revívelo desde dentro de uno de los dos equipos, que quien lo oiga se quede sin aire.
@@ -66,7 +66,7 @@ No te rías de nadie: con el que falla se tiene cariño. Las frases entre comill
 
 EJEMPLO DE LO QUE GUSTA
 Imagínate que te sale todo mal delante de miles de personas. / Y a los dos días tienes que volver. / Eso le pasó a Mikel Brown, un novato de veinte años. /
-Contra los Thunder mete un triple… y falla los seis siguientes. / Su equipo ganaba de veinte. Y perdió. / Para meterse debajo de la cama. /
+Contra los Thunder mete un triple… y falla los seis siguientes. / Su equipo ganaba de veinte. Y perdió. /
 Dos días después, otra vez los Thunder. Y en su casa. / ¿Y qué hace el chaval? Primer tiro, dentro. Segundo tiro… / ¡triple! ¡Toma ya! /
 Y en el segundo cuarto se le va la olla: ¡diecisiete puntos! / Y espera. Tira Shai, la estrella de los Thunder… / ¡y el novato le pone un tapón! / Y esta vez ganan ellos. /
 ¿Lo que más me gusta? El primer día tiró siete triples y metió uno. / El segundo tiró otros siete. Y metió cinco. / No se escondió. Volvió a tirar.
@@ -74,7 +74,7 @@ Y en el segundo cuarto se le va la olla: ¡diecisiete puntos! / Y espera. Tira S
 LA VERDAD
 - Solo puedes contar lo que está en DATOS. No inventes motivos, sentimientos, lesiones, frases, público ni récords, ni digas que alguien es el mejor de algo si no lo pone.
 - Los números, exactos y como están. No hagas cuentas ni redondees (14,2 puntos sí puede ser «unos catorce»). Cuidado con de qué partido es cada cosa y en qué orden pasó.
-- Las bromas y exageraciones valen, si se nota que lo son. Lo que hizo o sintió el público, el equipo o el jugador, no: eso es inventar.
+- Lo que hizo o sintió el público, el equipo o el jugador, no: eso es inventar.
 - Si en los datos hay una predicción nuestra («yo digo que…»), dila tal cual, con su número, y que la historia lleve a ella.
 - Nada de apuestas, cuotas, dinero, casas ni la palabra pick. Sin tacos.
 
@@ -100,6 +100,9 @@ Apunta en `errores` cada frase que afirme un HECHO que los datos no dicen o que 
 algo inventado (motivos, lesiones, récords, «el mejor», «por primera vez», lo que hizo o pensó el público o el jugador), un resultado mal contado, o algo que dé a entender lo que no fue.
 No apuntes las bromas ni las opiniones del narrador, ni las formas de hablar, ni los redondeos hacia el entero más cercano, ni las cosas que cualquiera sabe de la NBA y son ciertas.
 Haz las cuentas con cuidado antes de decir que algo está mal. Que falte contexto no es un error. En `motivo`, qué dicen los datos; en `es_falso`, true solo si después de comprobarlo la frase es mentira o está inventada. Si todo está bien, lista vacía.
+Después, en `forzadas`, las frases metidas para hacer gracia que no vienen a cuento: un remate que solo comenta lo que se acaba de decir, una comparación con algo que no tiene que ver con la historia, o lo que haría el narrador.
+Prueba: quita la frase y lee la de antes y la de después seguidas; si no se pierde nada de la historia y suena más natural, es forzada. Ejemplos: «Yo ahí me voy a casa y no vuelvo», «¡Ni los Reyes Magos aciertan tanto!», «El padre hace las maletas y se deja al hijo» (ya se había dicho que se fue sin él).
+NO son forzadas: el gancho y lo que lo desarrolla, el cierre, una reacción corta a lo que acaba de pasar («¡Toma ya!», «¡De veintinueve, tío!»), una pregunta que abre la frase siguiente ni nada que cuente un hecho. Lo normal es que haya una o ninguna.
 """
 
 
@@ -214,14 +217,14 @@ def problems(script: dict, facts: str, scenes: dict, cast: dict) -> list[str]:
     return out
 
 
-def review(script: dict, facts: str) -> list[str]:
-    """Otra IA compara cada frase, y lo que se lee en pantalla, con los datos."""
+def review(script: dict, facts: str, picky: bool = True) -> list[str]:
+    """Otra IA compara cada frase, y lo que se lee en pantalla, con los datos. Con `picky`, caza también las gracias forzadas."""
     lines = [f"{i}. {b['texto']}" + (f" [en pantalla: {' '.join([*b.get('lineas', []), str(b.get('numero') or ''), b.get('rotulo', '')]).strip()}]" if b["escena"] in ("texto", "numero", "jugador", *SHOTS) else "")
              for i, b in enumerate(script["escenas"], 1)]  # fmt: skip
     text = {"type": "STRING"}
-    schema = {"type": "OBJECT", "required": ["errores"], "properties": {"errores": {"type": "ARRAY", "items": {"type": "OBJECT", "required": ["frase", "motivo", "es_falso"], "propertyOrdering": ["frase", "motivo", "es_falso"], "properties": {"frase": text, "motivo": text, "es_falso": {"type": "BOOLEAN"}}}}}}
-    found = call(f"{REVIEW}\nDATOS\n{facts}\n\nGUION\n" + "\n".join(lines) + f"\nTexto del post: {script['texto_del_post']}", schema, 0, (SPARE,))["errores"]
-    return [f"«{e['frase']}»: {e['motivo']}" for e in found if e["es_falso"]]
+    schema = {"type": "OBJECT", "required": ["errores", "forzadas"], "properties": {"forzadas": {"type": "ARRAY", "items": {"type": "OBJECT", "required": ["frase", "motivo"], "properties": {"frase": text, "motivo": text}}}, "errores": {"type": "ARRAY", "items": {"type": "OBJECT", "required": ["frase", "motivo", "es_falso"], "propertyOrdering": ["frase", "motivo", "es_falso"], "properties": {"frase": text, "motivo": text, "es_falso": {"type": "BOOLEAN"}}}}}}
+    found = call(f"{REVIEW}\nDATOS\n{facts}\n\nGUION\n" + "\n".join(lines) + f"\nTexto del post: {script['texto_del_post']}", schema, 0, (SPARE,))
+    return [f"«{e['frase']}»: {e['motivo']}" for e in found["errores"] if e["es_falso"]] + [f"«{e['frase']}»: suena forzada y no cuenta nada. Quítala y une la de antes con la de después; no la cambies por otra gracia." for e in found["forzadas"] if picky]
 
 
 def viz(b: dict, scenes: dict, cast: dict) -> dict:
@@ -287,7 +290,7 @@ def write(guion: dict, before: list[str] = ()) -> dict | None:
         if not script["hay_historia"]:
             print("sin historia:", script["elegido"])
             return None
-        wrong = problems(script, facts + "\n" + drawn, scenes, cast) or review(script, facts + "\n" + drawn)
+        wrong = problems(script, facts + "\n" + drawn, scenes, cast) or review(script, facts + "\n" + drawn, turn < ROUNDS - 2)  # al final, mejor un vídeo con una gracia de más que ninguno
         if not wrong:
             break
         print(f"vuelta {turn + 1}, a corregir:", *wrong, sep="\n  ")
@@ -327,6 +330,10 @@ def check() -> None:
     assert not last("tiro_final", "no_entra", "tiro_final", "entra") and last("tiro_final", "tiro") and last("entra")
     ending = lambda text: problems(ok | {"escenas": [*ok["escenas"][:-1], ok["escenas"][-1] | {"texto": text}]}, facts, {}, {"Suggs": {}})
     assert not ending("¿Será esta la vez? ¿O le sigue teniendo la misma manía de siempre?") and ending("¿Y tú qué opinas de todo esto que ha hecho Suggs?") and ending("¿Racha o casualidad? Te leo en los comentarios, venga.")
+    global call
+    real, call = call, lambda *_: {"errores": [{"frase": "a", "motivo": "b", "es_falso": False}], "forzadas": [{"frase": "¡Ni los Reyes Magos!", "motivo": "c"}]}
+    assert len(review(ok, facts)) == 1 and not review(ok, facts, picky=False)
+    call = real
     said = [{"text": k, "mood": "worried"} for k in ("tiro_final", "no_entra", "tiro_final", "entra", "texto")]
     act([{"escena": b["text"]} for b in said], said)
     assert [b["power"] for b in said] == [0, 0, 0, 0, 2]

@@ -7,7 +7,7 @@ import type { Partido } from './types'
 
 void React
 export const HEART = 22 // fotogramas entre latidos: la imagen late a la vez (Last, en Escenas.tsx)
-const BED = 0.13 // con las pistas de musica.py queda entre 22 (suave) y 17 dB (con todo) por debajo de la voz: se nota el ritmo y no la tapa
+const BED = 0.08 // con las pistas de musica.py queda unos 24 dB por debajo de la voz; a 18 se quejó el dueño de que estaba «súper fuerte» (23/12/2026)
 const RISE = 1 / 45 // fotogramas que tarda en subir un punto; en bajar, algo menos
 const FALL = 1 / 28
 
@@ -17,19 +17,27 @@ const tense = (p: Partido, n: number) => {
 }
 const powers = (p: Partido) => p.beats.reduce<number[]>((all, b) => [...all, b.power ?? all.at(-1) ?? 1], [])
 
-// por fotograma: cuánta música hay, de 0 a 3, y cuánto se asoma en los silencios de la voz, de 0 a 1
+// por fotograma: cuánta música hay, de 0 a 3, cuánto se asoma en los silencios de la voz, de 0 a 1, y cuánto se agacha cuando la voz habla bajito
 const curve = (p: Partido) => {
+  const loud = (a: string) => {
+    const said = [...a].map(Number).filter((v) => v >= 2)
+    return said.length ? said.reduce((x, v) => x + v, 0) / said.length : 0
+  }
+  const usual = loud(p.amp) || 1
   const goal = powers(p)
   let n = 0
   let now = 0
   let gap = 0
+  let under = 1
   return Array.from({ length: p.total }, (_, x) => {
     while (p.beats[n + 1] && p.beats[n + 1].from <= x) n++
     const to = x > p.total - 24 ? 0 : goal[n]
     now = to > now ? Math.min(to, now + RISE) : Math.max(to, now - (x > p.total - 24 ? now / (p.total - x) : FALL))
     const talking = /[2-9]/.test(p.amp.slice(Math.max(0, x - 6), x + 9)) // baja un poco antes de que vuelva la voz
     gap += ((talking ? 0 : 1) - gap) * (talking ? 0.2 : 0.05)
-    return { now, gap }
+    const near = loud(p.amp.slice(Math.max(0, x - 25), x + 26))
+    under += (Math.min(1, Math.max(0.45, near / usual)) - under) * 0.08
+    return { now, gap, under }
   })
 }
 
@@ -67,9 +75,9 @@ export const Sonido = ({ p }: { p: Partido }) => {
   const line = curve(p)
   // de 1 a 3, la capa llena va tapando a la suave; por debajo de 1 solo queda la suave, que se apaga
   const layer = (full: boolean) => (x: number) => {
-    const { now, gap } = line[Math.min(x, p.total - 1)]
+    const { now, gap, under } = line[Math.min(x, p.total - 1)]
     const share = Math.min(1, Math.max(0, (now - 1) / 2))
-    return BED * Math.min(1, now) * (1 + 0.3 * share) * (full ? share : 1 - share) * (1 + 0.5 * gap)
+    return BED * Math.min(1, now) * (1 + 0.15 * share) * (full ? share : 1 - share) * (1 + 0.3 * gap) * under
   }
   return (
     <>
