@@ -78,7 +78,6 @@ def candidates(session) -> list[dict]:
 
 def send() -> int:
     """En cada pasada: la lista nueva al Worker (sustituye a la de antes). Devuelve cuántos vigila."""
-    # shortcut: prop_rows se calcula otra vez (ya lo hizo find_picks); cachearlo si la pasada se hace lenta
     with SessionLocal() as s:
         found = candidates(s)
     if worker.radar(found):

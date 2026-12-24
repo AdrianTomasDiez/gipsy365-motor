@@ -186,15 +186,19 @@ def teams_of(event: dict) -> tuple[str, str] | None:
     return (side[1], side[2]) if 1 in side and 2 in side else None
 
 
-def sync() -> dict:
-    """Lee DAZN Bet y guarda sus cuotas. Si la fuente falla, avisa y no guarda nada (no tumba la pasada)."""
+def fetch() -> tuple[list[tuple[dict, list[dict]]], datetime]:
+    """Baja la NBA de DAZN Bet sin tocar la base. Si falla, avisa y no devuelve nada (no tumba la pasada)."""
     fetched_at = datetime.now(UTC)
-    counts, unknown = Counter(), set()
     try:
-        data = fetch_nba(fetched_at)
+        return fetch_nba(fetched_at), fetched_at
     except (OSError, TimeoutError, WebSocketException, ValueError) as e:
-        log.warning("DAZN Bet: %s", type(e).__name__)
-        return {}
+        log.warning("DAZN Bet: %s: %s", type(e).__name__, e)
+        return [], fetched_at
+
+
+def store(data: list[tuple[dict, list[dict]]], fetched_at: datetime) -> dict:
+    """Guarda las cuotas de los partidos que tenemos."""
+    counts, unknown = Counter(), set()
     with SessionLocal() as s:
         players = {_name_key(p.name): p.id for p, sport in s.execute(
             select(Player, Team.sport).outerjoin(Team, Team.id == Player.team_id)) if sport in (None, "nba")}  # fmt: skip

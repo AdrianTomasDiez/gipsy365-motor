@@ -4,7 +4,7 @@ import math
 from collections import defaultdict
 from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
-from statistics import NormalDist, mean
+from statistics import NormalDist, fmean as mean
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from bet321.analysis import insights
 from bet321.analysis.reasons import reasons
 from bet321.analysis.value import SPANISH_BOOKS
+from bet321.collectors import odds
 from bet321.injuries_api import list_injuries
 from bet321.models import Game, PlayerGameStats, Team
 from bet321.notify.card import stat_value
@@ -47,6 +48,10 @@ PROP_L5, PROP_L20 = 0.8, 0.7  # L5 de 0,8 a 1 (sin llegar): 4 de 5
 # 21/12: publicados 54 y −0,1 u solo con minutos, 28 y −1,7 u con las dos; secretos 101 y +5,8 u, 39 y +5,5 u). Sigue en
 # secreto en la versión "bajas", para comparar
 MAX_MISSING = 0.25
+# 24/12 (Edgecombe, "menos de 15,5" sin LeBron ni Embiid): en vez de ese corte, la proyección de hoy (minutos, rival y
+# bajas) tiene que dar también esta ventaja a la cuota. Con 1.049 apuestas secretas de racha ≥ 0,7 (13 al 23/12), las bajas
+# añaden acierto a la cuota (t = 3,1; en los "menos de" y en los "más de"). Quita 2 de cada 10 picks, no la mitad: +18,2 u
+# (135) frente a +15,5 u (167). Ojo: los que quita no perdieron en esos días (44, +4,2 u); la de antes sigue en "minutos"
 RULE_ROI = 0.10  # lo que ganó la regla en la simulación (+13 %), algo rebajado: fija la cuota mínima del pick
 # casas que se descargan cada 5 min: su cuota es la de ahora; si pagan casi lo mismo que la mejor, mandan ellas
 FRESH_BOOKS, FRESH_MARGIN = ("Winamax", "LeoVegas", "Paf", "Kirolbet"), 0.97
@@ -160,26 +165,42 @@ def _box_scores(session: Session, team_id: int) -> list[dict[int, dict]]:
     return [b for b in boxes.values() if b]
 
 
-def missing_share(boxes: list[dict[int, dict]], player_id: int, stat: str, out: Collection[int]) -> float:
-    """Lo que dejan libre los compañeros que hoy faltan, en partes de la media del jugador (0,25 = un cuarto).
+def missing_mates(boxes: list[dict[int, dict]], player_id: int, stat: str, out: Collection[int]) -> dict[int, float]:
+    """Compañero -> lo que deja libre hoy, en partes de la media del jugador (0,25 = un cuarto).
 
     Cada compañero cuenta según en cuántos de los últimos 20 partidos del jugador estuvo: si ya faltaba en todos, su
     ausencia ya está en las rachas. Los que han vuelto restan. Falta hoy quien está de baja o no jugó el último partido."""
     mine = [b for b in boxes if player_id in b][:20]
     if not mine:
-        return 0.0
+        return {}
     key = "pts" if stat == "pra" else stat
     today, mates = boxes[0].keys() - set(out), defaultdict(list)
     for box in mine:
         for pid, stats in box.items():
             if pid != player_id:
                 mates[pid].append(stat_value(stats, key))
-    free = 0.0
-    for pid, values in mates.items():
-        if len(values) >= 3:
-            share = len(values) / len(mine)
-            free += mean(values) * (share - 1 if pid in today else share)
-    return free / max(mean(stat_value(b[player_id], stat) for b in mine), 1)
+    own = max(mean(stat_value(b[player_id], stat) for b in mine), 1)
+    return {pid: mean(values) * (len(values) / len(mine) - (pid in today)) / own for pid, values in mates.items() if len(values) >= 3}
+
+
+def missing_share(boxes: list[dict[int, dict]], player_id: int, stat: str, out: Collection[int]) -> float:
+    """Lo que dejan libre entre todos los compañeros que hoy faltan (menos lo que se llevan los que han vuelto)."""
+    return sum(missing_mates(boxes, player_id, stat, out).values())
+
+
+def role_reasons(a: dict, mates: list[str]) -> tuple[list[str], list[str]]:
+    """(a favor, en contra) de lo que se espera hoy del jugador. mates: los compañeros de baja que más hueco le dejan."""
+    pros, cons, over = [], [], a["side"] == "over"
+    if mates:
+        who = " y ".join(mates)
+        (pros if over else cons).append(f"Hoy {'falta' if len(mates) == 1 else 'faltan'} {who}: le toca hacer más.")
+    text = (f"Contando minutos, rival y bajas, hoy esperamos {insights._num(round(a['expected'], 1))} "
+            f"{insights.STAT_ES[a['stat']]}.")  # fmt: skip
+    if a["proj_prob"] * a["price"] >= 1 + RULE_ROI:
+        pros.append(text)
+    else:
+        cons.append(f"{text} Va muy justo para esta cuota.")
+    return pros, cons
 
 
 # 22/12: lo que se espera que haga hoy un jugador, no lo que suele hacer. Pesos ajustados con 27.000 partidos de jugador
@@ -306,9 +327,14 @@ def is_streak(a: dict, n_games: int, min_price: float | None = None) -> bool:
             and len(a.get("books", [])) >= PROP_MIN_BOOKS and beats_sharp(a["price"], a.get("sharp_prob")))  # fmt: skip
 
 
-def is_pick(a: dict, n_games: int) -> bool:
+def keeps_minutes(a: dict, n_games: int) -> bool:
     """La racha sólida, si además se sostiene con los minutos que juega ahora (22/12)."""
     return is_streak(a, n_games) and (a.get("now20") is None or a["now20"] >= PROP_L20)
+
+
+def is_pick(a: dict, n_games: int) -> bool:
+    """Y si lo que se espera hoy del jugador (minutos, rival y bajas de su equipo) confirma la ventaja (24/12)."""
+    return keeps_minutes(a, n_games) and (a.get("proj_prob") is None or a["proj_prob"] * a["price"] >= 1 + RULE_ROI)
 
 
 def rank(p: dict) -> float:
@@ -335,7 +361,7 @@ def absent_teammates(session: Session) -> dict[int, list[dict]]:
     """Equipo NBA -> compañeros de baja hoy que juegan de verdad (3 de los últimos 5 partidos de su equipo).
 
     Si ya llevaba tiempo fuera, su ausencia está en las rachas recientes y en las cuotas: no se cuenta aparte.
-    Ordenados por partidos jugados (el más importante primero).
+    Ordenados por minutos en sus 10 últimos partidos (el más importante primero).
     """
     out = defaultdict(list)
     for inj in list_injuries(session, "nba"):
@@ -346,26 +372,56 @@ def absent_teammates(session: Session) -> dict[int, list[dict]]:
             select(Game.id).where(Game.home_score.is_not(None), (Game.home_team_id == team) | (Game.away_team_id == team))
             .order_by(Game.start_time.desc()).limit(5)))  # fmt: skip
         rows = session.execute(
-            select(PlayerGameStats.game_id, Game.start_time).join(Game, Game.id == PlayerGameStats.game_id)
+            select(PlayerGameStats.game_id, Game.start_time, PlayerGameStats.minutes)
+            .join(Game, Game.id == PlayerGameStats.game_id)
             .where(PlayerGameStats.player_id == inj["player"]["id"], PlayerGameStats.team_id == team,
                    (PlayerGameStats.minutes.is_(None)) | (PlayerGameStats.minutes > 0))
+            .order_by(Game.start_time)
         ).all()  # fmt: skip
-        played = {gid for gid, _ in rows}
+        played = {gid for gid, *_ in rows}
         if sum(g in played for g in recent) >= 3:
-            first = min(t for _, t in rows).replace(tzinfo=UTC)  # antes de llegar al equipo no cuenta como "sin él"
-            out[team].append({"id": inj["player"]["id"], "name": inj["player"]["name"], "played": played, "first": first})
+            first = rows[0].start_time.replace(tzinfo=UTC)  # antes de llegar al equipo no cuenta como "sin él"
+            out[team].append({"id": inj["player"]["id"], "name": inj["player"]["name"], "played": played, "first": first,
+                              "minutes": mean(r.minutes or 0 for r in rows[-10:])})  # fmt: skip
     for mates in out.values():
-        mates.sort(key=lambda m: -len(m["played"]))
+        mates.sort(key=lambda m: -m["minutes"])
     return out
+
+
+NAMED_MATE = 0.20  # una baja se nombra en las razones si deja libre al menos esta parte de la media del jugador
+
+
+_shared: dict | None = None
+
+
+def share_rows() -> None:
+    """Desde aquí este proceso analiza las props una sola vez por descarga de cuotas (picks, secretas y radar piden lo
+    mismo y cada vez son varios segundos). Solo para la pasada de la nube, que dura unos minutos."""
+    global _shared
+    _shared = {}
 
 
 def prop_rows(session: Session, sport: str | None = None, within: timedelta = WITHIN):
     """Análisis de cada lado de cada prop de jugador de partidos que empiezan dentro de `within`."""
+    if _shared is None or within > WITHIN:
+        yield from _prop_rows(session, sport, within)
+        return
+    if odds.snapshots not in _shared:
+        _shared.clear()
+        _shared[odds.snapshots] = list(_prop_rows(session, None, WITHIN))
+    until = datetime.now(UTC) + within
+    for a, n_games in _shared[odds.snapshots]:
+        if (sport is None or a["game"]["sport"] == sport) and datetime.fromisoformat(a["game"]["start_time"]) <= until:
+            yield a, n_games
+
+
+def _prop_rows(session: Session, sport: str | None, within: timedelta, markets: list | None = None):
+    """markets: solo estos (partido, mercado), en vez de todos los que tienen cuota."""
     now = datetime.now(UTC)
-    out_players = {i["player"]["id"] for s in ("nba", "football") for i in list_injuries(session, s)
+    out_players = {i["player"]["id"]: i["player"]["name"] for s in ("nba", "football") for i in list_injuries(session, s)
                    if i["status"] in SKIP_STATUS}  # fmt: skip
     cache, tables, boxes, shares, absent = {}, {}, {}, {}, absent_teammates(session)
-    for game, market in _upcoming_markets(session, sport):
+    for game, market in _upcoming_markets(session, sport) if markets is None else markets:
         start = datetime.fromisoformat(game["start_time"])
         stat = (FOOTBALL_PROP_STATS if game["sport"] == "football" else PROP_STATS).get(market["market"])
         player = market["player"]
@@ -391,11 +447,16 @@ def prop_rows(session: Session, sport: str | None = None, within: timedelta = WI
                         boxes[team_id] = _box_scores(session, team_id)
                     key = (game["id"], player["id"], stat)
                     if key not in shares:
-                        missing = missing_share(boxes[team_id], player["id"], stat, out_players)
+                        free = missing_mates(boxes[team_id], player["id"], stat, out_players)
+                        missing = sum(free.values())
                         rival = game["away" if game["home"]["id"] == team_id else "home"]["id"]
-                        shares[key] = missing, expected(games, stat, tables[(game["sport"], stat, league)], rival, missing)
-                    a["missing"], a["expected"] = shares[key]
+                        named = [out_players[p] for p in sorted(free, key=lambda p: -free[p]) if p in out_players and free[p] >= NAMED_MATE]
+                        shares[key] = (missing, expected(games, stat, tables[(game["sport"], stat, league)], rival, missing),
+                                       named[:2] if missing >= MAX_MISSING else [])  # fmt: skip
+                    a["missing"], a["expected"], named = shares[key]
                     a["proj_prob"] = side_prob(a["expected"], stat, a["side"], a["line"])
+                    pros, cons = role_reasons(a, named)
+                    a["pros"], a["cons"] = pros + a["pros"], cons + a["cons"]  # lo primero: Telegram solo enseña 3 y 2
                 yield a, len(games)
 
 
@@ -457,11 +518,13 @@ def versions(a: dict, n_games: int) -> dict[str, dict]:
         return {}
     out, pct, fair = {}, _pct(a), a["market_prob"]
     edge = a["price"] * fair - 1 if fair else None
-    if is_pick(a, n_games):
-        out["publicada"] = a | {"score": rank(a), "prudent_ev": edge}
+    if keeps_minutes(a, n_games):  # la publicada del 23/12, sin mirar la proyección
+        out["minutos"] = a | {"score": rank(a), "prudent_ev": edge}
         # la publicada hasta la noche del 22/12 (lo apuntado antes como "publicada" es de esta): comparar desde el 23/12
         if a["side"] == "over" or a["missing"] < MAX_MISSING:
-            out["bajas"] = out["publicada"]
+            out["bajas"] = out["minutos"]
+        if is_pick(a, n_games):  # desde el 24/12, con la proyección
+            out["publicada"] = out["minutos"]
     if (UNITS_MIN_PRICE <= a["price"] <= UNITS_MAX_PRICE and PROP_L5 <= pct["L5"] < 1 and pct["L20"] >= UNITS_L20
             and (a["now20"] is None or a["now20"] >= UNITS_NOW20) and (a["side"] == "over" or a["missing"] < MAX_MISSING)
             and a["proj_prob"] > (fair or 1 / a["price"])):  # fmt: skip

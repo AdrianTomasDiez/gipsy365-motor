@@ -242,10 +242,12 @@ export default {
     }
     // navegación a la página (no /api ni archivos con extensión)
     if (["GET", "HEAD"].includes(request.method) && !url.pathname.startsWith("/api/") && !/\.[a-z0-9]+$/i.test(url.pathname)) {
-      return page(url, env);
+      const res = await page(url, env);
+      // una dirección que no existe enseña la portada, pero con 404: Google no la guarda como una página más
+      return url.pathname === "/" ? res : new Response(res.body, { status: 404, headers: res.headers });
     }
     if (request.method !== "GET") return json({ detail: "No se puede hacer en la web" }, 405);
-    // un archivo que no existe devuelve la página (modo SPA): solo vale si es JSON
+    // solo vale si es JSON
     const asset = async (name) => {
       const res = await env.ASSETS.fetch(new URL(`/data/${name}`, url));
       return res.ok && (res.headers.get("Content-Type") || "").includes("json") ? res : null;

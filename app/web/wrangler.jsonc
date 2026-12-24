@@ -10,7 +10,8 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
+    // lo que no existe pasa al Worker, que contesta 404 (antes salía la portada con un 200)
+    "not_found_handling": "none",
     // "/": la página pasa por el Worker para llevar título y contenido para buscadores (las vistas van por ?view=)
     "run_worker_first": ["/api/*", "/", "/sitemap.xml"]
   },

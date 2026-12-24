@@ -28,7 +28,7 @@ def _seed(session) -> dict:
 
 
 def test_injury_rows():
-    rows, unmatched = espn.injury_rows(SAMPLE, {"jock landale": 1, "cj mccollum": 2}, {"Atlanta Hawks": 10})
+    rows, unmatched = espn.injury_rows(SAMPLE, {"jocklandale": 1, "cjmccollum": 2}, {"Atlanta Hawks": 10})
     assert sorted(unmatched) == ["Asa Newell", "Dennis Schroder", "Michael Ajayi", "Moussa Diabate"]
     assert rows[0] == {"sport": "nba", "player_id": 1, "team_id": 10, "status": "Out",
                        "comment": None,  # el ejemplo no trae "details"
@@ -57,6 +57,17 @@ def test_status_es():
     assert espn.status_es("Out") == "Baja"
     assert espn.status_es("Day-To-Day") == "Duda (día a día)"
     assert espn.status_es("Something New") == "Something New"
+
+
+def test_injury_report_gives_the_espn_id(session):
+    ids = _seed(session)
+    link = {"href": "https://www.espn.com/nba/player/_/id/4277847/x"}
+    data = {"injuries": [{"injuries": [{"athlete": {"displayName": n, "links": [link]}} for n in ("Jock Landale", "Nadie")]}]}
+    espn._save_espn_ids(session, data, {"jocklandale": ids["Jock Landale"]})
+    assert session.get(Player, ids["Jock Landale"]).external_ids == {"espn": "4277847"}
+    data["injuries"][0]["injuries"][0]["athlete"]["links"] = [{"href": link["href"].replace("4277847", "1")}]
+    espn._save_espn_ids(session, data, {"jocklandale": ids["Jock Landale"]})
+    assert session.get(Player, ids["Jock Landale"]).external_ids["espn"] == "4277847"  # el que ya tiene no se toca
 
 
 def test_sync_and_endpoint(session, monkeypatch):

@@ -3,7 +3,7 @@
 Funciones puras: reciben los valores del stat ya calculados, del partido más nuevo al más antiguo.
 """
 
-from statistics import mean, median
+from statistics import fmean as mean, median
 
 # nombre del stat en las frases ("superado 8,5 puntos")
 STAT_ES = {

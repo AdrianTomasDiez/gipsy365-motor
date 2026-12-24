@@ -4,7 +4,7 @@ Cada razón lleva un peso para quedarse con las 3 más fuertes de cada lado.
 """
 
 from datetime import datetime, timedelta
-from statistics import mean, median, pstdev
+from statistics import fmean as mean, median, pstdev
 
 
 def _num(x: float) -> str:

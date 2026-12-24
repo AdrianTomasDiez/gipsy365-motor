@@ -1,6 +1,7 @@
 """Lesiones NBA desde la API no oficial de ESPN (gratis, sin clave, 1 petición)."""
 
 import logging
+import re
 from datetime import UTC, datetime
 
 import httpx
@@ -94,6 +95,18 @@ def _log_changes(s, rows: list[dict]) -> None:
             s.add(AlertSent(key=f"{HISTORY}{pid}:{new.get(pid, '-')}:{int(now.timestamp() * 1000)}", channel="PARTE", sent_at=now))
 
 
+def _save_espn_ids(s, data: dict, player_ids: dict[str, int]) -> None:
+    """El id de ESPN sale de los partidos que se juegan: quien llevaba de baja desde antes no lo tenía y salía sin foto (24/12)."""
+    found = {}
+    for athlete in (inj["athlete"] for team in data["injuries"] for inj in team["injuries"]):
+        link = next((m for x in athlete.get("links") or [] if (m := re.search(r"/id/(\d+)/", x["href"]))), None)
+        if link and (pid := player_ids.get(_name_key(athlete["displayName"]))):
+            found[pid] = link[1]
+    for p in s.scalars(select(Player).where(Player.id.in_(found))):
+        if not (p.external_ids or {}).get("espn"):
+            p.external_ids = (p.external_ids or {}) | {"espn": found[p.id]}
+
+
 def sync_injuries() -> dict:
     r = httpx.get(URL, timeout=30)
     r.raise_for_status()
@@ -103,6 +116,7 @@ def sync_injuries() -> dict:
         team_ids = dict(s.execute(select(Team.name, Team.id).where(Team.sport == "nba")).all())
         team_ids["LA Clippers"] = team_ids.get("Los Angeles Clippers")  # ESPN usa el nombre corto
         rows, unmatched = injury_rows(r.json(), player_ids, team_ids)
+        _save_espn_ids(s, r.json(), player_ids)
         # es un estado, no un historial (los cambios van aparte): se sustituye entero en la misma transacción
         _log_changes(s, rows)
         s.execute(delete(Injury).where(Injury.sport == "nba"))

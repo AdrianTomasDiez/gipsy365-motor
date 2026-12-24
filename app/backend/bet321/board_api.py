@@ -3,6 +3,7 @@
 import logging
 import math
 import time
+from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
@@ -14,7 +15,7 @@ from bet321.analysis.value import SPANISH_BOOKS
 from bet321.db import SessionLocal
 from bet321.models import Game, PickLog, Player, Team
 from bet321.notify.images import nba_photo_url, team_logo_url
-from bet321.picks import find_team_picks, is_pick, prop_rows, team_insight_cards
+from bet321.picks import _prop_rows, find_team_picks, is_pick, prop_rows, team_insight_cards
 from bet321.players_api import SessionDep
 
 router = APIRouter(prefix="/api")
@@ -22,6 +23,7 @@ Sport = Literal["nba", "football"]
 TTL = 600  # s: analizar todas las props tarda varios segundos y las cuotas cambian cada pocas horas
 WINDOW = timedelta(days=2)
 _cache: dict[str, tuple[float, list[dict]]] = {}
+_index: dict[str, tuple] = {}  # deporte -> (la tabla de _cache, por clave, por partido, jugador y mercado)
 log = logging.getLogger(__name__)
 
 
@@ -98,12 +100,18 @@ def list_props(session: SessionDep, sport: Sport = "nba", alt_lines: bool = Fals
 
 @router.get("/props/{key}")
 def prop_detail(session: SessionDep, key: str, sport: Sport = "nba"):
-    a = next((r for r in _rows(session, sport) if r["key"] == key), None)
-    if a is None:
+    rows = _rows(session, sport)
+    if _index.get(sport, (None,))[0] is not rows:  # la tabla ha cambiado: el índice también
+        by_key, by_market = {}, defaultdict(list)
+        for r in rows:
+            by_key[r["key"]] = r
+            by_market[(r["game"]["id"], r["player"]["id"], r["market"])].append(r)
+        _index[sport] = rows, by_key, by_market
+    _, by_key, by_market = _index[sport]
+    if (a := by_key.get(key)) is None:
         raise HTTPException(404, "Prop not found")
     others = [{"line": r["line"], "side": r["side"], "price": r["price"], "bookmaker": r["bookmaker"], "key": r["key"]}
-              for r in _rows(session, sport)
-              if r["game"]["id"] == a["game"]["id"] and r["player"]["id"] == a["player"]["id"] and r["market"] == a["market"]]  # fmt: skip
+              for r in by_market[(a["game"]["id"], a["player"]["id"], a["market"])]]  # fmt: skip
     return _row(a) | {
         "median": a["median"], "insights": a["cards"], "alternatives": a["alternatives"],
         "pros": a.get("pros", []), "cons": a.get("cons", []),
@@ -155,6 +163,19 @@ def _sent_row(session, lg: PickLog, rows: list[dict]) -> dict:
             "pros": [], "cons": []}  # fmt: skip
 
 
+def _gone_rows(session, sent: list[tuple[dict, PickLog]]) -> list[dict]:
+    """El análisis de los picks de jugador cuya línea ya no da ninguna casa, con la cuota a la que se publicaron: sin él,
+    su ficha salía sin rachas ni razones (24/12). sent: (partido, pick)."""
+    listed = {a["key"] for sport in {lg.sport for _, lg in sent} for a in _rows(session, sport)}
+    markets = []
+    for game, lg in sent:
+        a = _sent_row(session, lg, [])
+        if _key(a | {"game": game}) not in listed:
+            side = {"side": lg.side, "label": a["label"], "prices": [], "best": {"bookmaker": lg.bookmaker, "price": lg.price}}
+            markets.append((game, {"market": lg.market, "player": a["player"], "line": lg.line, "sides": [side]}))
+    return [a for a, _ in _prop_rows(session, None, WINDOW, markets)] if markets else []
+
+
 @router.get("/picks")
 def todays_picks(session: SessionDep):
     """Los picks enviados a Discord de partidos sin empezar, con la cuota y la hora a la que se publicaron (`sent`) y la
@@ -170,9 +191,10 @@ def todays_picks(session: SessionDep):
     wanted = {(lg.game_id, lg.market, lg.side, lg.line) for *_, lg in found if not lg.player_id}
     if wanted:
         team_rows = team_rows + find_team_picks(session, wanted=wanted)
-    for g, home, away, lg in found:
-        game = odds_api._game(g, home, away)
-        a = _sent_row(session, lg, _rows(session, lg.sport) if lg.player_id else team_rows)
+    found = [(odds_api._game(g, home, away), lg) for g, home, away, lg in found]
+    gone_rows = _gone_rows(session, [(game, lg) for game, lg in found if lg.player_id])
+    for game, lg in found:
+        a = _sent_row(session, lg, _rows(session, lg.sport) + gone_rows if lg.player_id else team_rows)
         bet = {"game": game, "player": a["player"], "market": lg.market, "side": lg.side, "line": lg.line,
                "bookmaker": lg.bookmaker}  # la apuesta tal cual se envió, para buscar sus cuotas de ahora
         withdrawn = {"price": tracking.price_now(session, lg, now)} if lg.withdrawn_at else None

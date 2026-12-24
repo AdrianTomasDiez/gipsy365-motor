@@ -79,6 +79,7 @@ HEADERS = {
 MARK = "PRELOADED_STATE = "
 MIN_GAP = 2.5  # s entre peticiones
 FULL_HOURS = 72  # con full, página completa de los partidos que empiezan en este plazo
+QUICK_HOURS = 36  # con quick, solo la NBA de este plazo (el de los picks)
 
 _last_call = 0.0
 _running = threading.Lock()
@@ -245,24 +246,30 @@ def store(states: list[dict], fetched_at: datetime) -> dict:
     return {"matches": len(matches), "linked": len(games), "rows": sum(by_market.values()), "skipped_players": skipped}
 
 
+def fetch(full: bool = False, quick: bool = False) -> tuple[list[dict], datetime]:
+    """Baja las 3 competiciones; con full, también la página completa de cada partido en las próximas 72 h. No toca la base."""
+    fetched_at = datetime.now(UTC)
+    states = []
+    try:
+        for path in LISTINGS[:1] if quick else LISTINGS:
+            states.append(_page(path))
+        if full:
+            soon = fetched_at + timedelta(hours=QUICK_HOURS if quick else FULL_HOURS)
+            for match_id, m in upcoming(states, fetched_at).items():
+                if m["matchStart"] <= soon.timestamp():
+                    states.append(_page(f"/apuestas-deportivas/match/{match_id}"))
+    except Blocked as e:
+        log.error("%s: stopping this run", e)  # se guarda lo ya leído; nada de reintentos
+    return states, fetched_at
+
+
 def sync(full: bool = False) -> dict:
-    """Lee las 3 competiciones; con full, también la página completa de cada partido en las próximas 72 h."""
+    """Baja y guarda."""
     if not _running.acquire(blocking=False):
         log.warning("Winamax sync already running: skipping")
         return {"pages": 0, "matches": 0, "linked": 0, "rows": 0, "skipped_players": 0}
     try:
-        fetched_at = datetime.now(UTC)
-        states = []
-        try:
-            for path in LISTINGS:
-                states.append(_page(path))
-            if full:
-                soon = fetched_at + timedelta(hours=FULL_HOURS)
-                for match_id, m in upcoming(states, fetched_at).items():
-                    if m["matchStart"] <= soon.timestamp():
-                        states.append(_page(f"/apuestas-deportivas/match/{match_id}"))
-        except Blocked as e:
-            log.error("%s: stopping this run", e)  # se guarda lo ya leído; nada de reintentos
+        states, fetched_at = fetch(full)
         return {"pages": len(states), **store(states, fetched_at)}
     finally:
         _running.release()

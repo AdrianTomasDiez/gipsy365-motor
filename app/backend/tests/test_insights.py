@@ -232,7 +232,7 @@ def test_a_streak_from_when_he_played_less_is_not_a_pick():
     assert picks.is_streak(a, 20) and a["now20"] < 0.3 and not picks.is_pick(a, 20)
     same = [g | {"minutes": 16} for g in games]
     a = picks.analyze(GAME, MARKET, _side(1.90, "under"), same, 1, "pts", "2025-26", {})
-    assert picks.is_pick(a, 20) and picks.is_pick(a | {"missing": 3}, 20)  # las bajas de su equipo ya no lo quitan
+    assert picks.is_pick(a, 20)
     assert any("Más minutos" in c for c in picks.analyze(GAME, MARKET, _side(1.90, "under"), games, 1, "pts", "2025-26", {})["cons"])
 
 
@@ -243,6 +243,19 @@ def test_missing_share_counts_who_is_out_today_and_who_is_back():
     assert picks.missing_share(boxes, 1, "pts", set()) == pytest.approx(-0.25)
     long_out = [{1: me}] * 20 + [{1: me, 2: star}] * 5  # ya faltaba en los 20: está en la racha
     assert picks.missing_share(long_out, 1, "pts", {2}) == 0
+    assert picks.missing_mates(boxes, 1, "pts", {2}) == {2: 1, 3: -0.25}
+
+
+def test_pick_needs_todays_projection_to_confirm_the_price():
+    # Edgecombe, 23/12/2026: "menos de 15,5" a 1,80 sin LeBron ni Embiid; se esperaban 14,3 puntos (57 %), no los 12 de su racha
+    a = picks.analyze(GAME, MARKET, _side(1.80, "under"), _games([12] * 4 + [20] + [12] * 13 + [20] * 2), 1, "pts", "2025-26", {})
+    a = a | {"line": 15.5, "rates": [["L5", 4, 5], ["L20", 14, 20]], "prob": 0.68, "expected": 14.3}
+    assert picks.keeps_minutes(a, 20) and not picks.is_pick(a | {"proj_prob": 0.57}, 20)
+    assert picks.is_pick(a | {"proj_prob": 0.62}, 20) and picks.is_pick(a | {"price": 2.0, "proj_prob": 0.57}, 20)
+    pros, cons = picks.role_reasons(a | {"proj_prob": 0.57}, ["LeBron James", "Joel Embiid"])
+    assert pros == [] and cons[0] == "Hoy faltan LeBron James y Joel Embiid: le toca hacer más." and "14,3 puntos" in cons[1]
+    pros, cons = picks.role_reasons(a | {"side": "over", "proj_prob": 0.7}, ["Joel Embiid"])
+    assert cons == [] and pros[0].startswith("Hoy falta Joel Embiid")
 
 
 def test_projection_moves_with_minutes_rival_and_absences():
@@ -275,9 +288,10 @@ def test_secret_versions_compete_with_the_published_rule():
     v = picks.versions(a, 20)
     assert set(v) == {"unidades", "clv"}  # 12 de 20: la publicada pide 14
     assert (v["unidades"]["bookmaker"], v["clv"]["bookmaker"], v["clv"]["price"]) == ("Bet365", "Paf", 2.02)  # clv: casa rápida
-    streak = a | {"rates": [("L5", 4, 5), ("L20", 14, 20)], "now20": 0.7}
-    assert set(picks.versions(streak, 20)) == {"publicada", "bajas", "unidades", "clv"}
-    assert set(picks.versions(streak | {"missing": 0.3}, 20)) == {"publicada", "clv"}  # la de las bajas sigue en secreto
+    streak = a | {"rates": [("L5", 4, 5), ("L20", 14, 20)], "now20": 0.7, "proj_prob": 0.56}
+    assert set(picks.versions(streak, 20)) == {"publicada", "minutos", "bajas", "unidades", "clv"}
+    assert set(picks.versions(streak | {"missing": 0.3}, 20)) == {"publicada", "minutos", "clv"}  # la de las bajas sigue en secreto
+    assert set(picks.versions(streak | {"proj_prob": 0.54}, 20)) == {"minutos", "bajas", "unidades", "clv"}  # la proyección no llega
     assert set(picks.versions(a | {"missing": 0.3}, 20)) == {"clv"}  # "menos de" sin compañeros
     assert set(picks.versions(a | {"proj_prob": 0.51}, 20)) == {"unidades"}  # a favor, pero por poco
     assert set(picks.versions(a | {"price": 1.8, "market_prob": 0.49}, 20)) == set()

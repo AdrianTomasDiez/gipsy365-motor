@@ -26,7 +26,7 @@ BOOKS = {"leoes": "LeoVegas", "pafes": "Paf", "rankes": "Enracha", "yosportses":
 LISTS = {"football/spain/la_liga": "football", "football/champions_league": "football", "basketball/nba": "nba"}
 PARAMS = {"lang": "en_GB", "market": "ES"}  # etiquetas en inglés (más estables); cuotas del mercado español
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"}
-HOURS = 72
+HOURS, QUICK_HOURS = 72, 36
 MIN_GAP = 0.3  # s entre peticiones: API pública, sin pasarse
 OT = " - including overtime"
 PLAYER_OU = {  # mercado más/menos de jugador (NBA) -> el nuestro
@@ -111,50 +111,62 @@ def _link(s, sport: str, event: dict) -> Game | None:
     return best
 
 
-def sync() -> dict:
-    """Lee las casas y guarda sus cuotas. Una fuente que falla no para la otra."""
-    fetched_at, soon = datetime.now(UTC), datetime.now(UTC) + timedelta(hours=HOURS)
-    counts, unknown = Counter(), set()
+def fetch(quick: bool = False) -> tuple[list[tuple[str, str, dict, list[dict]]], datetime]:
+    """Baja [(casa, deporte, partido, ofertas)] sin tocar la base. Una fuente que falla no para la otra.
+    quick: solo la NBA de las próximas QUICK_HOURS."""
+    fetched_at = datetime.now(UTC)
+    soon, out = fetched_at + timedelta(hours=QUICK_HOURS if quick else HOURS), []
+    for code, book in BOOKS.items():
+        for path, sport in LISTS.items():
+            if quick and sport != "nba":
+                continue
+            try:
+                events = _get(f"{code}/listView/{path}.json").get("events", [])
+            except httpx.HTTPError as e:
+                log.warning("Kambi %s %s: %s", book, path, type(e).__name__)
+                continue
+            for ev in (item["event"] for item in events):
+                start = datetime.fromisoformat(ev["start"].replace("Z", "+00:00"))
+                if ev.get("state") != "NOT_STARTED" or not fetched_at < start < soon or "homeName" not in ev:
+                    continue
+                try:
+                    out.append((book, sport, ev, _get(f"{code}/betoffer/event/{ev['id']}.json").get("betOffers", [])))
+                except httpx.HTTPError as e:
+                    log.warning("Kambi %s event %s: %s", book, ev["id"], type(e).__name__)
+    return out, fetched_at
+
+
+def store(found: list[tuple[str, str, dict, list[dict]]], fetched_at: datetime) -> dict:
+    """Guarda las cuotas de los partidos que tenemos. Devuelve filas por casa."""
+    counts, unknown, missing = Counter(), set(), set()
     with SessionLocal() as s:
         players = {"nba": {}, "football": {}}
         for p, sport in s.execute(select(Player, Team.sport).outerjoin(Team, Team.id == Player.team_id)):
             players[sport or "nba"][_name_key(p.name)] = p.id
-        for code, book in BOOKS.items():
-            for path, sport in LISTS.items():
-                try:
-                    events = _get(f"{code}/listView/{path}.json").get("events", [])
-                except httpx.HTTPError as e:
-                    log.warning("Kambi %s %s: %s", book, path, type(e).__name__)
-                    continue
-                for item in events:
-                    ev = item["event"]
-                    start = datetime.fromisoformat(ev["start"].replace("Z", "+00:00"))
-                    if ev.get("state") != "NOT_STARTED" or not fetched_at < start < soon or "homeName" not in ev:
-                        continue
-                    game = _link(s, sport, ev)
-                    if game is None:
-                        unknown.add(ev["name"])
-                        continue
-                    if (game.external_ids or {}).get("kambi") != ev["id"]:
-                        game.external_ids = (game.external_ids or {}) | {"kambi": ev["id"]}
-                    try:
-                        offers = _get(f"{code}/betoffer/event/{ev['id']}.json").get("betOffers", [])
-                    except httpx.HTTPError as e:
-                        log.warning("Kambi %s event %s: %s", book, ev["id"], type(e).__name__)
-                        continue
-                    items = []
-                    for offer in offers:
-                        for r in offer_rows(offer, sport, ev["homeName"], ev["awayName"]):
-                            name = r.pop("player")
-                            if name is not None:
-                                r["player_id"] = players[sport].get(_name_key(name))
-                                if r["player_id"] is None:
-                                    continue
-                            items.append((game.id, {"bookmaker": book, **r}))
-                            counts[book] += 1
-                    store_odds_snapshot(s, fetched_at, items)
-            s.commit()
+        for book, sport, ev, offers in found:
+            game = _link(s, sport, ev)
+            if game is None:
+                unknown.add(ev["name"])
+                continue
+            if (game.external_ids or {}).get("kambi") != ev["id"]:
+                game.external_ids = (game.external_ids or {}) | {"kambi": ev["id"]}
+            items = []
+            for offer in offers:
+                for r in offer_rows(offer, sport, ev["homeName"], ev["awayName"]):
+                    name = r.pop("player")
+                    if name is not None:
+                        r["player_id"] = players[sport].get(_name_key(name))
+                        if r["player_id"] is None:
+                            if sport == "nba":
+                                missing.add(name)
+                            continue
+                    items.append((game.id, {"bookmaker": book, **r}))
+                    counts[book] += 1
+            store_odds_snapshot(s, fetched_at, items)
+        s.commit()
     if unknown:
         log.info("Kambi: %d events without a game: %s", len(unknown), sorted(unknown)[:10])
+    if missing:
+        log.info("Kambi: %d players without a match: %s", len(missing), sorted(missing)[:30])
     log.info("Kambi: rows %s", dict(counts))
     return dict(counts)

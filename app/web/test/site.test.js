@@ -134,3 +134,12 @@ test("las direcciones viejas llevan a gipsy365.com; lo que viene de Amazon y la 
   const noKey = await site.fetch(new Request("https://gipsy365-web.x.workers.dev/"), { ...env, FRONT_KEY: undefined });
   assert.equal(noKey.status, 200);
 });
+
+test("una dirección que no existe contesta 404, también si es un archivo", async () => {
+  const { default: site } = await import("../src/site.js");
+  const env = { ASSETS: { fetch: async (u) => (new URL(u).pathname === "/" ? new Response("<html></html>") : new Response("no", { status: 404 })) } };
+  const status = async (path) => (await site.fetch(new Request(`https://gipsy365.com${path}`), env)).status;
+  assert.equal(await status("/?view=picks"), 200);
+  assert.equal(await status("/no-existe"), 404);
+  assert.equal(await status("/assets/index-viejo.js"), 404);
+});

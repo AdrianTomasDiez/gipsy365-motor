@@ -17,7 +17,7 @@ from urllib.parse import quote, unquote, urlsplit
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from bet321.db import SessionLocal
+from bet321.db import SessionLocal, engine
 from bet321.main import app
 from bet321.notify.card import vip_heat
 from bet321.models import PlayerGameStats
@@ -114,6 +114,15 @@ def _public(url: str, body):
     return body
 
 
+def index_players() -> None:
+    """Índices por jugador: la web pide los partidos y las cuotas de 1.900, uno a uno, y sin ellos SQLite repasa las 40.000
+    cuotas del partido cada vez. Solo aquí: la copia de la base de este trabajo no se sube (en la otra, pesarían)."""
+    with engine.begin() as c:
+        c.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_odds_player ON odds (player_id, game_id)")
+        c.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_stats_player ON player_game_stats (player_id)")
+        c.exec_driver_sql("ANALYZE")  # sin esto SQLite no los elige
+
+
 def export(out: Path) -> int:
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("*.json"):
@@ -176,15 +185,15 @@ def export(out: Path) -> int:
         players.update(s.scalars(select(PlayerGameStats.player_id).distinct()))
     index = []  # buscador de jugadores: todos los que tienen estadísticas en la base + los de hoy
     for pid in sorted(players):
-        if get(f"/api/players/{pid}/games?limit=200") is not None:
+        if (body := get(f"/api/players/{pid}/games?limit=200")) is not None:
             get(f"/api/players/{pid}/props")
-            if (r := client.get(f"/api/players/{pid}")).status_code == 200:
-                index.append(r.json())
+            index.append(body["player"])
     (out / "players.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     return saved
 
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    index_players()
     n = export(Path(sys.argv[1] if len(sys.argv) > 1 else "web-data"))
     print(f"web_export: {n} archivos")

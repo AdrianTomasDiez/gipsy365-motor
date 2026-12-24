@@ -117,6 +117,37 @@ def test_picks_are_the_sent_ones_with_sent_and_current_prices(client, session, m
     assert bare["label"] == "+8,5 rebotes" and bare["rates"] == {} and bare["books"] == []  # sin fila: lo de PickLog
 
 
+
+def test_a_pick_whose_line_is_gone_keeps_its_rates_and_reasons(client, session, monkeypatch):
+    from bet321.injuries_api import list_injuries
+    from bet321.models import Game, Injury, PickLog, Player, PlayerGameStats, Team
+
+    board_api._cache.clear()
+    monkeypatch.setattr(board_api, "prop_rows", lambda s, sport, within: iter([]))  # ya no la da ninguna casa
+    monkeypatch.setattr(board_api, "find_team_picks", lambda s, **kw: [])
+    now = datetime.now(UTC).replace(tzinfo=None)
+    session.add_all([Team(id=i, sport="nba", league="nba", name=n, short_name=n, external_ids={}) for i, n in ((1, "A"), (2, "B"))])
+    session.flush()
+    session.add_all([Player(id=1, name="Jugador 1", team_id=1, external_ids={}), Player(id=2, name="La estrella", team_id=1, external_ids={})])
+    session.add(Game(id=99, sport="nba", league="nba", home_team_id=1, away_team_id=2, start_time=now + timedelta(hours=5), status="scheduled", external_ids={}))
+    for n in range(1, 13):
+        session.add(Game(id=n, sport="nba", league="nba", home_team_id=1, away_team_id=2, start_time=now - timedelta(days=2 * n),
+                         status="final", home_score=100, away_score=90, external_ids={}))  # fmt: skip
+        session.flush()
+        for pid, pts in ((1, 10), (2, 30)):
+            session.add(PlayerGameStats(game_id=n, player_id=pid, team_id=1, minutes=30, stats={"pts": pts, "reb": 1, "ast": 1}))
+    session.add(Injury(sport="nba", player_id=2, team_id=1, status="Out", comment="Rodilla", reported_at=now, source="espn"))
+    session.add(PickLog(key="pick:99:1", game_id=99, sport="nba", market="player_points", player_id=1, title="Jugador 1 · Menos de 15.5", side="under",
+                        line=15.5, bookmaker="Winamax", price=1.8, prob=0.6, units=1.0, stake=1.0, sent_at=now))  # fmt: skip
+    session.commit()
+    [p] = client.get("/api/picks").json()
+    assert p["rates"]["L10"] == [10, 10] and p["label"] == "Menos de 15.5" and p["price"] == 1.8
+    assert p["cons"][0] == "Hoy falta La estrella: le toca hacer más."
+    assert p["key"] is None  # sin enlace a una prop que ya no está
+    [inj] = list_injuries(session)
+    assert (inj["minutes"], inj["points"]) == (30.0, 30.0)
+
+
 def test_live_keeps_the_picks_of_started_games(client, session):
     from bet321.models import Game, PickLog, Player, Team
 

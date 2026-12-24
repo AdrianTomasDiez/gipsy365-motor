@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from threading import Barrier
 
 from bet321 import cloud
 
@@ -16,10 +17,40 @@ def test_tick_runs_morning_and_each_slot_once(monkeypatch):
     calls.clear()
     did = cloud.tick(NOW + timedelta(minutes=5))  # GitHub repite la pasada: ni mañana ni franja otra vez
     assert did[0] == "Winamax" and "settle_and_report" not in calls and "run_scheduled" not in calls
-    assert {"sync", "sync_injuries", "check_placed"} <= set(calls)
+    assert {"sync_books", "sync_injuries", "check_placed"} <= set(calls)
     calls.clear()
     cloud.tick(NOW + timedelta(minutes=15))  # :45, sin franja: también busca picks (en cada pasada)
     assert "safe_send_alerts" in calls and "check_placed" in calls
+
+
+def test_books_are_fetched_together_and_one_failing_does_not_stop_the_rest(monkeypatch):
+    stored, asked = [], []
+    meet = Barrier(4, timeout=5)  # solo se abre si las cuatro bajan a la vez
+
+    def fetch(name):
+        def run(*args):
+            meet.wait()
+            asked.append((name, args))
+            if name == "kambi":
+                raise RuntimeError("caída")
+            return [name], NOW
+        return run
+
+    for name in ("winamax", "kambi", "kirolbet", "daznbet"):
+        monkeypatch.setattr(getattr(cloud, name), "fetch", fetch(name))
+        monkeypatch.setattr(getattr(cloud, name), "store", lambda data, at: stored.append((data[0], at)))
+    cloud.sync_books(True)
+    assert stored == [("winamax", NOW), ("kirolbet", NOW), ("daznbet", NOW)]
+    assert dict(asked)["winamax"] == (True, True) and dict(asked)["kambi"] == (True,)
+
+
+def test_everything_is_read_every_ten_minutes_and_only_the_near_nba_in_between(monkeypatch):
+    quick = []
+    monkeypatch.setattr(cloud.sch, "_step", lambda fn, *a: quick.append(a[0]) if fn.__name__ == "sync_books" else None)
+    monkeypatch.setattr(cloud, "_slots", lambda now: [])
+    for minute in (30, 33, 36, 41, 44):
+        cloud.tick(NOW.replace(minute=minute))
+    assert quick == [False, True, True, False, True]
 
 
 def test_each_pass_feeds_the_status_panel(monkeypatch):
@@ -86,11 +117,12 @@ def test_old_odds_are_pruned(session):
         session.add(Odds(game_id=gid, market="h2h", side="home", bookmaker="b", price=2.0, fetched_at=NOW.replace(tzinfo=None)))
     session.commit()
     start = (NOW - timedelta(days=5)).replace(tzinfo=None)
-    for hours, price in ((10, 1.8), (4, 1.9), (2, 2.0), (0.1, 2.1)):  # antes del partido: quedan la de 4 h y la última
+    # antes del partido: quedan la que valía 3 h antes (vista por última vez a falta de 2 h) y la última
+    for hours, price in ((10, 1.8), (4, 1.9), (2, 2.0), (1, 2.05), (0.1, 2.1)):
         session.add(Odds(game_id=1, market="h2h", side="home", bookmaker="b", price=price, fetched_at=start - timedelta(hours=hours)))
     session.commit()
-    assert cloud.prune_odds(NOW) == 3  # de hace 5 días: la de 10 h, la de 2 h y la de después de empezar; el de ayer se queda
-    assert sorted((o.game_id, o.price) for o in session.query(Odds)) == [(1, 1.9), (1, 2.1), (2, 2.0)]
+    assert cloud.prune_odds(NOW) == 4  # de hace 5 días: las de 10, 4 y 1 h y la de después de empezar; el de ayer se queda
+    assert sorted((o.game_id, o.price) for o in session.query(Odds)) == [(1, 2.0), (1, 2.1), (2, 2.0)]
     assert cloud.prune_odds(NOW) == 0  # lo guardado no se vuelve a tocar
 
 

@@ -9,9 +9,6 @@ on:
       combo:
         description: "<id>:<cuota>:<freebet> de la combinada a publicar (solo con mode combo; lo manda el Worker)"
         default: ""
-concurrency:
-  group: gipsy365  # nunca dos pasadas a la vez
-  cancel-in-progress: false
 permissions:
   contents: write  # bajar y subir la base de la release "db"
   actions: write  # lanzar el vídeo del día (tiktok.yml)
@@ -19,6 +16,11 @@ jobs:
   tick:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    concurrency:
+      group: gipsy365  # nunca dos pasadas a la vez
+      cancel-in-progress: false
+    outputs:
+      web: ${{ steps.web.outputs.due }}
     env:
       # la base es un archivo SQLite (app/backend/bet321.db) que vive cifrado en la release "db" de este repo:
       # sin servidor de base de datos ni sus cuotas (Neon se quedó sin descarga el 01/12/2026)
@@ -49,10 +51,9 @@ jobs:
       WHOP_URL: ${{ secrets.WHOP_URL }}
       BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}  # publicar en X (buffer.py); sin él no se publica nada
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}  # cómo empiezan los tuits (writer.py); sin ella no se tuitean picks
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}  # solo para desplegar la web (Worker gipsy365-web)
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
       - name: Bajar la base
@@ -83,11 +84,45 @@ jobs:
           gh release view db --json assets -q '.assets[].name' | grep -qx "$day" || { cp "$name" "$day"; gh release upload db "$day"; } || true
           gh release view db --json assets -q '.assets[].name' | grep '^bet321-' | sort | head -n -8 | xargs -r -I{} gh release delete-asset db {} -y || true
           gh release view db --json assets -q '.assets[].name' | grep '^dia-' | sort | head -n -7 | xargs -r -I{} gh release delete-asset db {} -y || true
+      - name: ¿Toca subir la web?
+        id: web
+        # Solo cada 5 min (el motor deja web_due) y si la pasada y la subida de la base han ido bien
+        if: success() && inputs.mode != 'combo' && hashFiles('app/backend/web_due') != ''
+        run: echo "due=true" >> "$GITHUB_OUTPUT"
+  web:
+    # la web en internet (app/web): los datos de la última base como JSON y la página, al Worker gipsy365-web.
+    # Trabajo aparte (24/12): dentro de la pasada tardaba casi 3 min y no dejaba empezar la siguiente
+    needs: tick
+    if: needs.tick.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read  # bajar la base
+    concurrency:
+      group: gipsy365-web  # nunca dos subidas a la vez: la más vieja podría acabar la última
+      cancel-in-progress: false
+    env:
+      DB_KEY: ${{ secrets.DB_KEY }}
+      GH_TOKEN: ${{ github.token }}
+      GIPSY_BETTORS: ${{ secrets.GIPSY_BETTORS }}
+      WORKER_URL: ${{ secrets.WORKER_URL }}  # los picks VIP van directos al Worker, no a la web pública
+      WORKER_KEY: ${{ secrets.WORKER_KEY }}
+      WHOP_URL: ${{ secrets.WHOP_URL }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}  # solo para desplegar la web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - name: Bajar la base  # esta copia es solo para leer: no se vuelve a subir
+        working-directory: app/backend
+        run: |
+          last=$(gh release view db --json assets -q '[.assets[].name | select(startswith("bet321-"))] | sort | last')
+          test -n "$last"
+          for i in 1 2 3; do gh release download db -p "$last" -O base.enc --clobber && break; [ $i = 3 ] && exit 1; sleep 10; done
+          openssl enc -d -aes-256-cbc -pbkdf2 -pass env:DB_KEY -in base.enc | gunzip > bet321.db
+          test -s bet321.db
       - name: Web
-        # la web en internet (app/web): los datos de esta pasada como JSON y la página, al Worker gipsy365-web.
-        # Sin el secreto CLOUDFLARE_API_TOKEN no se hace; si falla, la pasada ya está hecha y la base subida.
-        # Solo cada 5 min (el motor deja web_due): tarda ~1,4 min y en cada pasada no dejaba ir cada 2 min.
-        if: success() && env.CLOUDFLARE_API_TOKEN != '' && inputs.mode != 'combo' && hashFiles('app/backend/web_due') != ''
         working-directory: app/backend
         run: |
           uv run python -m bet321.web_export ../web/public/data

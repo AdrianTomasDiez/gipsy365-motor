@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from bet321 import odds_sync_api
 from bet321.collectors.odds import (
+    _name_key,
     event_rows,
     link_football,
     link_nba,
@@ -52,10 +53,17 @@ def test_props_skip_unmatched_players():
         {"name": "Under", "description": "Luka Dončić", "price": 2.0, "point": 3.5},
         {"name": "Over", "description": "Nobody Known", "price": 1.9, "point": 0.5},
     ]}], home="Los Angeles Lakers", away="Boston Celtics")  # fmt: skip
-    rows, unmatched = prop_rows(event, {"luka doncic": 7})
+    rows, unmatched = prop_rows(event, {_name_key("Luka Dončić"): 7})
     assert unmatched == {"Nobody Known"}
     assert [(r["player_id"], r["side"], r["line"]) for r in rows] == [(7, "over", 3.5), (7, "under", 3.5)]
     assert "player" not in rows[0]
+
+
+def test_player_names_match_however_the_book_writes_them():
+    for book, ours in (("Trey Murphy", "Trey Murphy III"), ("Day Ron Sharpe", "Day'Ron Sharpe"), ("P.J. Washington Jr.", "P.J. Washington"),
+                       ("Kevin Porter", "Kevin Porter Jr."), ("Nicolas Claxton", "Nic Claxton"), ("Egor Denim", "Egor Dëmin")):  # fmt: skip
+        assert _name_key(book) == _name_key(ours)
+    assert _name_key("Jalen Williams") != _name_key("Jaylin Williams")
 
 
 def test_link_nba_by_folded_names_and_time_window(session):

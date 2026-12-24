@@ -1,6 +1,7 @@
 import calendar
 import logging
 import os
+import re
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -54,8 +55,20 @@ def _utc(iso: str) -> datetime:
     return datetime.fromisoformat(iso).astimezone(UTC)
 
 
+SUFFIXES = {"jr", "sr", "ii", "iii", "iv"}
+ALIASES = {  # la casa dice el nombre entero (o con una errata) y nosotros el de la NBA
+    "nicolasclaxton": "nicclaxton", "alexandresarr": "alexsarr", "sviatoslavmykhailiuk": "svimykhailiuk", "egordenim": "egordemin",
+}  # fmt: skip
+
+
 def _name_key(name: str) -> str:
-    return _fold(name).replace(".", "").strip()  # "P.J. Washington" == "PJ Washington"
+    """Nombre para emparejar: solo letras y sin "Jr." ni "III", que cada casa escribe a su manera ("P.J. Washington" ==
+    "PJ Washington Jr.", "Day'Ron Sharpe" == "Day Ron Sharpe"). Ningún par de jugadores de la NBA coincide (24/12)."""
+    words = re.sub(r"[^a-z0-9 ]", "", _fold(name)).split()
+    if len(words) > 1 and words[-1] in SUFFIXES:
+        words.pop()
+    key = "".join(words)
+    return ALIASES.get(key, key)
 
 
 def _book_name(book: dict) -> str:
@@ -146,12 +159,17 @@ def link_football(s, events: list[dict], league: str) -> dict[str, Game]:
     return {ev["id"]: games[ev["id"]] for ev in events}
 
 
+snapshots = 0  # descargas guardadas en este proceso: picks.prop_rows sabe así si las cuotas han cambiado
+
+
 def store_odds_snapshot(session: Session, fetched_at: datetime, items: list[tuple[int, dict]]) -> tuple[int, int]:
     """Guarda una descarga sin duplicar filas idénticas a la anterior: si (partido, casa, mercado,
     jugador, línea, lado, ref) mantiene precio, actualiza `fetched_at` en vez de insertar otra fila;
     así `_latest()` sigue viendo todas las líneas activas y las retiradas dejan de verse."""
+    global snapshots
     if not items:
         return 0, 0
+    snapshots += 1
     game_ids = {gid for gid, _ in items}
     books = {r["bookmaker"] for _, r in items}
     last = func.max(Odds.fetched_at).over(partition_by=(Odds.game_id, Odds.bookmaker)).label("last")

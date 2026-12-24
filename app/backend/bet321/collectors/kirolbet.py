@@ -17,9 +17,10 @@ import httpx
 from sqlalchemy import select
 
 from bet321.collectors.kambi import _link
-from bet321.collectors.odds import _name_key, store_odds_snapshot
+from bet321.collectors.odds import SUFFIXES, _name_key, store_odds_snapshot
 from bet321.db import SessionLocal
 from bet321.models import Player, Team
+from bet321.players_api import _fold
 
 log = logging.getLogger(__name__)
 
@@ -74,22 +75,19 @@ def _player(name: str) -> str:
     return f"{first.strip()} {last.strip()}".strip()
 
 
-SUFFIXES = {"jr", "sr", "ii", "iii", "iv"}
-
-
-def _surname(key: str) -> str:
-    """Apellido de un nombre ya normalizado, sin "Jr." ni "III" (Kirolbet los quita)."""
-    words = [w for w in key.split() if w not in SUFFIXES]
+def _surname(name: str) -> str:
+    """Apellido, sin "Jr." ni "III" (Kirolbet los quita)."""
+    words = [w for w in _fold(name).replace(".", "").split() if w not in SUFFIXES]
     return words[-1] if words else ""
 
 
 def player_id(name: str, exact: dict[str, int], roster: list[tuple[str, int]]) -> int | None:
     """Por nombre exacto; si no, por apellido si solo lo tiene un jugador de los dos equipos del partido
-    (Kirolbet dice "Airious Bailey" por Ace Bailey, "Cameron Thomas" por Cam Thomas o quita el "Jr.")."""
+    (Kirolbet dice "Airious Bailey" por Ace Bailey o "Cameron Thomas" por Cam Thomas)."""
     key = _name_key(name)
     if key in exact:
         return exact[key]
-    same = [pid for k, pid in roster if _surname(k) == _surname(key)]
+    same = [pid for who, pid in roster if _surname(who) == _surname(name)]
     return same[0] if len(same) == 1 else None
 
 
@@ -135,35 +133,39 @@ def market_rows(page: str, home: str, away: str) -> list[dict]:
     return list(best.values())
 
 
-def sync() -> dict:
-    """Lee la NBA de Kirolbet y guarda sus cuotas. Devuelve filas guardadas."""
-    fetched_at, soon = datetime.now(UTC), datetime.now(UTC) + timedelta(hours=HOURS)
-    counts, unknown, missing = Counter(), set(), set()
+def fetch() -> tuple[list[tuple[dict, str]], datetime]:
+    """Baja [(partido, su página)] de la NBA de las próximas HOURS, sin tocar la base."""
+    fetched_at, out = datetime.now(UTC), []
     try:
         listed = events(_get(f"{BASE}/Competicion/{NBA}"))
     except httpx.HTTPError as e:
         log.warning("Kirolbet: %s", type(e).__name__)
-        return {}
+        return [], fetched_at
+    for ev in listed:
+        if fetched_at < ev["start"] < fetched_at + timedelta(hours=HOURS):
+            try:
+                out.append((ev, _get(f"{BASE}/Evento/{ev['id']}")))
+            except httpx.HTTPError as e:
+                log.warning("Kirolbet event %s: %s", ev["id"], type(e).__name__)
+    return out, fetched_at
+
+
+def store(found: list[tuple[dict, str]], fetched_at: datetime) -> dict:
+    """Guarda las cuotas de los partidos que tenemos. Devuelve filas guardadas."""
+    counts, unknown, missing = Counter(), set(), set()
     with SessionLocal() as s:
         rows = [(p, sport) for p, sport in s.execute(select(Player, Team.sport).outerjoin(Team, Team.id == Player.team_id))]
         players = {_name_key(p.name): p.id for p, sport in rows if (sport or "nba") == "nba"}
         teams = {}
         for p, _ in rows:
-            teams.setdefault(p.team_id, []).append((_name_key(p.name), p.id))
-        for ev in listed:
-            if not fetched_at < ev["start"] < soon:
-                continue
+            teams.setdefault(p.team_id, []).append((p.name, p.id))
+        for ev, page in found:
             game = _link(s, "nba", {"start": ev["start"].isoformat(), "homeName": ev["home"], "awayName": ev["away"]})
             if game is None:
                 unknown.add(f"{ev['home']} vs. {ev['away']}")
                 continue
             if (game.external_ids or {}).get("kirolbet") != ev["id"]:
                 game.external_ids = (game.external_ids or {}) | {"kirolbet": ev["id"]}
-            try:
-                page = _get(f"{BASE}/Evento/{ev['id']}")
-            except httpx.HTTPError as e:
-                log.warning("Kirolbet event %s: %s", ev["id"], type(e).__name__)
-                continue
             items, roster = [], teams.get(game.home_team_id, []) + teams.get(game.away_team_id, [])
             for r in market_rows(page, ev["home"], ev["away"]):
                 name = r.pop("player")

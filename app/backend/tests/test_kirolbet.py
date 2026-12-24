@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 from bet321.collectors import kirolbet
+from bet321.collectors.odds import _name_key
 
 COMP = '''<div class="it_11932642 apuestas_fut" sport-type="Eve" des="NBA 26/27" dt="01/06/2027 00:00:00" sct="NBA">
 <div class="it_12526257 apuestas_fut" sport-type="Eve" des="Utah Jazz vs. Milwaukee Bucks" dt="06/12/2026 23:00:00" sct="NBA">'''
@@ -41,8 +42,8 @@ def test_market_rows_read_game_and_player_lines():
 
 
 def test_player_id_falls_back_to_a_unique_surname_in_the_game():
-    exact = {"tyler herro": 1}
-    roster = [("ace bailey", 2), ("wendell carter jr", 3), ("jalen williams", 4), ("cody williams", 5)]
+    exact = {_name_key("Tyler Herro"): 1}
+    roster = [("Ace Bailey", 2), ("Wendell Carter Jr.", 3), ("Jalen Williams", 4), ("Cody Williams", 5)]
     assert kirolbet.player_id("Tyler Herro", exact, roster) == 1
     assert kirolbet.player_id("Airious Bailey", exact, roster) == 2  # otro nombre de pila
     assert kirolbet.player_id("Wendell Carter", exact, roster) == 3  # sin "Jr."

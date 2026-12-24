@@ -8,7 +8,7 @@ En cada pasada:
 - en cuanto debería haber acabado el partido de algún pick pendiente: sus resultados (ESPN) y liquidar;
 - si un grupo de partidos empieza en la próxima hora: actualización completa de cuotas (OddsPapi, The Odds API,
   Winamax) y bajas;
-- si no: Winamax, LeoVegas, Paf y bajas, que son gratis, para ver antes los cambios de cuota;
+- si no: Winamax, LeoVegas, Paf, Kirolbet, DAZN Bet y bajas, que son gratis, para ver antes los cambios de cuota;
 - siempre: confirmar con OddsPapi los picks de sus casas si su descarga es vieja, retirar (tachar) los picks que han perdido valor, picks nuevos, las ✅ que guardó el Worker de Cloudflare y el panel de balance de cada persona.
 Las marcas "cloud:..." en alerts_sent evitan repetir una tarea si GitHub lanza dos pasadas seguidas.
 """
@@ -16,11 +16,12 @@ Las marcas "cloud:..." en alerts_sent evitan repetir una tarea si GitHub lanza d
 import argparse
 import logging
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, time, timedelta
 
 from sqlalchemy import delete, func, select, update
 
-from bet321 import combos, radar, tracking
+from bet321 import combos, picks, radar, tracking
 from bet321 import scheduler as sch
 from bet321.collectors import daznbet, espn, espn_football, espn_nba, kambi, kirolbet, winamax
 from bet321.db import Base, SessionLocal, add_missing_columns, engine
@@ -118,14 +119,17 @@ PRUNE_WINDOW = timedelta(days=7)  # solo se repasan los partidos de esta franja:
 
 def _archived(rows: list, start: datetime) -> set[int]:
     """Ids de las filas que se guardan: por cuota (mercado, jugador, línea, lado, casa), la última antes del inicio y
-    la última de 3 h antes. rows: (id, mercado, jugador, línea, lado, casa, descargada)."""
-    keep = {}
+    la que valía 3 h antes. rows: (id, mercado, jugador, línea, lado, casa, descargada).
+    `descargada` es la última vez que se vio ese precio (se mueve mientras no cambia), así que a las 3 h valía la primera
+    fila de esa hora en adelante; si no hay, la última anterior."""
+    keep, lead = {}, start - ARCHIVE_LEAD
     for id_, *key, at in sorted(rows, key=lambda r: r[-1]):
         if at < start:
-            keep[(*key, "close")] = id_
-            if at <= start - ARCHIVE_LEAD:
-                keep[(*key, "lead")] = id_
-    return set(keep.values())
+            before = keep.get((*key, "close"))  # (id, última vez que se vio) de la fila anterior de esta cuota
+            keep[(*key, "close")] = (id_, at)
+            if before is None or before[1] < lead:
+                keep[(*key, "lead")] = (id_, at)
+    return {id_ for id_, _ in keep.values()}
 
 
 def prune_odds(now: datetime) -> int:
@@ -143,6 +147,9 @@ def prune_odds(now: datetime) -> int:
             gone = [r[0] for r in rows if r[0] not in keep]
             for i in range(0, len(gone), 500):  # SQLite limita las variables por consulta
                 n += s.execute(delete(Odds).where(Odds.id.in_(gone[i:i + 500]))).rowcount
+        # marcas que solo sirven un rato y son cientos al día; el resto de "cloud:" se cuenta o se consulta después
+        s.execute(delete(AlertSent).where(AlertSent.key.like("cloud:books:%") | AlertSent.key.like("cloud:news:%"),
+                                          AlertSent.sent_at < tracking._naive(now - KEEP_ODDS)))  # fmt: skip
         s.commit()
     if engine.dialect.name == "sqlite" and n:
         with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
@@ -261,6 +268,23 @@ def repair_min_prices(session) -> dict:
     return {"picks": len(rows), "restored": restored}
 
 
+def sync_books(quick: bool) -> None:
+    """Las casas que se leen de su web, gratis. Se bajan a la vez (24/12: una detrás de otra eran casi 3 min) y cada una
+    a su ritmo de siempre; se guardan de una en una, que SQLite solo deja escribir a uno.
+    quick: Winamax y Kambi (LeoVegas, Paf...), solo la NBA de las próximas 36 h, que es de donde salen los picks."""
+    # DAZN Bet por el Worker, que desde el 17/12 corre junto a Madrid (antes daba 403 desde la nube).
+    # Bet777 no: por el mismo puente su lista sale, pero cada partido da 403 desde la nube (desde el PC sí va; 17/12)
+    with ThreadPoolExecutor() as pool:
+        jobs = [(winamax, pool.submit(winamax.fetch, True, quick)), (kambi, pool.submit(kambi.fetch, quick)),
+                (kirolbet, pool.submit(kirolbet.fetch)), (daznbet, pool.submit(daznbet.fetch))]  # fmt: skip
+
+    def store(book, job) -> None:
+        book.store(*job.result())
+
+    for book, job in jobs:
+        sch._step(store, book, job)
+
+
 def tick(now: datetime | None = None) -> list[str]:
     """Una pasada. Devuelve lo que ha hecho (para el log de GitHub)."""
     now = now or datetime.now(UTC)
@@ -298,13 +322,11 @@ def tick(now: datetime | None = None) -> list[str]:
             _mark(f"cloud:slot:{at.isoformat()}")
         did.append(f"franja {', '.join(f'{at.astimezone(sch.MADRID):%H:%M}' for at, _ in due)}")
     sch._step(closing_lines, now)  # Pinnacle justo antes de cada partido NBA con pick (CLV)
-    sch._step(winamax.sync, True)
-    sch._step(kambi.sync)  # LeoVegas y Paf: gratis y sin límite
-    sch._step(kirolbet.sync)  # Kirolbet (NBA): su web, gratis
+    every = f"cloud:books:{madrid:%Y-%m-%d-%H}:{madrid.minute // 10}"  # todo, cada 10 min; entre medias, la NBA cercana
+    sch._step(sync_books, bool(quick := _done(every)))
+    if not quick:
+        _mark(every)
     sch._step(alerts.books_report)  # 🚨 en #estado si una de estas casas se queda sin cuotas (y ✅ cuando vuelve)
-    # DAZN Bet por el Worker, que desde el 17/12 corre junto a Madrid (antes daba 403 desde la nube).
-    # Bet777 no: por el mismo puente su lista sale, pero cada partido da 403 desde la nube (desde el PC sí va; 17/12)
-    sch._step(daznbet.sync)  # ~4 s
     sch._step(espn.sync_injuries)
     if not _done(news := f"cloud:news:{madrid:%Y-%m-%d-%H}:{madrid.minute // 30}"):  # noticias RSS cada 30 min
         sch._step(sch.rss.sync_news)
@@ -356,11 +378,11 @@ def fix_clv_1612() -> None:
         s.commit()
 
 
-WEB_EVERY = timedelta(minutes=5)  # 17/12 (antes 15): subir la web tarda ~1,4 min; en cada pasada no deja ir cada 2 min
+WEB_EVERY = timedelta(minutes=5)  # 17/12 (antes 15): desde el 24/12 la sube otro trabajo, a la vez que la pasada siguiente
 
 
 def web_due(now: datetime, path: str = "web_due") -> bool:
-    """Si toca subir la web (cada WEB_EVERY), deja el archivo `path` para el paso "Web" del workflow y lo apunta."""
+    """Si toca subir la web (cada WEB_EVERY), deja el archivo `path` para el trabajo "web" del workflow y lo apunta."""
     with SessionLocal() as s:
         last = s.scalar(select(func.max(AlertSent.sent_at)).where(AlertSent.key == "cloud:web"))
         if last is not None and tracking._naive(now) - last < WEB_EVERY - timedelta(minutes=1):  # 1 min de holgura
@@ -399,6 +421,7 @@ if __name__ == "__main__":
         with SessionLocal() as s:
             print("Reparar mínimas:", repair_min_prices(s))
     else:
+        picks.share_rows()
         print("Hecho:", ", ".join(tick()))
     if command != "combo":
         print("Web:", "toca subirla" if web_due(datetime.now(UTC)) else "aún no")

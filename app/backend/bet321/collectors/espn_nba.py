@@ -30,16 +30,7 @@ KEYS = {
 }  # fmt: skip
 
 
-SUFFIXES = (" jr", " sr", " ii", " iii", " iv")
-
-
-def _key(name: str) -> str:
-    """Nombre para emparejar: "Bobby Portis Jr." (NBA.com) == "Bobby Portis" (ESPN)."""
-    k = _name_key(name)
-    for suffix in SUFFIXES:
-        if k.endswith(suffix):
-            return k[: -len(suffix)].strip()
-    return k
+_key = _name_key  # "Bobby Portis Jr." (NBA.com) == "Bobby Portis" (ESPN)
 
 
 def _get(path: str, **params) -> dict:
