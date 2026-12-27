@@ -52,6 +52,10 @@ MAX_MISSING = 0.25
 # bajas) tiene que dar también esta ventaja a la cuota. Con 1.049 apuestas secretas de racha ≥ 0,7 (13 al 23/12), las bajas
 # añaden acierto a la cuota (t = 3,1; en los "menos de" y en los "más de"). Quita 2 de cada 10 picks, no la mitad: +18,2 u
 # (135) frente a +15,5 u (167). Ojo: los que quita no perdieron en esos días (44, +4,2 u); la de antes sigue en "minutos"
+# 28/12 (OKC sin Shai: Topić, VIP, "menos de 9,5" y metió 20; Stirtz, "menos de 19,5" e hizo 32): sin "menos de" si falta la
+# estrella. Del 13 al 26/12, con la cuota apuntada: 271 "menos de" así, 45 % y −45 u; de la receta, 32 y −0,3 u, así que
+# quitarlos no cuesta nada. La versión secreta "receta" los sigue apuntando para comparar
+STAR_PTS, STAR_SHARE = 20, 1.0
 RULE_ROI = 0.10  # lo que ganó la regla en la simulación (+13 %), algo rebajado: fija la cuota mínima del pick
 # casas que se descargan cada 5 min: su cuota es la de ahora; si pagan casi lo mismo que la mejor, mandan ellas
 FRESH_BOOKS, FRESH_MARGIN = ("Winamax", "LeoVegas", "Paf", "Kirolbet"), 0.97
@@ -186,6 +190,14 @@ def missing_mates(boxes: list[dict[int, dict]], player_id: int, stat: str, out: 
 def missing_share(boxes: list[dict[int, dict]], player_id: int, stat: str, out: Collection[int]) -> float:
     """Lo que dejan libre entre todos los compañeros que hoy faltan (menos lo que se llevan los que han vuelto)."""
     return sum(missing_mates(boxes, player_id, stat, out).values())
+
+
+def star_out(boxes: list[dict[int, dict]], free: dict[int, float], out: Collection[int]) -> bool:
+    """Hoy falta la estrella de su equipo (jugó 3 de los 5 últimos y mete STAR_PTS o más) y deja libre más de lo que hace
+    el propio jugador de media. free: `missing_mates`."""
+    return sum(free.values()) >= STAR_SHARE and any(
+        sum(p in b for b in boxes[:5]) >= 3 and mean(stat_value(b[p], "pts") for b in boxes[:20] if p in b) >= STAR_PTS
+        for p in set(free) & set(out))
 
 
 def role_reasons(a: dict, mates: list[str]) -> tuple[list[str], list[str]]:
@@ -338,8 +350,9 @@ def is_projected(a: dict, n_games: int) -> bool:
 
 
 def is_pick(a: dict, n_games: int) -> bool:
-    """La receta (27/12): "menos de" que cumple 8 de sus 10 últimos con los minutos estables, desde 12 h antes. Ver RECIPE_L10."""
-    return a["side"] == "under" and _recipe(a, n_games)
+    """La receta (27/12): "menos de" que cumple 8 de sus 10 últimos con los minutos estables, desde 12 h antes. Ver RECIPE_L10.
+    Desde el 28/12, sin una estrella de su equipo de baja (ver STAR_PTS)."""
+    return a["side"] == "under" and _recipe(a, n_games) and not a.get("star_out")
 
 
 def _recipe(a: dict, n_games: int) -> bool:
@@ -469,8 +482,9 @@ def _prop_rows(session: Session, sport: str | None, within: timedelta, markets: 
                         rival = game["away" if game["home"]["id"] == team_id else "home"]["id"]
                         named = [out_players[p] for p in sorted(free, key=lambda p: -free[p]) if p in out_players and free[p] >= NAMED_MATE]
                         shares[key] = (missing, expected(games, stat, tables[(game["sport"], stat, league)], rival, missing),
-                                       named[:2] if missing >= MAX_MISSING else [])  # fmt: skip
-                    a["missing"], a["expected"], named = shares[key]
+                                       named[:2] if missing >= MAX_MISSING else [],
+                                       star_out(boxes[team_id], free, out_players))  # fmt: skip
+                    a["missing"], a["expected"], named, a["star_out"] = shares[key]
                     a["proj_prob"] = side_prob(a["expected"], stat, a["side"], a["line"])
                     pros, cons = role_reasons(a, named)
                     a["pros"], a["cons"] = pros + a["pros"], cons + a["cons"]  # lo primero: Telegram solo enseña 3 y 2
@@ -587,10 +601,8 @@ def versions(a: dict, n_games: int) -> dict[str, dict]:
     if datetime.fromisoformat(a["game"]["start_time"]) - datetime.now(UTC) > NEW_BEFORE:
         return out
     edge = a["price"] * fair - 1 if fair else None
-    if is_pick(a, n_games):  # la que se publica
-        out["receta"] = a | {"score": rank(a), "prudent_ev": edge}
-    elif _recipe(a, n_games):
-        out["masde"] = a | {"score": rank(a), "prudent_ev": edge}
+    if _recipe(a, n_games):  # "receta": la que se publica, contando también cuando falta la estrella
+        out["receta" if a["side"] == "under" else "masde"] = a | {"score": rank(a), "prudent_ev": edge}
     if a["side"] == "over" and a["missing"] >= MAX_MISSING and a["proj_prob"] * a["price"] >= 1 + RULE_ROI and RECIPE_MIN_PRICE <= a["price"] <= RECIPE_MAX_PRICE:
         out["hueco"] = a | {"prob": a["proj_prob"], "score": a["proj_prob"] * a["price"], "prudent_ev": edge}
     prob = value_prob(a)

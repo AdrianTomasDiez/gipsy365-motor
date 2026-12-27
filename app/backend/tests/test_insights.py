@@ -324,6 +324,8 @@ def test_new_secret_versions_start_12_hours_before_the_game():
     assert picks.versions(a | {"game": game(13)}, 20) == {}  # demasiado pronto
     assert set(picks.versions(a | {"side": "over"}, 20)) == {"masde"}  # la receta al otro lado, solo en secreto
     assert not picks.is_pick(a | {"side": "over"}, 20)
+    assert picks.is_pick(a, 20) and not picks.is_pick(a | {"star_out": True}, 20)  # sin la estrella no se publica...
+    assert set(picks.versions(a | {"star_out": True}, 20)) == {"receta"}  # ...pero se sigue apuntando en secreto
     out_mate = a | {"side": "over", "missing": 0.3, "proj_prob": 0.6, "rates": [("L5", 2, 5), ("L10", 5, 10), ("L20", 10, 20)]}
     assert set(picks.versions(out_mate, 20)) == {"hueco"}
     assert picks.versions(out_mate | {"proj_prob": 0.5}, 20) == {} and picks.versions(out_mate | {"side": "under"}, 20) == {}
@@ -334,3 +336,12 @@ def test_new_secret_versions_start_12_hours_before_the_game():
     assert set(picks.versions(a | {"market_prob": 0.5, "price": 1.95}, 20)) == {"receta", "valor2"}
     assert set(picks.versions(a | {"market_prob": 0.5, "price": 2.02}, 20)) == {"receta", "valor", "valor2"}
     assert "valor2" not in picks.versions(a | {"market_prob": 0.5, "price": 1.95, "side": "over"}, 20)
+
+
+def test_star_out_needs_a_recent_scorer_and_a_big_gap():
+    boxes = [{1: {"pts": 6}, 2: {"pts": 31}, 3: {"pts": 12}}] * 10
+    assert picks.star_out(boxes, picks.missing_mates(boxes, 1, "pts", {2}), {2})
+    assert not picks.star_out(boxes, picks.missing_mates(boxes, 1, "pts", {3}), {3})  # mete 12: no es la estrella
+    assert not picks.star_out(boxes, picks.missing_mates(boxes, 1, "pts", set()), set())  # nadie de baja
+    long_out = [{1: {"pts": 6}, 3: {"pts": 12}}] * 3 + boxes  # ya faltaba: está en las rachas y en las cuotas
+    assert not picks.star_out(long_out, picks.missing_mates(long_out, 1, "pts", {2}), {2})
