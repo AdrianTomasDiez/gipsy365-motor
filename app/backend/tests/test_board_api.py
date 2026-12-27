@@ -34,6 +34,23 @@ def test_props_main_line_detail_and_insights(client, monkeypatch):
     assert client.get("/api/bankroll").json()["summary"]["bank"] == 100.0
 
 
+def test_pick_badge_is_only_for_published_picks_and_never_for_the_vip(session, monkeypatch):
+    from bet321.models import Game, PickLog, Player, Team
+
+    session.add_all([Team(id=1, sport="nba", league="nba", name="A", short_name="A"), Team(id=2, sport="nba", league="nba", name="B", short_name="B")])
+    session.flush()
+    session.add(Game(id=1, sport="nba", league="nba", start_time=datetime.now(UTC), home_team_id=1, away_team_id=2, status="scheduled"))
+    session.add_all([Player(id=i, team_id=1, name=f"P{i}") for i in (1, 2, 3)])
+    session.flush()
+    rows = [_analysis(i) for i in (1, 2, 3)]
+    session.add_all([PickLog(key=f"pick:1:{i}", sent_at=datetime.now(UTC), game_id=1, sport="nba", market=rows[0][0]["market"], player_id=i, side="over",
+                             line=8.5, title="x", bookmaker="Paf", price=1.9, prob=0.55, units=1.0, stake=0.0, vip=i == 2) for i in (1, 2)])  # fmt: skip
+    session.commit()
+    monkeypatch.setattr(board_api, "prop_rows", lambda s, sport, within: iter(rows))
+    assert [r["is_pick"] for r in board_api._compute(session, "nba")] == [True, False, False]  # publicado, VIP y sin publicar
+    board_api._cache.clear()
+
+
 def test_media_logos_and_nba_photos(client, session):
     from bet321.models import Player, Team
 

@@ -167,10 +167,11 @@ def pick_embed(pick: dict) -> dict:
     from bet321.tracking import conservative_prob  # perezoso: tracking importa este módulo
 
     embed = _base(f"Pick · {pick['player']['name'] if pick['player'] else pick['title']}", PICK, pick)
+    low = f"{1 / conservative_prob(pick):.2f}".replace(".", ",")
     embed["description"] = (  # la primera línea es la apuesta lista para copiar y pegar
         f"**{copy_line(pick)}**\n\n"
         f"La cuota le da un {pick['implied']:.0%}; sus estadísticas, un **{pick['prob']:.0%}**.\n"
-        f"## Cuota mínima: {1 / conservative_prob(pick):.2f}".replace(".", ",") + "\nPor debajo ya no tiene valor: no la apuestes."
+        f"## Cuota mínima: {low}\nPor debajo ya no tiene valor: no la apuestes."
     )
     if pick.get("units"):  # solo unidades: cada uno tiene su banca (sus euros, en su canal de balance)
         embed["fields"].append({"name": "Stake recomendado", "value": f"**{units_text(pick['units'])}**", "inline": True})

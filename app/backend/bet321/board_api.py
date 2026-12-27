@@ -15,7 +15,7 @@ from bet321.analysis.value import SPANISH_BOOKS
 from bet321.db import SessionLocal
 from bet321.models import Game, PickLog, Player, Team
 from bet321.notify.images import nba_photo_url, team_logo_url
-from bet321.picks import _prop_rows, find_team_picks, is_pick, prop_rows, team_insight_cards
+from bet321.picks import _prop_rows, find_team_picks, prop_rows, team_insight_cards
 from bet321.players_api import SessionDep
 
 router = APIRouter(prefix="/api")
@@ -39,7 +39,11 @@ def _compute(session, name: str) -> list[dict]:
     elif name.startswith("cards:"):
         rows = team_insight_cards(session, name[6:], WINDOW)
     else:
-        rows = [a | {"key": _key(a), "is_pick": is_pick(a, n)} for a, n in prop_rows(session, name, WINDOW)]
+        # "PICK" solo en los ya publicados y nunca en el VIP: marcar los que cumplen la regla lo enseñaba gratis (27/12)
+        sent = set(session.execute(select(PickLog.game_id, PickLog.player_id, PickLog.market, PickLog.line, PickLog.side)
+                                   .where(PickLog.result.is_(None), PickLog.vip.is_not(True))).tuples())  # fmt: skip
+        rows = [a | {"key": _key(a), "is_pick": (a["game"]["id"], a["player"]["id"], a["market"], a["line"], a["side"]) in sent}
+                for a, _ in prop_rows(session, name, WINDOW)]
     _cache[name] = (time.monotonic(), rows)
     return rows
 
