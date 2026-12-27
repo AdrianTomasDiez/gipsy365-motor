@@ -2,12 +2,13 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from bet321 import tracking
 from bet321.models import (
     AlertSent,
     Game,
+    Injury,
     Odds,
     PickBet,
     PickLog,
@@ -888,3 +889,31 @@ def test_no_clv_without_fair_closing_prob(session):
     _log(session)
     (done,) = tracking.settle(session, NOW)
     assert done.close_price == 1.75 and done.close_prob is None and done.clv is None
+
+
+def test_under_is_withdrawn_when_the_star_is_ruled_out_later(session, monkeypatch):
+    calls = []
+    monkeypatch.setattr(discord, "_bot", lambda method, path, body=None: calls.append((method, path, body)) or
+                        type("R", (), {"is_success": True})())
+    now = datetime.now(UTC)
+    _setup(session, start=now + timedelta(hours=3))
+    session.add(Player(id=2, name="Estrella", team_id=1))
+    for i in range(6):
+        session.add(Game(id=10 + i, sport="nba", league="nba", start_time=now - timedelta(days=2 + i), home_team_id=1,
+                         away_team_id=2, status="final", home_score=100, away_score=90))
+        session.flush()
+        session.add_all([PlayerGameStats(player_id=p, game_id=10 + i, team_id=1, minutes=30, stats={"pts": pts, "reb": 1, "ast": 1})
+                         for p, pts in ((1, 8), (2, 30))])
+    line = dict(game_id=1, market="player_points", player_id=1, line=9.5, bookmaker="Paf", price=1.9)
+    for key, side in (("pick:1:1", "under"), ("pick:1:9", "over")):
+        _log(session, key=key, channel_id=key, message_id=key, side=side, line=9.5, bookmaker="Paf", price=1.9, min_price=1.7, sent_at=now)
+        session.add(Odds(**line, side=side, fetched_at=now.replace(tzinfo=None)))
+    session.commit()
+    assert alerts.withdraw_lost(now) == 0  # juega la estrella
+    session.add(Injury(sport="nba", player_id=2, team_id=1, status="Out", source="espn", reported_at=now))
+    session.commit()
+    assert alerts.withdraw_lost(now) == 1 and "Estrella es baja" in calls[0][2]["content"]  # el «más de» se queda
+    assert alerts.withdraw_lost(now) == 0 and alerts.restore_back(now) == 0  # la cuota vale, pero sigue faltando
+    session.execute(delete(Injury))
+    session.commit()
+    assert alerts.restore_back(now) == 1  # al final juega

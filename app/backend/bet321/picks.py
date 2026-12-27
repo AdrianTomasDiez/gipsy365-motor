@@ -14,7 +14,7 @@ from bet321.analysis.reasons import reasons
 from bet321.analysis.value import SPANISH_BOOKS
 from bet321.collectors import odds
 from bet321.injuries_api import list_injuries
-from bet321.models import Game, PlayerGameStats, Team, ValueLog
+from bet321.models import Game, PickLog, Player, PlayerGameStats, Team, ValueLog
 from bet321.notify.card import stat_value
 from bet321.odds_api import FOOTBALL_PROP_STATS, PROP_STATS, _upcoming_markets
 from bet321.players_api import _season, player_games
@@ -55,7 +55,9 @@ MAX_MISSING = 0.25
 # 28/12 (OKC sin Shai: Topić, VIP, "menos de 9,5" y metió 20; Stirtz, "menos de 19,5" e hizo 32): sin "menos de" si falta la
 # estrella. Del 13 al 26/12, con la cuota apuntada: 271 "menos de" así, 45 % y −45 u; de la receta, 32 y −0,3 u, así que
 # quitarlos no cuesta nada. La versión secreta "receta" los sigue apuntando para comparar
-STAR_PTS, STAR_SHARE = 20, 1.0
+# El usuario: las bajas no solo pesan en los puntos. Medido igual: en asistencias, sin uno que reparte 4 o más, 46 "menos de"
+# con el 41 % y −9 u. En rebotes no se nota (sin uno de 8 o más, 28 y −0,2 u): solo cuenta la estrella de puntos
+STAR_PTS, STAR_AST, STAR_SHARE = 20, 4, 1.0
 RULE_ROI = 0.10  # lo que ganó la regla en la simulación (+13 %), algo rebajado: fija la cuota mínima del pick
 # casas que se descargan cada 5 min: su cuota es la de ahora; si pagan casi lo mismo que la mejor, mandan ellas
 FRESH_BOOKS, FRESH_MARGIN = ("Winamax", "LeoVegas", "Paf", "Kirolbet"), 0.97
@@ -192,12 +194,34 @@ def missing_share(boxes: list[dict[int, dict]], player_id: int, stat: str, out: 
     return sum(missing_mates(boxes, player_id, stat, out).values())
 
 
-def star_out(boxes: list[dict[int, dict]], free: dict[int, float], out: Collection[int]) -> bool:
-    """Hoy falta la estrella de su equipo (jugó 3 de los 5 últimos y mete STAR_PTS o más) y deja libre más de lo que hace
-    el propio jugador de media. free: `missing_mates`."""
-    return sum(free.values()) >= STAR_SHARE and any(
-        sum(p in b for b in boxes[:5]) >= 3 and mean(stat_value(b[p], "pts") for b in boxes[:20] if p in b) >= STAR_PTS
-        for p in set(free) & set(out))
+def star_out(boxes: list[dict[int, dict]], free: dict[int, float], out: Collection[int], stat: str) -> int | None:
+    """La estrella de su equipo que falta hoy (jugó 3 de los 5 últimos y mete STAR_PTS; en asistencias, también quien reparte
+    STAR_AST) si las bajas dejan libre más de lo que hace el propio jugador de media. free: `missing_mates`."""
+    if sum(free.values()) < STAR_SHARE:
+        return None
+
+    def usual(p: int, key: str) -> float:
+        return mean(stat_value(b[p], key) for b in boxes[:20] if p in b)
+
+    stars = [p for p in set(free) & set(out) if sum(p in b for b in boxes[:5]) >= 3
+             and (usual(p, "pts") >= STAR_PTS or stat == "ast" and usual(p, "ast") >= STAR_AST)]  # fmt: skip
+    return max(stars, key=lambda p: usual(p, "pts"), default=None)
+
+
+def stars_missing(session: Session, logs: list[PickLog]) -> dict[int, tuple[str, str]]:
+    """Id del pick -> (estrella que falta, su estado) en los "menos de" ya enviados que hoy no se publicarían por eso."""
+    logs = [lg for lg in logs if lg.sport == "nba" and lg.side == "under" and lg.player_id and lg.stat]
+    if not logs:
+        return {}
+    out = {i["player"]["id"]: (i["player"]["name"], i["status"]) for i in list_injuries(session, "nba") if i["status"] in SKIP_STATUS}
+    teams = dict(session.execute(select(Player.id, Player.team_id).where(Player.id.in_([lg.player_id for lg in logs]))).all())
+    boxes = {t: _box_scores(session, t) for t in set(teams.values()) if t}
+    found = {}
+    for lg in logs:
+        if (team := boxes.get(teams.get(lg.player_id))) and (
+                star := star_out(team, missing_mates(team, lg.player_id, lg.stat, out), out, lg.stat)):  # fmt: skip
+            found[lg.id] = out[star]
+    return found
 
 
 def role_reasons(a: dict, mates: list[str]) -> tuple[list[str], list[str]]:
@@ -483,7 +507,7 @@ def _prop_rows(session: Session, sport: str | None, within: timedelta, markets: 
                         named = [out_players[p] for p in sorted(free, key=lambda p: -free[p]) if p in out_players and free[p] >= NAMED_MATE]
                         shares[key] = (missing, expected(games, stat, tables[(game["sport"], stat, league)], rival, missing),
                                        named[:2] if missing >= MAX_MISSING else [],
-                                       star_out(boxes[team_id], free, out_players))  # fmt: skip
+                                       star_out(boxes[team_id], free, out_players, stat))  # fmt: skip
                     a["missing"], a["expected"], named, a["star_out"] = shares[key]
                     a["proj_prob"] = side_prob(a["expected"], stat, a["side"], a["line"])
                     pros, cons = role_reasons(a, named)

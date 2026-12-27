@@ -326,7 +326,7 @@ def public_day_text(sport: str, day, rows: list, out: set[int] = frozenset(), ti
         if lg.id in out:
             line += " · 🚑 no juega"
         elif lg.withdrawn_at and not lg.result:  # 14/12: sin tachar; quien quiera la apuesta igual (el usuario)
-            line += " · 📉 ya no está a esta cuota"
+            line += " · 📉 ya no lo recomendamos"
         if lg.result:
             line = f"{RESULT_ICON[lg.result]} {line}"
         lines.append(line)

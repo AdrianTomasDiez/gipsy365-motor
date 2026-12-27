@@ -20,7 +20,7 @@ from bet321.odds_api import (
     value_bets,
 )
 from bet321 import tracking
-from bet321.picks import find_picks, rank, secret_nba, shadow_football
+from bet321.picks import find_picks, rank, secret_nba, shadow_football, stars_missing
 from bet321.players_api import player_games
 
 log = logging.getLogger(__name__)
@@ -865,8 +865,9 @@ def _post_name(lg: PickLog) -> str:
 
 
 def withdraw_lost(now: datetime | None = None) -> int:
-    """Marca los picks cuya cuota ha bajado de la mínima con valor, o cuya casa ya no ofrece la apuesta: siguen
-    publicados, sin tachar y con el aviso (18/12), y dejan hueco para otro pick."""
+    """Marca los picks cuya cuota ha bajado de la mínima con valor, cuya casa ya no ofrece la apuesta o, si son "menos de",
+    a los que perjudica la baja de una estrella (28/12): siguen publicados, sin tachar y con el aviso (18/12), y dejan
+    hueco para otro pick."""
     now = now or datetime.now(UTC)
     done = []
     with SessionLocal() as s:
@@ -891,6 +892,21 @@ def withdraw_lost(now: datetime | None = None) -> int:
                 s.commit()
                 _drop_star(s, lg)
                 done.append(lg)
+        still = s.scalars(select(PickLog).join(Game, Game.id == PickLog.game_id).where(
+            PickLog.result.is_(None), PickLog.withdrawn_at.is_(None), PickLog.message_id.is_not(None),
+            Game.start_time > tracking._naive(now))).all()  # fmt: skip
+        stars = stars_missing(s, still)
+        for lg in still:
+            if lg.id not in stars:
+                continue
+            name, status = stars[lg.id]
+            reason = (f"🚑 **{name} es {INJURY_ES[status]}: ya no lo recomendamos.** Sin su estrella, a sus compañeros les toca "
+                      "hacer más y un «menos de» tiene más riesgo. Si ya lo apostaste, márcalo con ✅ y seguirá contando.")
+            if discord.note_pick(lg.channel_id, lg.message_id, f"🚑 {_post_name(lg)}", reason):
+                lg.withdrawn_at = now
+                s.commit()
+                _drop_star(s, lg)
+                done.append(lg)
         if done:
             _refresh_days(s, done)
     if done:
@@ -904,8 +920,10 @@ def restore_back(now: datetime | None = None) -> int:
     now = now or datetime.now(UTC)
     done = []
     with SessionLocal() as s:
-        for lg, price in tracking.back_in_value(s, now):
-            if not lg.message_id:
+        back = tracking.back_in_value(s, now)
+        stars = stars_missing(s, [lg for lg, _ in back])
+        for lg, price in back:
+            if not lg.message_id or lg.id in stars:  # aunque la cuota suba, sigue faltando la estrella
                 continue
             reason = (f"✅ **Vuelve a valer: {lg.bookmaker} paga {_c(price)}**"
                       + (f" (mínimo {_c(lg.min_price)})" if lg.min_price else "") + ". Se puede apostar otra vez.")

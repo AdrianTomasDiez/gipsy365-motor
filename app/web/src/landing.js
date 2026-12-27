@@ -47,7 +47,7 @@ const pathOf = (view) => Object.keys(PAGES).find((p) => PAGES[p] === view);
 const propRow = (r) =>
   `<strong>${link(playerPath(r.player), r.player.name)}, ${e(bet(r.label, r.market))}</strong>: ${odd(r.price)} en ${e(r.bookmaker)}${r.low ? ` y ${odd(r.low.price)} en ${e(r.low.bookmaker)}` : ""}${r.hits ? `. Lo ha cumplido en ${r.hits[0]} de sus últimos ${r.hits[1]} partidos` : ""}`;
 const pickRow = (p) =>
-  `<strong>${p.player ? link(playerPath(p.player), p.player.name) + ", " + e(bet(p.label, p.market)) : e(p.title)}</strong>: cuota ${odd(p.price)} en ${e(p.bookmaker)}. ${link(gamePath(p.game), `${p.game.home.name} - ${p.game.away.name}`)}${p.withdrawn ? " (ya no está a esta cuota)" : ""}`;
+  `<strong>${p.player ? link(playerPath(p.player), p.player.name) + ", " + e(bet(p.label, p.market)) : e(p.title)}</strong>: cuota ${odd(p.price)} en ${e(p.bookmaker)}. ${link(gamePath(p.game), `${p.game.home.name} - ${p.game.away.name}`)}${p.withdrawn ? " (ya no lo recomendamos)" : ""}`;
 const when = (g) => WHEN.format(new Date(g.start_time));
 const bestOdds = (g) => {
   const { home, away } = g.best_h2h || {};

@@ -15,7 +15,7 @@ from bet321.analysis.value import SPANISH_BOOKS
 from bet321.db import SessionLocal
 from bet321.models import Game, PickLog, Player, Team
 from bet321.notify.images import nba_photo_url, team_logo_url
-from bet321.picks import _prop_rows, find_team_picks, prop_rows, team_insight_cards
+from bet321.picks import _prop_rows, find_team_picks, prop_rows, stars_missing, team_insight_cards
 from bet321.players_api import SessionDep
 
 router = APIRouter(prefix="/api")
@@ -197,11 +197,12 @@ def todays_picks(session: SessionDep):
         team_rows = team_rows + find_team_picks(session, wanted=wanted)
     found = [(odds_api._game(g, home, away), lg) for g, home, away, lg in found]
     gone_rows = _gone_rows(session, [(game, lg) for game, lg in found if lg.player_id])
+    stars = stars_missing(session, [lg for _, lg in found if lg.withdrawn_at])
     for game, lg in found:
         a = _sent_row(session, lg, _rows(session, lg.sport) + gone_rows if lg.player_id else team_rows)
         bet = {"game": game, "player": a["player"], "market": lg.market, "side": lg.side, "line": lg.line,
                "bookmaker": lg.bookmaker}  # la apuesta tal cual se envió, para buscar sus cuotas de ahora
-        withdrawn = {"price": tracking.price_now(session, lg, now)} if lg.withdrawn_at else None
+        withdrawn = {"price": tracking.price_now(session, lg, now), "star": stars.get(lg.id, (None,))[0]} if lg.withdrawn_at else None
         gone = withdrawn and withdrawn["price"] is None  # su última cuota en esa casa ya no existe: ni cuota ni enlace
         out.append({
             "id": lg.id, "game": _game(game), "player": a["player"], "title": a.get("title"), "market": lg.market,

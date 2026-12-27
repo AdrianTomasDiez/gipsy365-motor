@@ -110,7 +110,7 @@ const when = (g) => (g?.start_time ? ` · <time datetime="${escapeHtml(g.start_t
 const match = (g) => `${escapeHtml(g?.away?.name)} @ ${escapeHtml(g?.home?.name)}`;
 const price = (p) => (typeof p.price === "number" ? `<p>Cuota ${p.price.toFixed(2)} en ${escapeHtml(p.bookmaker)}</p>` : "");
 const ROW = {
-  home: (p) => `<h2>${escapeHtml(p.player?.name || p.title)}: ${escapeHtml(p.label)}</h2><p>${escapeHtml(MARKETS[p.market] || p.market)} · ${match(p.game)}${when(p.game)}</p>${price(p)}${p.withdrawn ? "<p>Ya no está a esta cuota</p>" : ""}`,
+  home: (p) => `<h2>${escapeHtml(p.player?.name || p.title)}: ${escapeHtml(p.label)}</h2><p>${escapeHtml(MARKETS[p.market] || p.market)} · ${match(p.game)}${when(p.game)}</p>${price(p)}${p.withdrawn ? "<p>Ya no lo recomendamos</p>" : ""}`,
   insights: (i) => `<h2>${escapeHtml(i.player?.name || match(i.game))}</h2><p>${escapeHtml(i.text)}</p><p>${escapeHtml(i.label)} ${escapeHtml(MARKETS[i.market] || i.market)}${when(i.game)}</p>`,
 };
 const EMPTY = { home: "Ahora mismo no hay picks publicados.", insights: "Ahora mismo no hay rachas." };

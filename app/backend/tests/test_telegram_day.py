@@ -20,7 +20,7 @@ def test_public_day_text_strikes_settles_and_trims():
     txt = telegram.public_day_text("nba", date(2026, 12, 12), rows)
     assert txt.startswith("<b>📋 Picks de hoy · NBA · 12/12</b>")
     assert "02:00 · LAL-BOS · <b>+8,5 puntos P</b> · 1,92 Winamax · 1 u" in txt
-    assert "<s>" not in txt and "1 u · 📉 ya no está a esta cuota" in txt and "✅ 02:00 · A-B" in txt
+    assert "<s>" not in txt and "1 u · 📉 ya no lo recomendamos" in txt and "✅ 02:00 · A-B" in txt
     done = telegram.public_day_text("nba", date(2026, 12, 12), [(_lg(withdrawn_at=START, result="win"), START, "A-B")])
     assert "✅ 02:00" in done and "📉" not in done  # con resultado, solo el resultado
     assert txt.endswith(f"<i>{telegram.LEGAL_PUBLIC}</i>")
@@ -62,7 +62,7 @@ def test_refresh_telegram_day_edits_instead_of_sending(session, monkeypatch):
     session.commit()
     replies.append(_Resp(200, {"ok": True, "result": {}}))
     assert alerts.refresh_telegram_day(session, "nba", day)
-    assert calls[-1][0] == "editMessageText" and calls[-1][1]["message_id"] == 55 and "ya no está a esta cuota" in calls[-1][1]["text"]
+    assert calls[-1][0] == "editMessageText" and calls[-1][1]["message_id"] == 55 and "ya no lo recomendamos" in calls[-1][1]["text"]
     assert len(calls) == 2  # editado, no otro mensaje
 
     # lo borraron del canal: se manda uno nuevo y la clave pasa a su id

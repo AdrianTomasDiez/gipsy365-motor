@@ -340,8 +340,11 @@ def test_new_secret_versions_start_12_hours_before_the_game():
 
 def test_star_out_needs_a_recent_scorer_and_a_big_gap():
     boxes = [{1: {"pts": 6}, 2: {"pts": 31}, 3: {"pts": 12}}] * 10
-    assert picks.star_out(boxes, picks.missing_mates(boxes, 1, "pts", {2}), {2})
-    assert not picks.star_out(boxes, picks.missing_mates(boxes, 1, "pts", {3}), {3})  # mete 12: no es la estrella
-    assert not picks.star_out(boxes, picks.missing_mates(boxes, 1, "pts", set()), set())  # nadie de baja
+    assert picks.star_out(boxes, picks.missing_mates(boxes, 1, "pts", {2}), {2}, "pts") == 2
+    assert not picks.star_out(boxes, picks.missing_mates(boxes, 1, "pts", {3}), {3}, "pts")  # mete 12: no es la estrella
+    assert not picks.star_out(boxes, picks.missing_mates(boxes, 1, "pts", set()), set(), "pts")  # nadie de baja
     long_out = [{1: {"pts": 6}, 3: {"pts": 12}}] * 3 + boxes  # ya faltaba: está en las rachas y en las cuotas
-    assert not picks.star_out(long_out, picks.missing_mates(long_out, 1, "pts", {2}), {2})
+    assert not picks.star_out(long_out, picks.missing_mates(long_out, 1, "pts", {2}), {2}, "pts")
+    passer = [{1: {"ast": 3}, 2: {"pts": 8, "ast": 6}}] * 10  # reparte juego: solo cuenta en asistencias
+    assert picks.star_out(passer, picks.missing_mates(passer, 1, "ast", {2}), {2}, "ast") == 2
+    assert not picks.star_out(passer, {2: 2.0}, {2}, "pra")
