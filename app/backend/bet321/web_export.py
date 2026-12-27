@@ -114,6 +114,25 @@ def _public(url: str, body):
     return body
 
 
+GAP_MIN, GAP_MAX = 1.05, 1.5  # cuánto paga de más una casa que otra: menos no se nota, y más suele ser una línea mal puesta
+
+
+def seo_data(props: list[dict]) -> dict:
+    """Lo que enseñan las páginas para Google (app/web/src/landing.js), ya resumido: el JSON de props pesa 2,4 MB y el Worker gratis no
+    puede leerlo en cada visita. Una apuesta por jugador, la que más cambia de una casa a otra."""
+    rows = {}
+    for p in props:
+        prices = sorted(p["books"], key=lambda b: b["price"])
+        if len(prices) < 2 or not GAP_MIN <= (gap := prices[-1]["price"] / prices[0]["price"]) <= GAP_MAX:
+            continue
+        if gap > rows.get(p["player"]["id"], (0,))[0]:
+            rows[p["player"]["id"]] = gap, {"game": p["game"]["id"], "player": p["player"], "label": p["label"], "market": p["market"], **prices[-1],
+                                            "low": prices[0], "hits": p["rates"].get("L10")}  # fmt: skip
+    best = [r for _, r in sorted(rows.values(), key=lambda x: x[0], reverse=True)]
+    games = {str(g): [r for r in best if r["game"] == g][:10] for g in {r["game"] for r in best}}
+    return {"props": best[:25], "games": games, "players": list({p["player"]["id"]: p["player"] for p in props}.values())}
+
+
 def index_players() -> None:
     """Índices por jugador: la web pide los partidos y las cuotas de 1.900, uno a uno, y sin ellos SQLite repasa las 40.000
     cuotas del partido cada vez. Solo aquí: la copia de la base de este trabajo no se sube (en la otra, pesarían)."""
@@ -169,7 +188,10 @@ def export(out: Path) -> int:
         for ev in MIN_EVS:
             get(f"/api/value-bets?min_ev={ev}&sport={s}")
         # shortcut: solo se exportan las líneas principales (las alternativas son 3 veces más y alargan la pasada)
-        for row in get(f"/api/props?sport={s}") or []:
+        rows = get(f"/api/props?sport={s}") or []
+        if s == "nba":
+            (out / "seo.json").write_text(json.dumps(seo_data(rows), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        for row in rows:
             props[row["key"]] = s
             players.add(row["player"]["id"])
         for g in get(f"/api/games?sport={s}&days=3") or []:

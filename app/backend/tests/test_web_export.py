@@ -8,6 +8,19 @@ def test_data_name_matches_the_web_worker():
     assert data_name("/api/arbitrage?") == "7161172d69fc88c37a76.json"
 
 
+def test_seo_data_keeps_the_bet_that_changes_most_between_books():
+    from bet321.web_export import seo_data
+
+    def prop(pid, line, *prices, game=7):
+        return {"game": {"id": game}, "player": {"id": pid, "name": f"J{pid}"}, "label": f"Más de {line}", "market": "player_points",
+                "books": [{"bookmaker": b, "price": p} for b, p in zip("ABC", prices, strict=False)], "rates": {"L10": [6, 10]}}  # fmt: skip
+
+    out = seo_data([prop(1, 10.5, 1.8, 2.0), prop(1, 12.5, 2.4, 2.1, 2.9), prop(2, 5.5, 1.9), prop(3, 5.5, 1.9, 1.92), prop(4, 5.5, 1.5, 3.0), prop(5, 5.5, 2.0, 1.8, game=8)])
+    assert [(r["player"]["id"], r["label"], r["price"], r["bookmaker"], r["low"]["price"]) for r in out["props"]] == [
+        (1, "Más de 12.5", 2.9, "C", 2.1), (5, "Más de 5.5", 2.0, "A", 1.8)]  # sin una sola casa, sin diferencia y sin la que huele a error
+    assert {g: len(r) for g, r in out["games"].items()} == {"7": 1, "8": 1} and len(out["players"]) == 5
+
+
 def test_vip_payload_matches_the_public_index():
     from bet321.web_export import vip_payload
 

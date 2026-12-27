@@ -296,13 +296,17 @@ def tweet_len(text: str) -> int:
                or 0x2032 <= ord(ch) <= 0x2037 else 2 for ch in text)  # fmt: skip
 
 
+def score(won: int, lost: int) -> str:
+    return f"✅ {won} acierto{'s' * (won != 1)} · ❌ {lost} fallo{'s' * (lost != 1)}"
+
+
 def tweet_text(logs: list, day_label: str) -> str:
     """Texto para publicar en X con la imagen del resumen: solo el día (el mes va en el calendario); cabe en 280."""
     from bet321.tracking import units_profit  # perezoso: tracking importa este módulo (card)
 
     won, lost = sum(lg.result == "win" for lg in logs), sum(lg.result == "loss" for lg in logs)
     day = sum(units_profit(lg) for lg in logs)
-    lines = [f"📊 Resumen Gipsy365 · {day_label}", "", f"✅ {won} aciertos · ❌ {lost} fallos", f"💰 {_ue(day)} hoy"]
+    lines = [f"📊 Resumen Gipsy365 · {day_label}", "", score(won, lost), f"💰 {_ue(day)} hoy"]
     if best := max((lg for lg in logs if lg.result == "win"), key=units_profit, default=None):
         price = f"{best.price:.2f}".replace(".", ",")
         lines.append(f"🔥 {best.bet or best.title} @ {price} ({_u(units_profit(best))})")
@@ -322,7 +326,7 @@ def period_text(logs: list, title: str) -> str:
     decided = [lg for lg in logs if lg.result in ("win", "loss")]
     won = sum(lg.result == "win" for lg in decided)
     units, staked = sum(units_profit(lg) for lg in logs), sum(lg.units for lg in decided)
-    lines = [f"📊 Gipsy365 · {title}", "", f"✅ {won} aciertos · ❌ {len(decided) - won} fallos"
+    lines = [f"📊 Gipsy365 · {title}", "", score(won, len(decided) - won)
              + (f" ({won / len(decided):.0%})" if decided else ""),
              f"💰 {_ue(units)}" + (f" · ROI {units / staked:+.1%}".replace(".", ",") if staked else "")]  # fmt: skip
     if decided:

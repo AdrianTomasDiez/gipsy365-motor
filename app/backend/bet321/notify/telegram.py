@@ -15,6 +15,7 @@ from bet321.notify.discord import (
     STAT_SHORT,
     bet_text,
     units_text,
+    score,
 )
 
 log = logging.getLogger(__name__)
@@ -445,7 +446,7 @@ def send_recap(logs: list, title: str, png: bytes) -> int | bool:
     from bet321.tracking import units_profit
 
     won, lost = (sum(lg.result == r for lg in logs) for r in ("win", "loss"))
-    text = f"<b>📅 {_esc(title)}</b>\n\n✅ {won} aciertos · ❌ {lost} fallos\n💰 <b>{_units(sum(map(units_profit, logs)))}</b>\n\n<i>{LEGAL_PUBLIC}</i>"
+    text = f"<b>📅 {_esc(title)}</b>\n\n{score(won, lost)}\n💰 <b>{_units(sum(map(units_profit, logs)))}</b>\n\n<i>{LEGAL_PUBLIC}</i>"
     token, pub, _, _ = _cfg()
     return bool(pub) and send_photo(pub, png, text, reply_markup=history_markup(), silent=True, token=token)
 

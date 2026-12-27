@@ -1,6 +1,9 @@
 // Web de Gipsy365 en la nube (Worker gipsy365-web). Sirve la web (archivos estáticos) y sus datos:
 // - cuentas (/api/auth, /api/me, /api/open-picks) → al Worker gipsy365 por un "service binding" (llamada interna, gratis)
 // - el resto de GET /api/... → el JSON que el motor exporta en cada pasada (bet321/web_export.py) a public/data
+import { escapeHtml, landing, landingUrls, oldRoute, route } from "./landing.js";
+
+export { escapeHtml };
 const ACCOUNT = /^\/api\/(auth|me|open-picks|vip-picks)(\/|$)/;
 
 const SECURITY_HEADERS = {
@@ -43,7 +46,7 @@ const LEGAL = "Solo mayores de 18 años. Juega con responsabilidad.";
 
 // vista → [título, descripción]; textos sin prometer ganancias (la publicidad del juego está regulada en España)
 export const VIEWS = {
-  home: ["Picks NBA gratis, en la casa que mejor los paga", "La misma apuesta de NBA paga 2,90 en una casa y 2,10 en otra. Te digo en cuál. Los picks de hoy, gratis y con los fallos a la vista."],
+  home: ["Apuestas NBA hoy: picks gratis y la casa que mejor paga", "La misma apuesta de NBA paga 2,90 en una casa y 2,10 en otra. Te digo en cuál. Los picks de hoy, gratis y con los fallos a la vista."],
   picks: ["Picks NBA de hoy", "Las apuestas del día que pasan nuestros filtros de racha, cuota y mercado, con la mejor cuota de las casas españolas."],
   insights: ["Rachas e insights", "Rachas y datos de jugadores y equipos para los próximos partidos de la NBA."],
   props: ["Props de jugadores", "Todas las apuestas de jugadores con su cuota y cuántas veces se cumplen."],
@@ -67,9 +70,6 @@ const MARKETS = {
   player_rebounds_assists: "Rebotes+asistencias", player_steals: "Robos", player_blocks: "Tapones",
   player_goals: "Goles", player_shots_on_target: "Tiros a puerta", player_cards: "Tarjetas", corners_totals: "Córners",
 };
-
-export const escapeHtml = (s) =>
-  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 const madrid = new Intl.DateTimeFormat("es-ES", {
   timeZone: "Europe/Madrid", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
@@ -102,10 +102,7 @@ export function pageMeta(url) {
 // Datos de cada vista para los buscadores (los mismos JSON que usa la web); la portada, los picks públicos.
 export const SEO_DATA = {
   home: ["/api/picks"],
-  picks: ["/api/picks"],
-  props: ["/api/props?sport=nba", "/api/props?sport=football"],
   insights: ["/api/insights?sport=nba", "/api/insights?sport=football"],
-  games: ["/api/games?sport=nba&days=3", "/api/games?sport=football&days=3"],
 };
 const SEO_MAX = 40; // filas por página: bastan para que Google vea de qué va sin mandar páginas enormes
 
@@ -113,15 +110,10 @@ const when = (g) => (g?.start_time ? ` · <time datetime="${escapeHtml(g.start_t
 const match = (g) => `${escapeHtml(g?.away?.name)} @ ${escapeHtml(g?.home?.name)}`;
 const price = (p) => (typeof p.price === "number" ? `<p>Cuota ${p.price.toFixed(2)} en ${escapeHtml(p.bookmaker)}</p>` : "");
 const ROW = {
-  picks: (p) => `<h2>${escapeHtml(p.player?.name || p.title)}: ${escapeHtml(p.label)}</h2><p>${escapeHtml(MARKETS[p.market] || p.market)} · ${match(p.game)}${when(p.game)}</p>${price(p)}${p.withdrawn ? "<p>Ya no está a esta cuota</p>" : ""}`,
-  props: (p) => `<h2>${escapeHtml(p.player?.name)}: ${escapeHtml(p.label)} ${escapeHtml(MARKETS[p.market] || p.market)}</h2><p>${match(p.game)}${when(p.game)}</p>${price(p)}`,
+  home: (p) => `<h2>${escapeHtml(p.player?.name || p.title)}: ${escapeHtml(p.label)}</h2><p>${escapeHtml(MARKETS[p.market] || p.market)} · ${match(p.game)}${when(p.game)}</p>${price(p)}${p.withdrawn ? "<p>Ya no está a esta cuota</p>" : ""}`,
   insights: (i) => `<h2>${escapeHtml(i.player?.name || match(i.game))}</h2><p>${escapeHtml(i.text)}</p><p>${escapeHtml(i.label)} ${escapeHtml(MARKETS[i.market] || i.market)}${when(i.game)}</p>`,
-  games: (g) => `<h2><a href="/?view=game&amp;game=${Number(g.id)}">${match(g)}</a></h2><p>${g.sport === "nba" ? "NBA" : "Fútbol"}${when(g)}</p>`,
 };
-const EMPTY = { picks: "Ahora mismo no hay picks publicados.", props: "Ahora mismo no hay props.", insights: "Ahora mismo no hay rachas.", games: "No hay partidos en los próximos días." };
-
-ROW.home = ROW.picks;
-EMPTY.home = EMPTY.picks;
+const EMPTY = { home: "Ahora mismo no hay picks publicados.", insights: "Ahora mismo no hay rachas." };
 
 // Contenido de #root: título, frase y, en las vistas con datos, la lista (sin picks VIP).
 export function rootHtml(view, rows, text = VIEWS[view]) {
@@ -165,58 +157,61 @@ export function gameText(g) {
     `${g.home.name} contra ${g.away.name} (${sport}${day}): cuotas de las casas españolas, picks y rachas de los dos equipos.`];
 }
 
+// Un JSON de los que exporta el motor, o null. "seo": el resumen de web_export.seo_data
+async function data(path, url, env) {
+  const name = path === "seo" ? "seo.json" : await dataName(new URL(path, url));
+  const res = await env.ASSETS.fetch(new URL(`/data/${name}`, url));
+  return res.ok && (res.headers.get("Content-Type") || "").includes("json") ? res.json() : null;
+}
+
+function rewrite(index, meta, root) {
+  const headers = new Headers(index.headers);
+  headers.delete("ETag"); // el HTML ya no es el del archivo
+  return new HTMLRewriter()
+    .on("title", { element: (el) => el.setInnerContent(meta.title) })
+    .on('meta[name="description"]', { element: (el) => el.setAttribute("content", meta.description) })
+    .on("head", { element: (el) => el.append(headHtml(meta), { html: true }) })
+    .on("#root", { element: (el) => el.setInnerContent(root, { html: true }) })
+    .transform(new Response(index.body, { status: index.status, headers }));
+}
+
 // index.html con título, metas y contenido; si algo falla, el index tal cual (nunca un error).
 export async function page(url, env) {
   const index = await env.ASSETS.fetch(new URL("/", url));
   try {
+    const known = url.searchParams.has("legal") ? null : url.searchParams.has("view") ? oldRoute(url.searchParams) : route(url.pathname);
+    const good = known && (await landing(known, (path) => data(path, url, env)));
+    if (good) return rewrite(index, good, good.root);
+    // un partido que ya pasó o un jugador sin datos: a la página que sí los tiene
+    if (known && url.pathname !== "/") return Response.redirect(`${SITE_URL}${known.view === "game" ? "/cuotas-nba" : "/?view=players"}`, 302);
     const meta = pageMeta(url);
     const rows = [];
     for (const path of SEO_DATA[meta.view] || []) {
-      const res = await env.ASSETS.fetch(new URL(`/data/${await dataName(new URL(path, url))}`, url));
-      if (res.ok && (res.headers.get("Content-Type") || "").includes("json")) {
-        const data = await res.json();
-        if (Array.isArray(data)) rows.push(...data);
-      }
+      const found = await data(path, url, env);
+      if (Array.isArray(found)) rows.push(...found);
     }
     let text = VIEWS[meta.view];
     const id = (url.searchParams.get("game") || "").replace(/\D/g, "");
     if (meta.view === "game" && id) {
-      const res = await env.ASSETS.fetch(new URL(`/data/${await dataName(new URL(`/api/games/${id}/odds`, url))}`, url));
-      const g = res.ok && (res.headers.get("Content-Type") || "").includes("json") ? (await res.json()).game : null;
+      const g = (await data(`/api/games/${id}/odds`, url, env))?.game;
       if (g?.home?.name && g?.away?.name) {
         text = gameText(g);
         meta.title = `${text[0]} | Gipsy365`;
         meta.description = text[1];
       }
     }
-    const root = rootHtml(meta.view, rows, text);
-    const head = headHtml(meta);
-    const headers = new Headers(index.headers);
-    headers.delete("ETag"); // el HTML ya no es el del archivo
-    return new HTMLRewriter()
-      .on("title", { element: (el) => el.setInnerContent(meta.title) })
-      .on('meta[name="description"]', { element: (el) => el.setAttribute("content", meta.description) })
-      .on("head", { element: (el) => el.append(head, { html: true }) })
-      .on("#root", { element: (el) => el.setInnerContent(root, { html: true }) })
-      .transform(new Response(index.body, { status: index.status, headers }));
+    return rewrite(index, meta, rootHtml(meta.view, rows, text));
   } catch {
     return index;
   }
 }
 
-// sitemap.xml fijo (secciones y textos legales) más la página de cada partido de los próximos 3 días (17/12)
+// sitemap.xml fijo (secciones y textos legales) más cada partido de NBA de los próximos 3 días y cada jugador con apuestas abiertas
 export async function sitemap(url, env) {
   const base = await env.ASSETS.fetch(new URL("/sitemap.xml", url));
   const xml = await base.text();
-  const urls = [];
-  for (const path of SEO_DATA.games) {
-    const res = await env.ASSETS.fetch(new URL(`/data/${await dataName(new URL(path, url))}`, url));
-    if (res.ok && (res.headers.get("Content-Type") || "").includes("json")) {
-      for (const g of await res.json()) {
-        if (Number(g.id)) urls.push(`  <url><loc>${SITE_URL}/?view=game&amp;game=${Number(g.id)}</loc></url>\n`);
-      }
-    }
-  }
+  const [games, seo] = await Promise.all(["/api/games?sport=nba&days=3", "seo"].map((path) => data(path, url, env)));
+  const urls = landingUrls(games || [], seo).map((path) => `  <url><loc>${SITE_URL}${path}</loc></url>\n`);
   return new Response(xml.replace("</urlset>", `${urls.join("")}</urlset>`), {
     headers: { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=3600" },
   });
@@ -244,7 +239,7 @@ export default {
     if (["GET", "HEAD"].includes(request.method) && !url.pathname.startsWith("/api/") && !/\.[a-z0-9]+$/i.test(url.pathname)) {
       const res = await page(url, env);
       // una dirección que no existe enseña la portada, pero con 404: Google no la guarda como una página más
-      return url.pathname === "/" ? res : new Response(res.body, { status: 404, headers: res.headers });
+      return url.pathname === "/" || route(url.pathname) ? res : new Response(res.body, { status: 404, headers: res.headers });
     }
     if (request.method !== "GET") return json({ detail: "No se puede hacer en la web" }, 405);
     // solo vale si es JSON

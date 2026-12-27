@@ -116,7 +116,7 @@ def test_a_closed_week_sends_its_calendar_once(session, channel, monkeypatch):
     sent.clear()
     assert tg_channel.publish(noon) == 1 and tg_channel.publish(noon + timedelta(minutes=2)) == 0
     text, _, silent = sent[0]
-    assert "Semana del 15/12 al 21/12" in text and "✅ 1 aciertos · ❌ 1 fallos" in text and "-0,20 u" in text and silent
+    assert "Semana del 15/12 al 21/12" in text and "✅ 1 acierto · ❌ 1 fallo" in text and "-0,20 u" in text and silent
 
 
 def test_no_pick_no_message(session, channel, monkeypatch):

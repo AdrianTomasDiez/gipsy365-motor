@@ -220,7 +220,7 @@ def test_history_channel_after_settlement(session, monkeypatch):
     ((url, content, images),) = sent
     assert url.endswith("history") and [name for name, _ in images] == ["resumen.png", "calendario.png"]
     assert content.startswith("```\n📊 Resumen Gipsy365 · ") and content.endswith("\n```")
-    assert "✅ 1 aciertos · ❌ 0 fallos" in content and "💰 +1,38 u (+13,8 €) hoy" in content
+    assert "✅ 1 acierto · ❌ 0 fallos" in content and "💰 +1,38 u (+13,8 €) hoy" in content
     assert discord.tweet_len(content) <= discord.TWEET_MAX + 8  # + las comillas del bloque de código
 
 
@@ -375,7 +375,7 @@ def test_history_posts_one_daily_summary_per_day(session, monkeypatch):
     _log(session, result="win", settled_at=now, sent_at=now - timedelta(days=2, hours=2))
     _log(session, key="pick:2:1", game_id=2, result="loss", settled_at=now, sent_at=now - timedelta(hours=14))
     assert alerts.post_daily_history() is True
-    assert len(sent) == 2 and all("✅ 1 aciertos · ❌ 0 fallos" in sent[0] or "❌ 1 fallos" in c for c in sent)
+    assert len(sent) == 2 and all("✅ 1 acierto · ❌ 0 fallos" in sent[0] or "❌ 1 fallo" in c for c in sent)
     assert not any("📅" in c for c in sent)  # el tweet es del día: el mes va en el calendario
 
 
@@ -406,14 +406,14 @@ def test_history_closes_weeks_and_months(session, monkeypatch):
 
     assert alerts.close_history(datetime(2026, 12, 4, 9, tzinfo=UTC)) == 1  # el 04/12 se cierra noviembre
     (month,) = sent
-    assert "Noviembre 2026" in month and "✅ 2 aciertos · ❌ 1 fallos (67%)" in month and "+2,12 u (+21,2 €)" in month
+    assert "Noviembre 2026" in month and "✅ 2 aciertos · ❌ 1 fallo (67%)" in month and "+2,12 u (+21,2 €)" in month
     assert "Cuota media 1,98" in month and "CLV +1,0% · 1 de 2" in month and "Mejor: Más de 8,5 P @ 2,10 (+2,20 u)" in month
     assert "Mejor racha: 2 aciertos seguidos" in month
     assert sorted(deleted) == ["d1", "w3"]  # el diario de diciembre se queda
     assert alerts.close_history(datetime(2026, 12, 4, 9, tzinfo=UTC)) == 0  # ya cerrado
 
     assert alerts.close_history(datetime(2026, 12, 8, 9, tzinfo=UTC)) == 1 and "Semana 1 · 01/12–07/12" in sent[-1]
-    assert deleted[-1] == "d2" and "✅ 1 aciertos · ❌ 0 fallos (100%)" in sent[-1]
+    assert deleted[-1] == "d2" and "✅ 1 acierto · ❌ 0 fallos (100%)" in sent[-1]
     assert alerts.open_from(datetime(2026, 12, 8).date()).day == 8 and alerts.open_from(datetime(2026, 12, 30).date()).day == 22
 
 
@@ -468,7 +468,7 @@ def test_history_waits_for_the_whole_jornada(session, monkeypatch):
     session.commit()
     assert alerts.post_daily_history(last_end + timedelta(minutes=30)) is False  # 1 h de margen por si corrigen stats
     assert alerts.post_daily_history(last_end + timedelta(hours=1)) is True and len(sent) == 1
-    assert "❌ 1 fallos" in sent[0] and "✅ 1 aciertos" in sent[0]
+    assert "❌ 1 fallo" in sent[0] and "✅ 1 acierto" in sent[0]
     assert alerts.post_daily_history(last_end + timedelta(hours=2)) is False  # una vez por jornada
 
 

@@ -22,7 +22,7 @@ test("player search ignores accents and case", () => {
 
 test("escapes HTML in pick text", () => {
   assert.equal(escapeHtml(`<script>"a" & 'b'</script>`), "&lt;script&gt;&quot;a&quot; &amp; &#39;b&#39;&lt;/script&gt;");
-  const html = rootHtml("picks", [
+  const html = rootHtml("home", [
     { player: { name: "<img src=x onerror=alert(1)>" }, label: "Más de 5.5", market: "player_points", price: 1.8, bookmaker: "Paf",
       game: { start_time: "2026-12-09T00:00:00+00:00", home: { name: "Atlanta Hawks" }, away: { name: "Boston Celtics" } } },
     { vip: true, title: "secreto VIP", game: {} },
@@ -37,7 +37,7 @@ test("escapes HTML in pick text", () => {
 
 test("title and canonical per view", () => {
   const m = (q) => pageMeta(new URL(`https://x.dev/${q}`));
-  assert.equal(m("").title, "Picks NBA gratis, en la casa que mejor los paga | Gipsy365");
+  assert.equal(m("").title, "Apuestas NBA hoy: picks gratis y la casa que mejor paga | Gipsy365");
   assert.equal(m("").canonical, "https://gipsy365.com/");
   assert.equal(m("?view=home").canonical, "https://gipsy365.com/");
   assert.equal(m("?view=picks").canonical, "https://gipsy365.com/?view=picks");
@@ -57,23 +57,19 @@ test("serves index.html unchanged when there is no data or something fails", asy
   assert.equal(await res.text(), index);
 });
 
-test("props, insights and games pages carry their rows for search engines", () => {
+test("the insights page carries its rows for search engines", () => {
   const game = { id: 7, sport: "nba", start_time: "2026-12-18T00:00:00+00:00", home: { name: "Indiana Pacers" }, away: { name: "Portland Trail Blazers" } };
-  const props = rootHtml("props", [{ player: { name: "Ivica Zubac" }, label: "Más de 2.5", market: "player_assists", price: 2.25, bookmaker: "Kirolbet", game }]);
-  assert.ok(props.includes("Ivica Zubac: Más de 2.5 Asistencias") && props.includes("Cuota 2.25 en Kirolbet"));
   const ins = rootHtml("insights", [{ player: { name: "Andrew Nembhard" }, text: "10 partidos seguidos sin tapones.", label: "Menos de 0.5", market: "player_blocks", game }]);
   assert.ok(ins.includes("10 partidos seguidos sin tapones."));
-  const games = rootHtml("games", [game]);
-  assert.ok(games.includes('href="/?view=game&amp;game=7"') && games.includes("Portland Trail Blazers @ Indiana Pacers"));
-  assert.equal(rootHtml("props", Array(60).fill({ player: { name: "X" }, label: "L", market: "m", game: {} })).match(/<li>/g).length, 40);
-  assert.ok(rootHtml("news", []).includes("<h1>Noticias y lesionados</h1>"));
+  assert.equal(rootHtml("insights", Array(60).fill({ player: { name: "X" }, label: "L", market: "m", game: {} })).match(/<li>/g).length, 40);
+  assert.ok(rootHtml("bank", []).includes("<h1>Resultados e historial</h1>"));
 });
 
 test("cada texto legal tiene su título y su dirección canónica; uno que no existe es la portada", () => {
   const m = pageMeta(new URL("https://x.dev/?legal=privacidad"));
   assert.equal(m.title, "Política de privacidad | Gipsy365");
   assert.match(m.canonical, /\/\?legal=privacidad$/);
-  assert.equal(pageMeta(new URL("https://x.dev/?legal=nada")).title, "Picks NBA gratis, en la casa que mejor los paga | Gipsy365");
+  assert.equal(pageMeta(new URL("https://x.dev/?legal=nada")).title, "Apuestas NBA hoy: picks gratis y la casa que mejor paga | Gipsy365");
 });
 
 test("sitemap adds one url per upcoming game", async () => {
@@ -83,14 +79,16 @@ test("sitemap adds one url per upcoming game", async () => {
       fetch: async (u) => {
         const path = new URL(u).pathname;
         if (path === "/sitemap.xml") return new Response('<urlset>\n  <url><loc>https://gipsy365.com/</loc></url>\n</urlset>');
-        if (path === `/data/${nba}`) return Response.json([{ id: 1624 }, { id: "x" }]);
+        if (path === `/data/${nba}`) return Response.json([{ id: 1624, home: { name: "Denver Nuggets" }, away: { name: "Atlanta Hawks" } }, { id: "x" }]);
+        if (path === "/data/seo.json") return Response.json({ players: [{ id: 252, name: "Luka Dončić" }] });
         return new Response("no", { status: 404, headers: { "Content-Type": "text/html" } });
       },
     },
   };
   const xml = await (await sitemap(new URL("https://x.dev/sitemap.xml"), env)).text();
-  assert.match(xml, /\?view=game&amp;game=1624<\/loc>/);
-  assert.equal((xml.match(/<url>/g) || []).length, 2);
+  assert.match(xml, /\/partido\/denver-nuggets-atlanta-hawks-1624<\/loc>/);
+  assert.match(xml, /\/jugador\/luka-doncic-252<\/loc>/);
+  assert.equal((xml.match(/<url>/g) || []).length, 3);
   assert.ok(xml.trim().endsWith("</urlset>"));
 });
 

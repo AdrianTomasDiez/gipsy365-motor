@@ -61,6 +61,47 @@ def test_one_pick_at_each_hour_without_repeating_the_player(session, out, picks)
     assert buffer.publish(LATE) == 0 and picks[-1] == {10, 11}  # ya no queda otro jugador
 
 
+def test_with_premium_the_pick_goes_after_the_cut_with_the_reasons(session, monkeypatch, out, picks):
+    story = "Falló los 5 primeros.\n\n" + "Y volvió a tirar. " * 16
+    asked = []
+    monkeypatch.setattr(buffer, "_premium", lambda: True)
+    monkeypatch.setattr(writer, "opening", lambda *a: asked.append(a) or story.strip())
+    monkeypatch.setattr(buffer.tracking, "price_now", lambda s, lg, now: {"Paf": 1.85, "Winamax": 1.7, "Kirolbet": 1.75}.get(lg.bookmaker))
+    lg = SimpleNamespace(id=100, player_id=10, stat="reb", side="over", line=6.5, price=1.9, bookmaker="Paf", market="player_rebounds", game_id=1)
+    game = SimpleNamespace(home_team_id=2, away_team_id=1, start_time=datetime(2026, 12, 19, 1))
+    monkeypatch.setattr(buffer.x_replies, "pick_streak", lambda *a: (lg, game, [{"stats": {"reb": n}} for n in range(12)], 8))
+    assert buffer.publish(SEVEN) == 1 and asked[0][-1] is True
+    text = out["threads"][0][0][0]
+    assert discord.tweet_len(text.split("🎯")[0]) > 280 and "\n\n\n" not in text  # párrafos, no huecos
+    assert "💰 1,85 en Paf\nEn Winamax, la misma apuesta paga 1,70\n\n📊 Sus 10 últimos, del más nuevo al más viejo: 0, 1, 2, 3, 4, 5, 6, 7, 8, 9\n\nEsta noche" in text
+
+
+def test_the_list_of_the_day(session, monkeypatch, out, picks):
+    log = lambda i, hits: (SimpleNamespace(id=i, player_id=10 + i % 7, stat="reb", side="under", line=6.5, price=1.9, bookmaker="Paf", prob=0.6), None, [], hits)
+    session.add_all([Player(id=i, team_id=1, name=f"Jugador {i}") for i in range(12, 17)])
+    session.commit()
+    best = [log(i, 10 - i % 3) for i in range(8)]  # el 0 y el 7 son del mismo jugador
+    monkeypatch.setattr(buffer.x_replies, "best_picks", lambda s, now: best)
+    monkeypatch.setattr(buffer.x_replies, "live_picks", lambda s, now: [p[:2] for p in best])
+    assert buffer.publish(HALF_PAST_EIGHT) == 1 and "Los picks de hoy" not in out["threads"][0][0][0]  # sin Premium no cabe: un pick, como siempre
+    monkeypatch.setattr(buffer, "_premium", lambda: True)
+    monkeypatch.setattr(writer, "opening", lambda *a: "")
+    with buffer.SessionLocal() as s:
+        assert buffer.day_picks(s, HALF_PAST_EIGHT + timedelta(minutes=30)) is None  # aún puede salir la historia
+        ((text, _),), keys = buffer.day_picks(s, HALF_PAST_EIGHT + timedelta(minutes=60))
+        assert text.startswith("Los picks de hoy:") and text.count("🎯") == len(keys) == 5 and "Y 3 más, gratis, en gipsy365.com · +18" in text
+        assert "menos de 6,5 rebotes\n💰 1,85 en Paf\n📊 Lo cumple en 10 de sus 10 últimos" in text and "✅" not in text
+        monkeypatch.setattr(buffer.x_replies, "best_picks", lambda s, now: best[:2])
+        monkeypatch.setattr(buffer, "_cheaper", lambda *a: "")
+        assert "Los picks de hoy" not in str(buffer.day_picks(s, HALF_PAST_EIGHT + timedelta(minutes=90)))  # con dos no hay lista
+
+
+@pytest.mark.parametrize(("plan", "long"), [("None", False), (None, False), ("Premium", True)])
+def test_long_tweets_wait_for_buffer_to_know_we_pay(monkeypatch, plan, long):
+    monkeypatch.setattr(buffer, "_gql", lambda q, **k: {"metadata": {"subscriptionType": plan}})
+    assert buffer._premium() is long
+
+
 def test_no_story_no_tweet_and_the_ai_is_asked_twice_an_hour(session, monkeypatch, out, picks):
     asked = []
     monkeypatch.setattr(writer, "opening", lambda *a: asked.append(a) or "")
@@ -87,6 +128,7 @@ def test_writer_only_lets_true_and_clean_lines_through(monkeypatch):
                 "Esta es segura: contra Philadelphia se fue a 37.", "Lleva cuatro partidos seguidos quedándose muy corto.", "Corto.",
                 "Contra Philadelphia la lió. Pronóstico: menos de lo que crees."):  # fmt: skip
         assert writer.wrong(bad, facts, True), bad
+    assert writer.wrong("Hoy se queda por debajo de 21,5, ya veréis.", facts + " Nuestro pronóstico: menos de 21,5 puntos.") == "21,5"
     assert writer.opening([facts]) == ""  # sin clave
     monkeypatch.setenv("GEMINI_API_KEY", "x")
     said = {"frase": [{"frase": "Contra Philadelphia se fue a 99 entre todo, menuda noche."}, {"frase": fine}, {"frase": "Viene de una noche rara contra Philadelphia, ojo."}],
@@ -95,6 +137,10 @@ def test_writer_only_lets_true_and_clean_lines_through(monkeypatch):
     assert writer.opening([facts]) == "Viene de una noche rara contra Philadelphia, ojo."
     said["numero"][1]["gancho"] = 6
     assert writer.opening([facts]) == ""  # cierta, pero sosa
+    said["numero"] = [{"numero": 0, "cierta": True, "gancho": 9}]
+    said["frase"] = [{"frase": fine, "cuerpo": ["Y a casa a dormir, que mañana más."]}, {"frase": fine, "cuerpo": [f"Contra Philadelphia le salió casi todo, y esa es la parte que me gusta {w}." for w in ("mucho", "poco", "algo", "nunca")]}]
+    text = writer.opening([facts], [], False, 170, writer.PICK, True)
+    assert len(text) >= 280 and text.count("\n\n") == 4  # la corta no llega al «Mostrar más»
 
 
 def test_silent_without_key(session, monkeypatch, out, picks):
@@ -128,6 +174,13 @@ def test_summary_waits_for_the_night_to_end_and_says_what_was_not_tweeted(sessio
     monkeypatch.setattr(writer, "opening", lambda *a: "")
     with buffer.SessionLocal() as s:
         assert buffer.summary(s, TEN)[0][0][0] == "📊 Resumen" + rest  # el balance sale siempre, gane o pierda
+
+
+def test_long_summary_tells_every_pick(session, monkeypatch):
+    session.add(Player(id=10, name="Goga Bitadze"))
+    session.commit()
+    log = lambda **k: SimpleNamespace(**({"player_id": 10, "stat": "pts", "side": "under", "line": 10.5, "value": 11.0, "result": "loss", "bet": "Celtics", "title": "t"} | k))
+    assert [buffer._ended(session, x) for x in (log(), log(player_id=None, result="win"))] == ["❌ Goga Bitadze, menos de 10,5 puntos. Hizo 11", "✅ Celtics"]
 
 
 @pytest.mark.parametrize(("day", "title", "span"), [
@@ -211,11 +264,11 @@ def _log(i, pid, game, **kw):
 def test_picks_go_out_before_each_early_game(session):
     _christmas(session)
     hours = lambda day: [f"{at:%H:%M}" for at, job in buffer.slots(session, day) if job is buffer.streak]
-    assert hours(XMAS.date()) == ["16:30", "19:00", "20:30", "22:00"]
-    assert hours(DAY.date()) == ["19:00", "20:30", "22:00"]  # un día normal, como siempre
+    assert hours(XMAS.date()) == ["16:30", "19:00", "22:00"]  # a las 20:30, la lista
+    assert hours(DAY.date()) == ["19:00", "22:00"]  # un día normal, como siempre
     session.add(Game(id=4, sport="nba", league="nba", start_time=datetime(2026, 12, 25, 20), home_team_id=1, away_team_id=3, status="scheduled"))
     session.commit()
-    assert hours(XMAS.date()) == ["16:30", "19:00", "20:30", "22:00"]  # a las 21:00: va con el de las 20:30
+    assert hours(XMAS.date()) == ["16:30", "19:00", "22:00"]  # a las 21:00: va con el de las 20:30
 
 
 def test_a_late_tweet_never_meets_the_next_one(session, monkeypatch, out):
