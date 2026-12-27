@@ -107,6 +107,7 @@ def test_telegram_texts_and_jornada_summary():
     assert "PICK VIP" in cap and "Player 1 · Más de 20,5 puntos" in cap
     assert "Cuota <b>2,00</b>" in cap and "No apostar por debajo de" in cap
     assert "Hoy a las 23:00" in cap and "juegoseguro.es" in cap
+    assert "5 de sus últimos 5 partidos" in cap and "74" not in cap and "Ventaja" not in cap  # la del modelo sale inflada
 
     teaser = telegram.public_vip_teaser(p, None)
     assert "Player 1" not in teaser and "Winamax" not in teaser

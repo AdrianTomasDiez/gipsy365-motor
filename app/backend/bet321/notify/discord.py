@@ -164,13 +164,15 @@ def pick_title(pick: dict) -> str:
 
 def pick_embed(pick: dict) -> dict:
     """Lo sencillo del pick (la publicación): apuesta, probabilidades, partido, stake y otras casas."""
+    from bet321.notify.card import hit_count  # perezoso: card importa este módulo
     from bet321.tracking import conservative_prob  # perezoso: tracking importa este módulo
 
+    k, n = hit_count(pick["games"], pick["stat"], pick["side"], pick["line"])
     embed = _base(f"Pick · {pick['player']['name'] if pick['player'] else pick['title']}", PICK, pick)
     low = f"{1 / conservative_prob(pick):.2f}".replace(".", ",")
     embed["description"] = (  # la primera línea es la apuesta lista para copiar y pegar
         f"**{copy_line(pick)}**\n\n"
-        f"La cuota le da un {pick['implied']:.0%}; sus estadísticas, un **{pick['prob']:.0%}**.\n"
+        f"Lo cumple en **{k} de sus últimos {n} partidos**. La cuota le da un {pick['implied']:.0%}.\n"
         f"## Cuota mínima: {low}\nPor debajo ya no tiene valor: no la apuestes."
     )
     if pick.get("units"):  # solo unidades: cada uno tiene su banca (sus euros, en su canal de balance)

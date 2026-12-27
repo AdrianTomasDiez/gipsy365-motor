@@ -276,15 +276,21 @@ def _words(pick: dict) -> tuple[str, str, str]:
     return " – ".join(names), bet_text({**pick, "player": None}), unit
 
 
+def hit_count(games: list[dict], stat: str, side: str, line: float, last: int = 10) -> tuple[int, int]:
+    """(veces que lo ha cumplido, partidos) en los `last` últimos."""
+    vals = [stat_value(g["stats"], stat) for g in games[:last]]
+    return sum(hit(v, side, line) for v in vals), len(vals)
+
+
 def _hits_title(games: list[dict], stat: str, side: str, line: float, whose: str = "") -> str:
-    vals = [stat_value(g["stats"], stat) for g in games[:10]]
-    k, n = sum(hit(v, side, line) for v in vals), len(vals)
+    k, n = hit_count(games, stat, side, line)
     return f"{f'{whose} lo cumple' if whose else 'Lo cumple'} en {f'{k} de ' if k < n else ''}sus últimos {n} partidos"
 
 
 def render_pick(pick: dict, photo=None, home_logo=None, away_logo=None, vip: bool = False) -> bytes:
     """Tarjeta del pick (1200x675): el partido, el jugador, la apuesta y la cuota en grande; debajo, sus últimos 10 partidos,
-    lo que dicen nuestras estadísticas, lo que dice la casa y hasta qué cuota vale. vip=True, en dorado.
+    las veces que lo cumple en los últimos 20, lo que dice la casa y hasta qué cuota vale. vip=True, en dorado.
+    27/12: sin «Según Gipsy365 77 %»: salía muy por encima de lo que se acierta (alrededor del 60 %).
 
     Diseño elegido por el usuario el 20/12/2026. photo/home_logo/away_logo: imágenes PIL o None (notify/images.py).
     """
@@ -300,7 +306,8 @@ def render_pick(pick: dict, photo=None, home_logo=None, away_logo=None, vip: boo
     _bet(img, *_words(pick), ("Cuota", _num(pick["price"], 2), pick["bookmaker"] + stake), GOLD if vip else ORANGE)
     args = pick["games"], pick["stat"], pick["side"], pick["line"]
     _bars(img, _hits_title(*args, pick.get("chart_team") or ""), *args)
-    _facts(img, [("Según Gipsy365", _pct(pick["prob"]), GREEN), ("Según la casa", _pct(pick["implied"]), TXT),
+    k, n = hit_count(*args, 20)
+    _facts(img, [(f"Últimos {n}", f"{k} de {n}", GREEN), ("Según la casa", _pct(pick["implied"]), TXT),
                  ("Vale hasta cuota", _num(1 / conservative_prob(pick), 2), TXT)])  # fmt: skip
     _footer(img, "+18 · Exclusivo Gipsy365 VIP · juegoseguro.es" if vip else LEGAL)
     return _png(img)

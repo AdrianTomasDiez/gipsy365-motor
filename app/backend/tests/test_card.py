@@ -3,6 +3,7 @@ import io
 from PIL import Image
 
 from bet321.notify.card import (
+    hit_count,
     render_calendar,
     render_pick,
     render_summary,
@@ -145,3 +146,9 @@ def test_fill_football_photos_saves_marks_and_retries(session, monkeypatch, clie
     assert "photo" not in ps[2].external_ids  # falló la petición: se reintenta
     m = client.get("/api/media").json()
     assert m["players"][str(ps[0].id)] == "courtois.png" and m["football_espn"] == {"1": "courtois.png"}
+
+
+def test_hit_count_uses_the_last_games():
+    games = _games(12, {"pts": 9})  # 9, 10, 11, 12, 9…
+    assert hit_count(games, "pts", "over", 9.5) == (7, 10)
+    assert hit_count(games, "pts", "under", 9.5, 20) == (3, 12)  # con menos de 20, los que haya

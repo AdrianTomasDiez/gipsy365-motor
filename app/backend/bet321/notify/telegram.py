@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from bet321.notify.card import hit_count
 from bet321.notify.discord import (
     RESULT_ES,
     RESULT_ICON,
@@ -48,16 +49,8 @@ def _sport_label(sport: str) -> str:
     return "NBA" if sport == "nba" else "FÚTBOL"
 
 
-def _ev(pick: dict) -> float:
-    return pick["prob"] * pick["price"] - 1
-
-
 def _num(x: float, d: int = 2) -> str:
     return f"{x:.{d}f}".replace(".", ",")
-
-
-def _pct(x: float, sign: bool = False) -> str:
-    return (f"{x * 100:+.1f}" if sign else f"{x * 100:.0f}").replace(".", ",") + " %"
 
 
 def _units(x: float) -> str:
@@ -181,6 +174,7 @@ def send_photo(chat_id: str, png: bytes, caption: str, reply_markup: dict | None
 def vip_caption(pick: dict, now: datetime | None = None) -> str:
     game = pick["game"]
     units = pick.get("units") or 1.0
+    k, n = hit_count(pick["games"], pick["stat"], pick["side"], pick["line"])
     lines = [
         f"<b>★ PICK VIP · {_sport_label(game['sport'])}</b>",
         f"{_esc(_game(game))} · {_when(game['start_time'], now)}",
@@ -188,7 +182,7 @@ def vip_caption(pick: dict, now: datetime | None = None) -> str:
         f"🎯 <b>{_esc(_bet(pick))}</b>",
         f"💶 Cuota <b>{_num(pick['price'])}</b> en {_esc(pick['bookmaker'])}",
         f"✋ No apostar por debajo de <b>{_num(_min_price(pick))}</b>",
-        f"📊 Stake <b>{_esc(units_text(units))}</b> · Prob. <b>{_pct(pick['prob'])}</b> · Ventaja <b>{_pct(_ev(pick), True)}</b>",
+        f"📊 Stake <b>{_esc(units_text(units))}</b> · Lo cumple en <b>{k} de sus últimos {n} partidos</b>",
     ]
     pros = [r for r in (pick.get("pros") or pick.get("insights") or pick.get("reasons") or []) if r][:3]
     cons = [r for r in (pick.get("cons") or []) if r][:2]

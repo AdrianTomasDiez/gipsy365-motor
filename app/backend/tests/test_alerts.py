@@ -297,7 +297,7 @@ def test_picks_go_to_their_channel_with_card_stake_and_daily_limit(feed, posts, 
     assert payload["thread_name"].startswith("+8,5 puntos Derik Queen · 1,92 Winamax")
     assert payload["files"]["files[0]"][1][1:4] == b"PNG"
     embed = payload["embeds"][0]
-    assert "sus estadísticas" in embed["description"]
+    assert "10 de sus últimos 10 partidos" in embed["description"]
     fields = {f["name"]: f["value"] for f in embed["fields"]}
     # Kelly 1/4 con la prob. encogida al mercado da 2,5 u; juega back-to-back: 2 u
     assert fields["Stake recomendado"] == "**2 u**" and fields["También en"] == "1.87 en Bet365"  # solo unidades
