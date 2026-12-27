@@ -512,6 +512,34 @@ UNITS_MIN_PRICE, UNITS_MAX_PRICE, UNITS_L20, UNITS_NOW20 = 1.90, 2.60, 0.5, 0.6
 CLV_MIN_PRICE, CLV_MAX_PRICE, CLV_LEAD = 1.50, 3.00, 0.025
 
 
+# 27/12: tres versiones más, desde 12 h antes del partido (lo apuntado antes perdía).
+# "receta": "menos de" que cumple 8 de sus 10 últimos con los minutos estables. La única que aguantó de 15.000 fórmulas
+# sobre 29.775 apuestas apuntadas en directo del 13 al 26/12: 244, +24,4 u (+10 %); en noches que no se usaron para
+# elegirla (05 al 12/12), 21, +7,7 u; como se enviaría (20 al 26/12), 68, +5,4 u. Ojo: CLV −5 %, el mercado no la confirma.
+# "valor" y "valor2": lo que paga un 5 % o un 2 % más que la cuota justa, corregida a favor del "menos de".
+# Decidir con unos 100 picks de cada una en tracking.study_record
+NEW_BEFORE = timedelta(hours=12)
+RECIPE_L10, RECIPE_MINUTES = 0.8, 2
+RECIPE_MIN_PRICE, RECIPE_MAX_PRICE = 1.70, 2.20
+UNDER_LEAN = 0.10  # en logit: unos 2,5 puntos
+VALUE_MIN_PRICE, VALUE_MAX_PRICE, VALUE_L20 = 1.50, 2.50, 0.5
+VALUE_EV = {"valor": 0.05, "valor2": 0.02}
+
+
+def _steady_minutes(games: list[dict]) -> bool:
+    """Los minutos de sus 5 últimos partidos son los de siempre (media de 20), con 2 de margen."""
+    mins = [g["minutes"] for g in games[:20] if g.get("minutes")]
+    return bool(mins) and abs(mean(mins[:5]) - mean(mins)) <= RECIPE_MINUTES
+
+
+def value_prob(a: dict) -> float | None:
+    """La probabilidad justa de las casas, corregida a favor del "menos de". None sin cuota justa."""
+    if not (fair := a.get("market_prob")):
+        return None
+    odds_for = fair / (1 - fair) * math.exp(UNDER_LEAN if a["side"] == "under" else -UNDER_LEAN)
+    return odds_for / (1 + odds_for)
+
+
 def versions(a: dict, n_games: int) -> dict[str, dict]:
     """Las versiones en estudio que darían este pick; `score` ordena los de un mismo jugador."""
     if a["game"]["sport"] != "nba" or a["market"] not in PROP_MARKETS or n_games < MIN_GAMES:
@@ -534,6 +562,16 @@ def versions(a: dict, n_games: int) -> dict[str, dict]:
         edge = fresh["price"] * fair - 1
         if edge > 0:
             out["clv"] = a | fresh | {"prob": a["proj_prob"], "score": edge, "prudent_ev": edge}
+    if datetime.fromisoformat(a["game"]["start_time"]) - datetime.now(UTC) > NEW_BEFORE:
+        return out
+    edge = a["price"] * fair - 1 if fair else None
+    if (a["side"] == "under" and RECIPE_MIN_PRICE <= a["price"] <= RECIPE_MAX_PRICE and pct.get("L10", 0) >= RECIPE_L10
+            and _steady_minutes(a["games"])):  # fmt: skip
+        out["receta"] = a | {"score": pct["L10"] + pct["L20"] / 100, "prudent_ev": edge}
+    prob = value_prob(a)
+    if prob and VALUE_MIN_PRICE <= a["price"] <= VALUE_MAX_PRICE and pct["L20"] >= VALUE_L20:
+        ev = prob * a["price"] - 1
+        out |= {name: a | {"prob": prob, "score": ev, "prudent_ev": edge} for name, low in VALUE_EV.items() if ev >= low}
     return out
 
 

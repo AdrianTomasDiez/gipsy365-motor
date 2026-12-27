@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from bet321 import picks
@@ -282,7 +284,7 @@ def test_projected_pick_needs_price_and_projection_on_the_same_side():
 
 
 def test_secret_versions_compete_with_the_published_rule():
-    a = {"game": {"sport": "nba"}, "market": "player_points", "side": "under", "price": 2.0, "bookmaker": "Bet365", "prob": 0.7,
+    a = {"game": {"sport": "nba", "start_time": "2099-01-01T00:00:00+00:00"}, "market": "player_points", "side": "under", "price": 2.0, "bookmaker": "Bet365", "prob": 0.7,
          "rates": [("L5", 4, 5), ("L10", 6, 10), ("L20", 12, 20)], "now20": 0.6, "missing": 0.0, "market_prob": 0.5,
          "proj_prob": 0.53, "books": [{"bookmaker": "Bet365", "price": 2.2}, {"bookmaker": "Paf", "price": 2.02}]}
     v = picks.versions(a, 20)
@@ -296,3 +298,23 @@ def test_secret_versions_compete_with_the_published_rule():
     assert set(picks.versions(a | {"proj_prob": 0.51}, 20)) == {"unidades"}  # a favor, pero por poco
     assert set(picks.versions(a | {"price": 1.8, "market_prob": 0.49}, 20)) == set()
     assert picks.versions(a, 9) == {} and picks.versions(a | {"market": "player_threes"}, 20) == {}
+
+
+def test_new_secret_versions_start_12_hours_before_the_game():
+    def game(hours):
+        return {"sport": "nba", "start_time": (datetime.now(UTC) + timedelta(hours=hours)).isoformat()}
+
+    steady = [{"minutes": 30}] * 20
+    a = {"game": game(6), "market": "player_points", "side": "under", "price": 1.9, "bookmaker": "Paf", "prob": 0.7, "games": steady,
+         "rates": [("L5", 5, 5), ("L10", 8, 10), ("L20", 12, 20)], "now20": 0.6, "missing": 0.0, "market_prob": None,
+         "proj_prob": 0.5, "books": []}  # fmt: skip
+    assert set(picks.versions(a, 20)) == {"receta"}
+    assert picks.versions(a | {"game": game(13)}, 20) == {}  # demasiado pronto
+    assert picks.versions(a | {"side": "over"}, 20) == {}
+    assert picks.versions(a | {"rates": [("L5", 5, 5), ("L10", 7, 10), ("L20", 12, 20)]}, 20) == {}
+    assert picks.versions(a | {"games": [{"minutes": 36}] * 5 + [{"minutes": 30}] * 15}, 20) == {}  # ahora juega bastante más
+    assert picks.versions(a | {"price": 1.69}, 20) == {}
+    # la justa al 50 % sube a 52,5 % en un "menos de": a 1,95 paga un 2,4 % más y a 2,02, un 6 %
+    assert set(picks.versions(a | {"market_prob": 0.5, "price": 1.95}, 20)) == {"receta", "valor2"}
+    assert set(picks.versions(a | {"market_prob": 0.5, "price": 2.02}, 20)) == {"receta", "valor", "valor2"}
+    assert "valor2" not in picks.versions(a | {"market_prob": 0.5, "price": 1.95, "side": "over"}, 20)
