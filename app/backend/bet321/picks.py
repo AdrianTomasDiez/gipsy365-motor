@@ -332,14 +332,26 @@ def keeps_minutes(a: dict, n_games: int) -> bool:
     return is_streak(a, n_games) and (a.get("now20") is None or a["now20"] >= PROP_L20)
 
 
-def is_pick(a: dict, n_games: int) -> bool:
-    """Y si lo que se espera hoy del jugador (minutos, rival y bajas de su equipo) confirma la ventaja (24/12)."""
+def is_projected(a: dict, n_games: int) -> bool:
+    """La publicada del 24 al 27/12: y si lo que se espera hoy del jugador (minutos, rival y bajas) confirma la ventaja."""
     return keeps_minutes(a, n_games) and (a.get("proj_prob") is None or a["proj_prob"] * a["price"] >= 1 + RULE_ROI)
 
 
+def is_pick(a: dict, n_games: int) -> bool:
+    """La receta (27/12): "menos de" que cumple 8 de sus 10 últimos con los minutos estables, desde 12 h antes. Ver RECIPE_L10."""
+    return (a["game"]["sport"] == "nba" and a["market"] in PROP_MARKETS and n_games >= MIN_GAMES and a["side"] == "under"
+            and RECIPE_MIN_PRICE <= a["price"] <= RECIPE_MAX_PRICE and _pct(a).get("L10", 0) >= RECIPE_L10 and _steady_minutes(a["games"])
+            and datetime.fromisoformat(a["game"]["start_time"]) - datetime.now(UTC) <= NEW_BEFORE)  # fmt: skip
+
+
 def rank(p: dict) -> float:
-    """Orden de los picks (el mejor, mayor): racha de 20; a igualdad, la de 10 (así se eligieron en la simulación) y
-    luego la ventaja."""
+    """Orden de los picks (el mejor, mayor): racha de 10; a igualdad, la de 20 (así se eligió la receta) y luego la ventaja."""
+    pct = _pct(p)
+    return pct.get("L10", 0) + pct.get("L20", 0) / 100 + p.get("edge", 0) / 10_000
+
+
+def rank_l20(p: dict) -> float:
+    """El orden de las reglas anteriores, que siguen en secreto para comparar."""
     pct = _pct(p)
     return pct.get("L20", 0) + pct.get("L10", 0) / 100 + p.get("edge", 0) / 10_000
 
@@ -516,6 +528,8 @@ CLV_MIN_PRICE, CLV_MAX_PRICE, CLV_LEAD = 1.50, 3.00, 0.025
 # "receta": "menos de" que cumple 8 de sus 10 últimos con los minutos estables. La única que aguantó de 15.000 fórmulas
 # sobre 29.775 apuestas apuntadas en directo del 13 al 26/12: 244, +24,4 u (+10 %); en noches que no se usaron para
 # elegirla (05 al 12/12), 21, +7,7 u; como se enviaría (20 al 26/12), 68, +5,4 u. Ojo: CLV −5 %, el mercado no la confirma.
+# Publicada desde el 27/12 por decisión del usuario. Sin el control de la proyección (is_projected): los que quitaría también
+# ganaban (106 de 148, +14,9 u) y con compañeros de baja iba igual (128, +20,7 u). Las bajas salen en las razones en contra.
 # "valor" y "valor2": lo que paga un 5 % o un 2 % más que la cuota justa, corregida a favor del "menos de".
 # Decidir con unos 100 picks de cada una en tracking.study_record
 NEW_BEFORE = timedelta(hours=12)
@@ -547,16 +561,16 @@ def versions(a: dict, n_games: int) -> dict[str, dict]:
     out, pct, fair = {}, _pct(a), a["market_prob"]
     edge = a["price"] * fair - 1 if fair else None
     if keeps_minutes(a, n_games):  # la publicada del 23/12, sin mirar la proyección
-        out["minutos"] = a | {"score": rank(a), "prudent_ev": edge}
+        out["minutos"] = a | {"score": rank_l20(a), "prudent_ev": edge}
         # la publicada hasta la noche del 22/12 (lo apuntado antes como "publicada" es de esta): comparar desde el 23/12
         if a["side"] == "over" or a["missing"] < MAX_MISSING:
             out["bajas"] = out["minutos"]
-        if is_pick(a, n_games):  # desde el 24/12, con la proyección
+        if is_projected(a, n_games):  # la publicada del 24 al 27/12: sigue con su nombre para no partir lo apuntado
             out["publicada"] = out["minutos"]
     if (UNITS_MIN_PRICE <= a["price"] <= UNITS_MAX_PRICE and PROP_L5 <= pct["L5"] < 1 and pct["L20"] >= UNITS_L20
             and (a["now20"] is None or a["now20"] >= UNITS_NOW20) and (a["side"] == "over" or a["missing"] < MAX_MISSING)
             and a["proj_prob"] > (fair or 1 / a["price"])):  # fmt: skip
-        out["unidades"] = a | {"prob": a["proj_prob"], "score": rank(a), "prudent_ev": edge}
+        out["unidades"] = a | {"prob": a["proj_prob"], "score": rank_l20(a), "prudent_ev": edge}
     fresh = max((b for b in a["books"] if b["bookmaker"] in FRESH_BOOKS), key=lambda b: b["price"], default=None)
     if fair and fresh and CLV_MIN_PRICE <= fresh["price"] <= CLV_MAX_PRICE and a["proj_prob"] >= fair + CLV_LEAD:
         edge = fresh["price"] * fair - 1
@@ -565,9 +579,8 @@ def versions(a: dict, n_games: int) -> dict[str, dict]:
     if datetime.fromisoformat(a["game"]["start_time"]) - datetime.now(UTC) > NEW_BEFORE:
         return out
     edge = a["price"] * fair - 1 if fair else None
-    if (a["side"] == "under" and RECIPE_MIN_PRICE <= a["price"] <= RECIPE_MAX_PRICE and pct.get("L10", 0) >= RECIPE_L10
-            and _steady_minutes(a["games"])):  # fmt: skip
-        out["receta"] = a | {"score": pct["L10"] + pct["L20"] / 100, "prudent_ev": edge}
+    if is_pick(a, n_games):  # la que se publica
+        out["receta"] = a | {"score": rank(a), "prudent_ev": edge}
     prob = value_prob(a)
     if prob and VALUE_MIN_PRICE <= a["price"] <= VALUE_MAX_PRICE and pct["L20"] >= VALUE_L20:
         ev = prob * a["price"] - 1
@@ -585,7 +598,7 @@ def secret_nba(session: Session) -> tuple[list[dict], list[dict], list[dict], di
             study.append(a)
         if n_games >= MIN_GAMES and TEST_MIN_PRICE <= a["price"] <= TEST_MAX_PRICE and _pct(a)["L20"] >= TEST_L20:
             edge = a["price"] * a["market_prob"] - 1 if a["market_prob"] else None  # frente a la cuota justa de las casas
-            test.append(a | {"score": rank(a), "prudent_ev": edge})
+            test.append(a | {"score": rank_l20(a), "prudent_ev": edge})
         if p := _projected(a, n_games):
             projected.append(p)
         for name, row in versions(a, n_games).items():

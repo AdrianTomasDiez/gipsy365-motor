@@ -67,7 +67,7 @@ function picks(d, day) {
     h1: `Picks NBA de hoy, ${day}`,
     main: list(openFirst(d.picks), "Ahora mismo no hay picks publicados: van saliendo durante la tarde y la noche."),
     more: section("Cómo salen los picks de NBA", faq([
-      ["¿De dónde sale cada pick?", "De los partidos reales del jugador: cuántas veces ha cumplido esa línea en sus últimos 5, 10 y 20 partidos, los minutos que está jugando y quién falta en su equipo. Después se compara con lo que paga cada casa."],
+      ["¿De dónde sale cada pick?", "De los partidos reales del jugador: cuántas veces se ha quedado por debajo de esa línea en los últimos y si está jugando los minutos de siempre. Después se mira qué casa la paga mejor."],
       ["¿A qué hora se publican?", "Según las casas van abriendo las líneas, casi siempre por la tarde y por la noche, hora española. Esta página se renueva cada 15 minutos."],
       ["¿Son gratis?", `Sí, todos los de esta lista. Cómo ha acabado cada uno, los acertados y los fallados, está en ${link("/?view=bank", "Resultados")}.`],
     ])),

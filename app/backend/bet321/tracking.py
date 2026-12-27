@@ -715,11 +715,11 @@ def log_versions(session: Session, rows: dict[str, list[dict]], now: datetime) -
 def log_study(session: Session, rows: list[dict], now: datetime) -> int:
     """Apunta (con commit) el pick de cada jugador y partido en cada variante: plazo, y plazo + "precio".
     rows: `picks.study_nba`. En `prudent_ev` va la ventaja frente a la cuota justa del mercado en ese momento."""
-    from bet321.picks import rank  # perezoso: ciclo
+    from bet321.picks import rank_l20  # perezoso: ciclo
 
     seen = set(session.scalars(select(ValueLog.key).where(ValueLog.key.like(f"{STUDY}%"))))
     new = 0
-    for a in sorted(rows, key=lambda r: -rank(r)):  # el mejor de cada jugador, primero
+    for a in sorted(rows, key=lambda r: -rank_l20(r)):  # el mejor de cada jugador, primero
         left = datetime.fromisoformat(a["game"]["start_time"]) - now
         edge = a["price"] * a["market_prob"] - 1 if a["market_prob"] else None
         for window, limit in STUDY_WINDOWS.items():
@@ -730,7 +730,7 @@ def log_study(session: Session, rows: list[dict], now: datetime) -> int:
                 if key in seen or (variant != window and (edge is None or edge < STUDY_MIN_PRICE - 1)):
                     continue
                 seen.add(key)
-                session.add(_study_log(key, a, now, rank(a), edge))
+                session.add(_study_log(key, a, now, rank_l20(a), edge))
                 new += 1
     session.commit()
     return new

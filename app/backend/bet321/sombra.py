@@ -41,10 +41,10 @@ def save(path: str) -> int:
         best = {}  # uno por jugador y partido, como los picks
         for a, n in rows:
             k = (a["game"]["id"], a["player"]["id"])
-            if passes(a, n, markets) and (k not in best or picks.rank(a) > picks.rank(best[k])):
+            if passes(a, n, markets) and (k not in best or picks.rank_l20(a) > picks.rank_l20(best[k])):
                 best[k] = a
         seen = {}
-        for a in sorted(best.values(), key=lambda p: -picks.rank(p)):
+        for a in sorted(best.values(), key=lambda p: -picks.rank_l20(p)):
             start = datetime.fromisoformat(a["game"]["start_time"]).astimezone(MADRID)
             day = (start - timedelta(hours=12)).date()  # las madrugadas cuentan como la noche anterior
             seen[day] = seen.get(day, 0) + 1

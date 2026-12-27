@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from bet321 import picks
 from bet321.backtest import _defense_before, _player_history_before, run_backtest
 from bet321.db import Base
 from bet321.models import Game, Odds, Player, PlayerGameStats, Team
@@ -17,7 +18,8 @@ def mem_session():
         yield s
 
 
-def test_walk_forward_excludes_future_games_and_computes_strict_clv(mem_session):
+def test_walk_forward_excludes_future_games_and_computes_strict_clv(mem_session, monkeypatch):
+    monkeypatch.setattr("bet321.backtest.is_pick", picks.is_projected)  # aquí se prueba que no mira al futuro, no la regla
     t1 = Team(id=1, sport="nba", league="nba", name="Home", short_name="HOM", external_ids={})
     t2 = Team(id=2, sport="nba", league="nba", name="Away", short_name="AWY", external_ids={})
     p1 = Player(id=1, team_id=1, name="Jalen Brunson", position="G", external_ids={})

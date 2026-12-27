@@ -43,14 +43,25 @@ def _side(price, side="over"):
             "prices": [best, {"bookmaker": "Paf", "price": round(price - 0.05, 2)}]}
 
 
-def test_evaluate_picks_a_solid_streak_at_a_fair_price():
-    pick = picks.evaluate(GAME, MARKET, _side(1.90), _games([12] * 4 + [5] + [12] * 13 + [5] * 2), 1, "pts", "2025-26", {})
+def test_evaluate_picks_the_recipe():
+    steady = [g | {"minutes": 30} for g in _games([5] * 8 + [12] * 2 + [5] * 5 + [12] * 5)]  # 8 de 10 por debajo de 8,5
+    pick = picks.evaluate(GAME, MARKET, _side(1.90, "under"), steady, 1, "pts", "2025-26", {})
+    assert pick["side"] == "under" and picks.with_min_price(pick)["prudent_prob"] * 1.90 == pytest.approx(1 + picks.RULE_ROI)
+    soon = {**GAME, "start_time": (datetime.now(UTC) + timedelta(hours=13)).isoformat()}
+    assert picks.evaluate(soon, MARKET, _side(1.90, "under"), steady, 1, "pts", "2025-26", {}) is None  # aún falta mucho
+    more = [g | {"minutes": 36 if i < 5 else 30} for i, g in enumerate(steady)]
+    assert picks.evaluate(GAME, MARKET, _side(1.90, "under"), more, 1, "pts", "2025-26", {}) is None  # ahora juega bastante más
+    assert picks.evaluate(GAME, MARKET, _side(1.90), steady, 1, "pts", "2025-26", {}) is None  # «más de»
+
+
+def test_a_solid_streak_at_a_fair_price():
+    pick = picks.analyze(GAME, MARKET, _side(1.90), _games([12] * 4 + [5] + [12] * 13 + [5] * 2), 1, "pts", "2025-26", {})
+    assert picks.is_projected(pick, 20)
     assert pick["prob"] > 0.7 and pick["edge"] == pytest.approx(pick["prob"] - 1 / 1.90)
     assert [r[0] for r in pick["rates"]] == ["L5", "L10", "L20", "H2H", "Temporada"]
     alone = _side(1.90) | {"prices": [{"bookmaker": "Kirolbet", "price": 1.90}]}  # una sola casa: aún no hay mercado
-    assert picks.evaluate(GAME, MARKET, alone, _games([12] * 4 + [5] + [12] * 13 + [5] * 2), 1, "pts", "2025-26", {}) is None
+    assert not picks.is_projected(picks.analyze(GAME, MARKET, alone, _games([12] * 4 + [5] + [12] * 13 + [5] * 2), 1, "pts", "2025-26", {}), 20)
     assert pick["insights"][0].startswith("Ha superado 8,5 puntos en 9 de sus últimos 10")
-    assert picks.with_min_price(pick)["prudent_prob"] * 1.90 == pytest.approx(1 + picks.RULE_ROI)
 
 
 @pytest.mark.parametrize("price,values,team", [
@@ -64,13 +75,14 @@ def test_evaluate_picks_a_solid_streak_at_a_fair_price():
     (1.90, [12] * 20, 7),           # el jugador no es de ninguno de los dos equipos
 ])
 def test_evaluate_rejects(price, values, team):
-    assert picks.evaluate(GAME, MARKET, _side(price), _games(values), team, "pts", "2025-26", {}) is None
+    a = picks.analyze(GAME, MARKET, _side(price), _games(values), team, "pts", "2025-26", {})
+    assert not a or not picks.is_projected(a, len(values))
 
 
 def test_is_pick_rejects_negative_ev_and_minutes_scaling():
     # Aunque tenga 4/5 y 14/20, si prob * price <= 1 no pasa is_pick
     p = picks.analyze(GAME, MARKET, _side(1.50), _games([12] * 4 + [5] + [12] * 9 + [5] * 6), 1, "pts", "2025-26", {})
-    assert p is not None and picks.is_pick(p | {"prob": 0.65}, 20) is False
+    assert p is not None and picks.is_projected(p | {"prob": 0.65}, 20) is False
 
     # Minutos recientes (36 min en L5) mucho mayores que L20 (24 min -> +50 %, acotado a 1.30x) suben la prob
     base_games = _games([8] * 20)
@@ -231,10 +243,10 @@ def test_a_streak_from_when_he_played_less_is_not_a_pick():
     # Coby White, 12/2026: de 16-20 minutos a más de 30, y la racha de "menos de" era de cuando jugaba poco
     games = [g | {"minutes": 32 if i < 5 else 16} for i, g in enumerate(_games([8] * 4 + [20] + [6] * 15))]
     a = picks.analyze(GAME, MARKET, _side(1.90, "under"), games, 1, "pts", "2025-26", {})
-    assert picks.is_streak(a, 20) and a["now20"] < 0.3 and not picks.is_pick(a, 20)
+    assert picks.is_streak(a, 20) and a["now20"] < 0.3 and not picks.is_projected(a, 20)
     same = [g | {"minutes": 16} for g in games]
     a = picks.analyze(GAME, MARKET, _side(1.90, "under"), same, 1, "pts", "2025-26", {})
-    assert picks.is_pick(a, 20)
+    assert picks.is_projected(a, 20)
     assert any("Más minutos" in c for c in picks.analyze(GAME, MARKET, _side(1.90, "under"), games, 1, "pts", "2025-26", {})["cons"])
 
 
@@ -252,8 +264,8 @@ def test_pick_needs_todays_projection_to_confirm_the_price():
     # Edgecombe, 23/12/2026: "menos de 15,5" a 1,80 sin LeBron ni Embiid; se esperaban 14,3 puntos (57 %), no los 12 de su racha
     a = picks.analyze(GAME, MARKET, _side(1.80, "under"), _games([12] * 4 + [20] + [12] * 13 + [20] * 2), 1, "pts", "2025-26", {})
     a = a | {"line": 15.5, "rates": [["L5", 4, 5], ["L20", 14, 20]], "prob": 0.68, "expected": 14.3}
-    assert picks.keeps_minutes(a, 20) and not picks.is_pick(a | {"proj_prob": 0.57}, 20)
-    assert picks.is_pick(a | {"proj_prob": 0.62}, 20) and picks.is_pick(a | {"price": 2.0, "proj_prob": 0.57}, 20)
+    assert picks.keeps_minutes(a, 20) and not picks.is_projected(a | {"proj_prob": 0.57}, 20)
+    assert picks.is_projected(a | {"proj_prob": 0.62}, 20) and picks.is_projected(a | {"price": 2.0, "proj_prob": 0.57}, 20)
     pros, cons = picks.role_reasons(a | {"proj_prob": 0.57}, ["LeBron James", "Joel Embiid"])
     assert pros == [] and cons[0] == "Hoy faltan LeBron James y Joel Embiid: le toca hacer más." and "14,3 puntos" in cons[1]
     pros, cons = picks.role_reasons(a | {"side": "over", "proj_prob": 0.7}, ["Joel Embiid"])
