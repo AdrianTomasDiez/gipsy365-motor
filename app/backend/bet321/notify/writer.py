@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import time
 import unicodedata
 
 import httpx
@@ -18,6 +19,7 @@ log = logging.getLogger(__name__)
 # 20 peticiones al día cada uno. El primero es solo de los tuits; los demás los gastan también los vídeos (app/video/guionista.py)
 MODELS = ("gemini-3.5-flash", "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-3.5-flash-lite")
 CHECKER = "gemini-3.5-flash-lite"  # casi sin tope; revisa las respuestas (x_answers.py)
+PATIENCE = 60  # segundos: con la IA saturada no se prueba otra más, que la pasada espera y los picks salen tarde; se repite a la media hora
 CUT, LONGEST = 280, 700  # X corta ahí un tuit largo («Mostrar más»); y lo que puede medir, como mucho, lo que escribe la IA
 GOOD = 7  # el gancho mínimo, del 1 al 10: por debajo, mejor no publicar
 SCORED = re.compile(r"\b(?:met[eií]|anot|encest)\w*\D{0,12}\d+(?!\d|,\d| punto)", re.I)  # «metió 37», sin decir de qué
@@ -111,9 +113,9 @@ def wrong(text: str, facts: str, total: bool = False, room: int = 170) -> str:
     return ", ".join(n for n in names if _plain(n) not in words)
 
 
-def _ask(model: str, prompt: str, heat: float, item: dict) -> list[dict]:
+def _ask(model: str, prompt: str, heat: float, item: dict, wait: int = 40) -> list[dict]:
     schema = {"type": "ARRAY", "items": {"type": "OBJECT", "required": [*item], "properties": item}}
-    r = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", timeout=75,
+    r = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", timeout=wait,
                    headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]},
                    json={"contents": [{"parts": [{"text": prompt}]}],
                          "generationConfig": {"temperature": heat, "responseMimeType": "application/json", "responseSchema": schema}}).raise_for_status()  # fmt: skip
@@ -127,10 +129,13 @@ def opening(facts: list[str], before: list[str] = (), total: bool = False, room:
         return ""
     data = "\n".join(facts)
     prompt = f"{task}\n\n- Entre 60 y {room - 10} letras cada {'`frase`' if long else 'uno'}, contando espacios." + (LONG if long else "") + ("\n- Las cifras son la suma de varias cosas: di «se fue a 37 entre todo», nunca «metió 37», o usa los puntos, los rebotes o las asistencias que van entre paréntesis." if total else "") + f"\n\nDATOS\n{data}" + ("\n\nTUS ÚLTIMOS TUITS. No empieces igual ni uses la misma razón:\n" + "\n".join(before) if before else "")
+    end = time.monotonic() + PATIENCE
     for model in MODELS[:-1]:  # la última escribe soso y da por buenas cosas inventadas
+        if time.monotonic() > end:
+            break
         try:
             item = {"frase": {"type": "STRING"}} | ({"cuerpo": {"type": "ARRAY", "items": {"type": "STRING"}}} if long else {})
-            lines = [[t.strip() for t in (x["frase"], *x.get("cuerpo", []))] for x in _ask(model, prompt, 1.0, item)]
+            lines = [[t.strip() for t in (x["frase"], *x.get("cuerpo", []))] for x in _ask(model, prompt, 1.0, item, 75 if long else 40)]
             good = ["\n\n".join(x) for x in lines if not any(wrong(t, data, total, room) for t in x)]
             if long:
                 good = [x for x in good if CUT <= len(x) <= LONGEST]

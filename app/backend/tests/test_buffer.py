@@ -133,7 +133,7 @@ def test_writer_only_lets_true_and_clean_lines_through(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "x")
     said = {"frase": [{"frase": "Contra Philadelphia se fue a 99 entre todo, menuda noche."}, {"frase": fine}, {"frase": "Viene de una noche rara contra Philadelphia, ojo."}],
             "numero": [{"numero": 0, "cierta": False, "gancho": 9}, {"numero": 1, "cierta": True, "gancho": 7}]}  # fmt: skip
-    monkeypatch.setattr(writer, "_ask", lambda model, prompt, heat, item: said[next(iter(item))])
+    monkeypatch.setattr(writer, "_ask", lambda model, prompt, heat, item, wait=40: said[next(iter(item))])
     assert writer.opening([facts]) == "Viene de una noche rara contra Philadelphia, ojo."
     said["numero"][1]["gancho"] = 6
     assert writer.opening([facts]) == ""  # cierta, pero sosa
@@ -332,3 +332,17 @@ def test_the_links_name_other_players_or_say_how_often_he_did_it(session, picks,
     assert "pick de Stephen Curry, Cedric Coward y Luka. " in buffer._more(session, ja, 8, SEVEN, 1)
     live(11)
     assert buffer._more(session, ja, 8, SEVEN, 0).startswith("Ja Morant lo ha cumplido en 8 de sus últimos 10 partidos. ")
+
+
+def test_a_saturated_ai_does_not_hold_the_run(monkeypatch):
+    clock, asked = [0], []
+
+    def slow(model, *_):
+        asked.append(model)
+        clock[0] += 75
+        raise writer.httpx.ReadTimeout("tarda")
+
+    monkeypatch.setenv("GEMINI_API_KEY", "x")
+    monkeypatch.setattr(writer, "_ask", slow)
+    monkeypatch.setattr(writer.time, "monotonic", lambda: clock[0])
+    assert writer.opening(["datos"], long=True) == "" and len(asked) == 1  # las demás, a la media hora
