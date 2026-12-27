@@ -692,8 +692,10 @@ STUDY_MIN_PRICE = 0.97  # cuota × probabilidad justa (1 = precio justo); en la 
 
 
 def _study_log(key: str, a: dict, now: datetime, score: float, edge: float | None) -> ValueLog:
+    # en las de equipo, side y line son los del gráfico: la apuesta va en bet_side y bet_line
     return ValueLog(key=key, sent_at=now, game_id=a["game"]["id"], sport="nba", market=a["market"],
-                    player_id=a["player"]["id"], stat=a["stat"], side=a["side"], line=a["line"], bookmaker=a["bookmaker"],
+                    player_id=a["player"] and a["player"]["id"], stat=a["stat"], side=a.get("bet_side", a["side"]),
+                    line=a.get("bet_line", a["line"]), bookmaker=a["bookmaker"],
                     price=a["price"], prob=round(a["prob"], 4), score=score, prudent_ev=edge)  # fmt: skip
 
 
@@ -703,7 +705,7 @@ def log_versions(session: Session, rows: dict[str, list[dict]], now: datetime) -
     new = 0
     for name, found in rows.items():
         for a in sorted(found, key=lambda r: -r["score"]):
-            key = f"{STUDY}{name}:{a['game']['id']}:{a['player']['id']}"
+            key = f"{STUDY}{name}:{a['game']['id']}:{a['player']['id'] if a['player'] else 'equipo'}"
             if key not in seen:
                 seen.add(key)
                 session.add(_study_log(key, a, now, a["score"], a["prudent_ev"]))

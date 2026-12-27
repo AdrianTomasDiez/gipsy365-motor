@@ -785,6 +785,25 @@ def test_timing_study_logs_each_window_once_and_apart(session):
     assert tracking.log_versions(session, {"unidades": two}, NOW) == 0
     tracking.settle_values(session, NOW)
     assert tracking.study_record(session)["unidades"]["units"] == 1.1  # el de más nota; sale sola en el repaso
+    team = row(2.0) | {"player": None, "market": "totals", "stat": "v", "side": "over", "line": 1.0, "bet_side": "under",
+                       "bet_line": 215.5, "score": 0.1, "prudent_ev": None}  # fmt: skip
+    assert tracking.log_versions(session, {"equipo": [team, team | {"score": 0.05}]}, NOW) == 1  # una por partido
+    tracking.settle_values(session, NOW)
+    assert tracking.study_record(session)["equipo"]["won"] == 1  # 110-100: menos de 215,5 (la apuesta, no el gráfico)
+
+
+def test_team_study_only_looks_at_games_without_one(session):
+    from bet321 import picks
+
+    _setup(session)
+    game = session.get(Game, 1)
+    game.start_time = datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=6)
+    session.commit()
+    assert picks._games_without_team_study(session) == {1}
+    team = {"game": {"id": 1}, "player": None, "market": "totals", "stat": "v", "side": "over", "line": 1.0, "bet_side": "under",
+            "bet_line": 215.5, "bookmaker": "Paf", "price": 1.9, "prob": 0.6, "score": 0.1, "prudent_ev": None}  # fmt: skip
+    tracking.log_versions(session, {"equipo": [team]}, NOW)
+    assert picks._games_without_team_study(session) == set()
 
 
 def test_nba_test_picks_are_apart_from_football_shadow_and_value(session):

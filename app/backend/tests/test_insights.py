@@ -322,7 +322,11 @@ def test_new_secret_versions_start_12_hours_before_the_game():
          "proj_prob": 0.5, "books": []}  # fmt: skip
     assert set(picks.versions(a, 20)) == {"receta"}
     assert picks.versions(a | {"game": game(13)}, 20) == {}  # demasiado pronto
-    assert picks.versions(a | {"side": "over"}, 20) == {}
+    assert set(picks.versions(a | {"side": "over"}, 20)) == {"masde"}  # la receta al otro lado, solo en secreto
+    assert not picks.is_pick(a | {"side": "over"}, 20)
+    out_mate = a | {"side": "over", "missing": 0.3, "proj_prob": 0.6, "rates": [("L5", 2, 5), ("L10", 5, 10), ("L20", 10, 20)]}
+    assert set(picks.versions(out_mate, 20)) == {"hueco"}
+    assert picks.versions(out_mate | {"proj_prob": 0.5}, 20) == {} and picks.versions(out_mate | {"side": "under"}, 20) == {}
     assert picks.versions(a | {"rates": [("L5", 5, 5), ("L10", 7, 10), ("L20", 12, 20)]}, 20) == {}
     assert picks.versions(a | {"games": [{"minutes": 36}] * 5 + [{"minutes": 30}] * 15}, 20) == {}  # ahora juega bastante más
     assert picks.versions(a | {"price": 1.69}, 20) == {}

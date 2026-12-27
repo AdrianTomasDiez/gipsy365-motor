@@ -14,7 +14,7 @@ from bet321.analysis.reasons import reasons
 from bet321.analysis.value import SPANISH_BOOKS
 from bet321.collectors import odds
 from bet321.injuries_api import list_injuries
-from bet321.models import Game, PlayerGameStats, Team
+from bet321.models import Game, PlayerGameStats, Team, ValueLog
 from bet321.notify.card import stat_value
 from bet321.odds_api import FOOTBALL_PROP_STATS, PROP_STATS, _upcoming_markets
 from bet321.players_api import _season, player_games
@@ -339,7 +339,12 @@ def is_projected(a: dict, n_games: int) -> bool:
 
 def is_pick(a: dict, n_games: int) -> bool:
     """La receta (27/12): "menos de" que cumple 8 de sus 10 últimos con los minutos estables, desde 12 h antes. Ver RECIPE_L10."""
-    return (a["game"]["sport"] == "nba" and a["market"] in PROP_MARKETS and n_games >= MIN_GAMES and a["side"] == "under"
+    return a["side"] == "under" and _recipe(a, n_games)
+
+
+def _recipe(a: dict, n_games: int) -> bool:
+    """La receta sin mirar el lado: con "más de" es la versión secreta "masde"."""
+    return (a["game"]["sport"] == "nba" and a["market"] in PROP_MARKETS and n_games >= MIN_GAMES
             and RECIPE_MIN_PRICE <= a["price"] <= RECIPE_MAX_PRICE and _pct(a).get("L10", 0) >= RECIPE_L10 and _steady_minutes(a["games"])
             and datetime.fromisoformat(a["game"]["start_time"]) - datetime.now(UTC) <= NEW_BEFORE)  # fmt: skip
 
@@ -531,6 +536,9 @@ CLV_MIN_PRICE, CLV_MAX_PRICE, CLV_LEAD = 1.50, 3.00, 0.025
 # Publicada desde el 27/12 por decisión del usuario. Sin el control de la proyección (is_projected): los que quitaría también
 # ganaban (106 de 148, +14,9 u) y con compañeros de baja iba igual (128, +20,7 u). Las bajas salen en las razones en contra.
 # "valor" y "valor2": lo que paga un 5 % o un 2 % más que la cuota justa, corregida a favor del "menos de".
+# "masde": la receta con "más de" (el usuario no está convencido de dar solo "menos de"); en lo apuntado, 160 picks y −0,5 u.
+# "hueco": "más de" cuando falta un compañero importante y la proyección va a favor.
+# "equipo": en cada partido, la apuesta de equipo que más gusta a nuestras estadísticas, sin los filtros de los picks.
 # Decidir con unos 100 picks de cada una en tracking.study_record
 NEW_BEFORE = timedelta(hours=12)
 RECIPE_L10, RECIPE_MINUTES = 0.8, 2
@@ -581,11 +589,22 @@ def versions(a: dict, n_games: int) -> dict[str, dict]:
     edge = a["price"] * fair - 1 if fair else None
     if is_pick(a, n_games):  # la que se publica
         out["receta"] = a | {"score": rank(a), "prudent_ev": edge}
+    elif _recipe(a, n_games):
+        out["masde"] = a | {"score": rank(a), "prudent_ev": edge}
+    if a["side"] == "over" and a["missing"] >= MAX_MISSING and a["proj_prob"] * a["price"] >= 1 + RULE_ROI and RECIPE_MIN_PRICE <= a["price"] <= RECIPE_MAX_PRICE:
+        out["hueco"] = a | {"prob": a["proj_prob"], "score": a["proj_prob"] * a["price"], "prudent_ev": edge}
     prob = value_prob(a)
     if prob and VALUE_MIN_PRICE <= a["price"] <= VALUE_MAX_PRICE and pct["L20"] >= VALUE_L20:
         ev = prob * a["price"] - 1
         out |= {name: a | {"prob": prob, "score": ev, "prudent_ev": edge} for name, low in VALUE_EV.items() if ev >= low}
     return out
+
+
+def _games_without_team_study(session: Session) -> set[int]:
+    """Partidos de la NBA de las próximas 12 h sin su apuesta de "equipo": solo se apunta la primera y calcularlas tarda 9 s."""
+    now = datetime.now(UTC).replace(tzinfo=None)
+    soon = set(session.scalars(select(Game.id).where(Game.sport == "nba", Game.start_time > now, Game.start_time <= now + NEW_BEFORE)))
+    return soon - set(session.scalars(select(ValueLog.game_id).where(ValueLog.key.like("estudio:equipo:%"))))
 
 
 def secret_nba(session: Session) -> tuple[list[dict], list[dict], list[dict], dict[str, list[dict]]]:
@@ -603,6 +622,11 @@ def secret_nba(session: Session) -> tuple[list[dict], list[dict], list[dict], di
             projected.append(p)
         for name, row in versions(a, n_games).items():
             rival[name].append(row)
+    new_games = _games_without_team_study(session)
+    for a in find_team_picks(session, "nba", strict=False) if new_games else ():
+        if a["game"]["id"] in new_games:
+            edge = a["price"] * a["market_prob"] - 1 if a["market_prob"] else None
+            rival["equipo"].append(a | {"score": a["edge"], "prudent_ev": edge})
     return study, test, projected, rival
 
 
@@ -781,9 +805,10 @@ def team_pick(game: dict, market: dict, side: dict, games: dict[int, list[dict]]
     }  # fmt: skip
 
 
-def find_team_picks(session: Session, sport: str | None = None, wanted: set[tuple] | None = None) -> list[dict]:
+def find_team_picks(session: Session, sport: str | None = None, wanted: set[tuple] | None = None, strict: bool = True) -> list[dict]:
     """Picks de equipo (NBA y fútbol) en las próximas 36 h; uno por partido (el de más ventaja).
-    Con `wanted` {(partido, mercado, lado, línea)}: el análisis de esas apuestas, pasen o no los filtros."""
+    Con `wanted` {(partido, mercado, lado, línea)}: el análisis de esas apuestas, pasen o no los filtros.
+    strict=False: la mejor de cada partido aunque no los pase (versión secreta "equipo")."""
     now = datetime.now(UTC)
     absent = absent_teammates(session)
     best = {}
@@ -808,7 +833,7 @@ def find_team_picks(session: Session, sport: str | None = None, wanted: set[tupl
                         if a:
                             best[(game["id"], market["market"], side["side"], market["line"])] = a
                     continue
-                pick = team_pick(game, market, side, cache, names, shorts, season, absent if sp == "nba" else None)
+                pick = team_pick(game, market, side, cache, names, shorts, season, absent if sp == "nba" else None, strict=strict)
                 if pick and (game["id"] not in best or pick["edge"] > best[game["id"]]["edge"]):
                     best[game["id"]] = pick
     return sorted(best.values(), key=lambda p: -p["edge"])
