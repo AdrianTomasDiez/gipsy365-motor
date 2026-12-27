@@ -17,7 +17,7 @@ from bet321.models import (
     Team,
     ValueLog,
 )
-from bet321.notify import alerts, discord
+from bet321.notify import alerts, discord, telegram
 
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)  # miércoles
 
@@ -917,3 +917,22 @@ def test_under_is_withdrawn_when_the_star_is_ruled_out_later(session, monkeypatc
     session.execute(delete(Injury))
     session.commit()
     assert alerts.restore_back(now) == 1  # al final juega
+
+
+def test_withdrawn_vip_is_told_in_telegram(session, monkeypatch):
+    sent = []
+    monkeypatch.setattr(discord, "note_pick", lambda *args: True)
+    monkeypatch.setattr(telegram, "_cfg", lambda: ("t", "pub", "vip", None))
+    monkeypatch.setattr(telegram, "send_message", lambda chat, text, **kw: sent.append((chat, text)) or 7)
+    _setup(session)
+    for key, vip in (("pick:1:1", True), ("pick:1:2", False)):
+        _log(session, key=key, channel_id="c", message_id="m", bet="-8,5 puntos P", vip=vip)
+    session.commit()
+    for lg in session.scalars(select(PickLog)).all():
+        assert alerts._withdraw(session, lg, "🚑", "🚑 **A & B es baja.** Sin más.", NOW)
+    assert sent == [("vip", "<b>★ VIP · -8,5 puntos P</b>\n🚑 <b>A &amp; B es baja.</b> Sin más.")]  # solo el VIP
+    assert session.scalar(select(AlertSent.key).where(AlertSent.key.like("tg:%"))) == "tg:pick:1:1:vip:7"
+    edited = []
+    monkeypatch.setattr(telegram, "edit_message", lambda chat, mid, text, **kw: edited.append((chat, mid)) or True)
+    alerts._tell_vip(session, session.scalar(select(PickLog).where(PickLog.vip)), "✅ **Vuelve a valer**")
+    assert edited == [("vip", 7)] and len(sent) == 1  # el mismo mensaje, corregido

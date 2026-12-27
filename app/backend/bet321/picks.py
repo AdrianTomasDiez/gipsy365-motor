@@ -576,6 +576,9 @@ CLV_MIN_PRICE, CLV_MAX_PRICE, CLV_LEAD = 1.50, 3.00, 0.025
 # "valor" y "valor2": lo que paga un 5 % o un 2 % más que la cuota justa, corregida a favor del "menos de".
 # "masde": la receta con "más de" (el usuario no está convencido de dar solo "menos de"); en lo apuntado, 160 picks y −0,5 u.
 # "hueco": "más de" cuando falta un compañero importante y la proyección va a favor.
+# "regreso" (28/12): lo contrario: sus números venían altos porque faltaba gente que ya ha vuelto. Del 5 al 27/12, con las
+# bajas que ya se sabían: 216 "menos de" con el 57 % y +9 % por unidad (el resto de "menos de", −3,5 %)
+BACK_SHARE = -1.0
 # "equipo": en cada partido, la apuesta de equipo que más gusta a nuestras estadísticas, sin los filtros de los picks.
 # Decidir con unos 100 picks de cada una en tracking.study_record
 NEW_BEFORE = timedelta(hours=12)
@@ -629,6 +632,8 @@ def versions(a: dict, n_games: int) -> dict[str, dict]:
         out["receta" if a["side"] == "under" else "masde"] = a | {"score": rank(a), "prudent_ev": edge}
     if a["side"] == "over" and a["missing"] >= MAX_MISSING and a["proj_prob"] * a["price"] >= 1 + RULE_ROI and RECIPE_MIN_PRICE <= a["price"] <= RECIPE_MAX_PRICE:
         out["hueco"] = a | {"prob": a["proj_prob"], "score": a["proj_prob"] * a["price"], "prudent_ev": edge}
+    if a["side"] == "under" and a["missing"] <= BACK_SHARE and RECIPE_MIN_PRICE <= a["price"] <= RECIPE_MAX_PRICE:
+        out["regreso"] = a | {"prob": a["proj_prob"], "score": a["proj_prob"] * a["price"], "prudent_ev": edge}
     prob = value_prob(a)
     if prob and VALUE_MIN_PRICE <= a["price"] <= VALUE_MAX_PRICE and pct["L20"] >= VALUE_L20:
         ev = prob * a["price"] - 1

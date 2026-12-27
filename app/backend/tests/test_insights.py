@@ -329,6 +329,9 @@ def test_new_secret_versions_start_12_hours_before_the_game():
     out_mate = a | {"side": "over", "missing": 0.3, "proj_prob": 0.6, "rates": [("L5", 2, 5), ("L10", 5, 10), ("L20", 10, 20)]}
     assert set(picks.versions(out_mate, 20)) == {"hueco"}
     assert picks.versions(out_mate | {"proj_prob": 0.5}, 20) == {} and picks.versions(out_mate | {"side": "under"}, 20) == {}
+    back = a | {"missing": -1.0, "rates": out_mate["rates"]}  # han vuelto sus compañeros: sus números venían altos
+    assert set(picks.versions(back, 20)) == {"regreso"}
+    assert picks.versions(back | {"side": "over"}, 20) == {} and picks.versions(back | {"missing": -0.9}, 20) == {}
     assert picks.versions(a | {"rates": [("L5", 5, 5), ("L10", 7, 10), ("L20", 12, 20)]}, 20) == {}
     assert picks.versions(a | {"games": [{"minutes": 36}] * 5 + [{"minutes": 30}] * 15}, 20) == {}  # ahora juega bastante más
     assert picks.versions(a | {"price": 1.69}, 20) == {}

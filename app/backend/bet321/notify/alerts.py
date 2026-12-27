@@ -864,6 +864,28 @@ def _post_name(lg: PickLog) -> str:
     return f"{lg.bet or lg.title} · {_c(lg.price)} {lg.bookmaker}"
 
 
+def _tell_vip(session, lg: PickLog, reason: str) -> None:
+    """Un solo aviso por pick en el Telegram VIP, que se va corrigiendo: una cuota que baila en el límite no llena el canal."""
+    old = session.scalar(select(AlertSent.key).where(AlertSent.key.like(f"tg-note:{lg.id}:%")).order_by(AlertSent.id.desc()))
+    sent = telegram.send_vip_note(lg, reason, int(old.rsplit(":", 1)[1]) if old else None, silent=discord.quiet())
+    _store_tg(session, lg.key, sent)
+    if sent:
+        _store(session, "TELEGRAM", [f"tg-note:{lg.id}:{mid}" for _, mid in sent])
+
+
+def _withdraw(session, lg: PickLog, icon: str, reason: str, now: datetime) -> bool:
+    """Avisa en la publicación de que el pick ya no se recomienda y, si es VIP, también en el Telegram VIP."""
+    note = f"{reason} Si ya lo apostaste, márcalo con ✅ y seguirá contando."
+    if not discord.note_pick(lg.channel_id, lg.message_id, f"{icon} {_post_name(lg)}", note):
+        return False
+    lg.withdrawn_at = now
+    session.commit()
+    _drop_star(session, lg)
+    if lg.vip:
+        _tell_vip(session, lg, reason)
+    return True
+
+
 def withdraw_lost(now: datetime | None = None) -> int:
     """Marca los picks cuya cuota ha bajado de la mínima con valor, cuya casa ya no ofrece la apuesta o, si son "menos de",
     a los que perjudica la baja de una estrella (28/12): siguen publicados, sin tachar y con el aviso (18/12), y dejan
@@ -875,22 +897,15 @@ def withdraw_lost(now: datetime | None = None) -> int:
             if not lg.message_id:
                 continue
             reason = (f"📉 **Ha bajado la cuota: ya no compensa.** Salió a {_c(lg.price)} y {lg.bookmaker} paga ahora "
-                      f"{_c(price)}; por debajo de {_c(lg.min_price)} no sale a cuenta. Se queda aquí por si la quieres igual. "
-                      "Si ya la apostaste, márcala con ✅ y seguirá contando.")
-            if discord.note_pick(lg.channel_id, lg.message_id, f"📉 {_post_name(lg)}", reason):
-                lg.withdrawn_at = now
-                s.commit()
-                _drop_star(s, lg)
+                      f"{_c(price)}; por debajo de {_c(lg.min_price)} no sale a cuenta. Se queda aquí por si la quieres igual.")
+            if _withdraw(s, lg, "📉", reason, now):
                 done.append(lg)
         for lg in tracking.gone_lines(s, now):
             if not lg.message_id:
                 continue
             reason = (f"📉 **{lg.bookmaker} ya no ofrece esta apuesta** (la ha quitado o ha cambiado la línea). Salió a "
-                      f"{_c(lg.price)} y se queda aquí por si vuelve. Si ya la apostaste, márcala con ✅ y seguirá contando.")
-            if discord.note_pick(lg.channel_id, lg.message_id, f"📉 {_post_name(lg)}", reason):
-                lg.withdrawn_at = now
-                s.commit()
-                _drop_star(s, lg)
+                      f"{_c(lg.price)} y se queda aquí por si vuelve.")
+            if _withdraw(s, lg, "📉", reason, now):
                 done.append(lg)
         still = s.scalars(select(PickLog).join(Game, Game.id == PickLog.game_id).where(
             PickLog.result.is_(None), PickLog.withdrawn_at.is_(None), PickLog.message_id.is_not(None),
@@ -901,11 +916,8 @@ def withdraw_lost(now: datetime | None = None) -> int:
                 continue
             name, status = stars[lg.id]
             reason = (f"🚑 **{name} es {INJURY_ES[status]}: ya no lo recomendamos.** Sin su estrella, a sus compañeros les toca "
-                      "hacer más y un «menos de» tiene más riesgo. Si ya lo apostaste, márcalo con ✅ y seguirá contando.")
-            if discord.note_pick(lg.channel_id, lg.message_id, f"🚑 {_post_name(lg)}", reason):
-                lg.withdrawn_at = now
-                s.commit()
-                _drop_star(s, lg)
+                      "hacer más y un «menos de» tiene más riesgo.")
+            if _withdraw(s, lg, "🚑", reason, now):
                 done.append(lg)
         if done:
             _refresh_days(s, done)
@@ -930,6 +942,8 @@ def restore_back(now: datetime | None = None) -> int:
             if discord.note_pick(lg.channel_id, lg.message_id, _post_name(lg), reason):
                 lg.withdrawn_at = None
                 s.commit()
+                if lg.vip:
+                    _tell_vip(s, lg, reason)
                 done.append(lg)
         if done:
             _refresh_days(s, done)

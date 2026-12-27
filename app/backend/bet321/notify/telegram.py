@@ -4,6 +4,7 @@ import html
 import json
 import logging
 import os
+import re
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
@@ -450,6 +451,18 @@ def send_vip_result(lg, record: dict | None = None, silent: bool = False) -> lis
     Devuelve [(chat, id)] de lo enviado."""
     token, _, priv, _ = _cfg()
     mid = priv and send_message(priv, vip_result_text(lg, record), silent=silent, token=token)
+    return [(priv, mid)] if mid else []
+
+
+def send_vip_note(lg, reason: str, before: int | None = None, silent: bool = False) -> list[tuple[str, int]]:
+    """Un pick VIP que se retira o vuelve a valer, al canal VIP. reason: el aviso de Discord; before: su aviso anterior, que se
+    corrige en vez de mandar otro. Devuelve [(chat, id)] de lo enviado."""
+    token, _, priv, _ = _cfg()
+    text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", _esc(reason))
+    text = f"<b>★ VIP · {_esc(lg.bet or lg.title)}</b>\n{text}"
+    if priv and before and edit_message(priv, before, text, token=token) is not False:  # False: lo han borrado
+        return []
+    mid = priv and send_message(priv, text, silent=silent, token=token)
     return [(priv, mid)] if mid else []
 
 
