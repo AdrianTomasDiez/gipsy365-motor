@@ -1,4 +1,3 @@
-import itertools
 import logging
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -7,7 +6,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from sqlalchemy import select
 
 from bet321 import power
-from bet321.collectors import espn, espn_football, odds, oddspapi, rss
+from bet321.collectors import espn, espn_football, odds, rss
 from bet321.collectors.nba import sync_current
 from bet321.db import SessionLocal
 from bet321.models import Game, Injury
@@ -18,10 +17,6 @@ log = logging.getLogger(__name__)
 MADRID = ZoneInfo("Europe/Madrid")
 NBA = "basketball_nba"
 LEAGUE_SPORTS = {"nba": NBA} | {league: key for key, league in odds.FOOTBALL_LEAGUES.items()}
-# 1 petición por casa trae todos los partidos próximos: 2 por franja ≈ 210 de 250 al mes.
-# Bet365 (la que más usa el usuario) en todas; Betway y bwin se turnan la segunda.
-ODDSPAPI_ALWAYS = "bet365.es"
-ODDSPAPI_TURNS = itertools.cycle(["betway.es", "bwin.es"])
 CLUSTER_GAP = timedelta(minutes=60)
 LEAD = timedelta(minutes=45)  # antes del inicio: alineaciones y bajas ya publicadas
 
@@ -75,7 +70,6 @@ def _step(fn, *args) -> None:
 
 @power.busy
 def refresh_slot(sports: set[str]) -> None:
-    _step(oddspapi.run_scheduled, [ODDSPAPI_ALWAYS, next(ODDSPAPI_TURNS)])
     for sport in sorted(sports):
         _step(odds.run_scheduled, sport)
     _step(_winamax, True)

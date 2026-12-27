@@ -30,7 +30,7 @@ MIN_PRUDENT_EV = 0.04  # +4 % desde el 01/12 (antes +2 %): pasan menos y queda s
 # si las estadísticas superan por mucho a la probabilidad justa del mercado (consenso sin margen), el mercado
 # suele saber algo (bajas, descansos): en equipos se descarta; en props se avisa como razón en contra
 # 03/12, con 53 picks: CLV −3 % en Winamax, Betway y Bet365 y +5 % en LeoVegas: más ventaja donde perdemos al cierre
-BOOK_MIN_EV = {"LeoVegas": 0.03, "Winamax": 0.05, "Betway": 0.05, "Bet365": 0.05}
+BOOK_MIN_EV = {"LeoVegas": 0.03, "Winamax": 0.05}
 # 07/12, simulación con 28.305 casos (56 partidos, cuotas 3 h y 10 h antes): la regla de ventaja perdía un 10 %; la
 # ventaja del modelo no ordenaba nada y en cuotas de 2,50-3,00 se perdía un 27 %. Lo que ganó (+13 %, en las dos
 # mitades de la semana y a las dos horas): racha sólida pero no perfecta (4 de 5 y 14 de 20), cuota 1,50-2,30 y solo

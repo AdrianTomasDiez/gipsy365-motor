@@ -54,7 +54,7 @@ def test_walk_forward_excludes_future_games_and_computes_strict_clv(mem_session,
     # Cuotas en día 10: apertura 3h antes (2 casas españolas + Pinnacle), cierre 15m antes
     t_open = target_start - timedelta(hours=3)
     t_close = target_start - timedelta(minutes=15)
-    for bk, over, under in (("Winamax", 1.90, 1.85), ("Bet365", 1.88, 1.88), ("Pinnacle", 1.72, 2.12)):
+    for bk, over, under in (("Winamax", 1.90, 1.85), ("Kirolbet", 1.88, 1.88), ("Pinnacle", 1.72, 2.12)):
         mem_session.add(Odds(game_id=11, market="player_points", player_id=1, line=20.5, side="over",
                              bookmaker=bk, price=over, fetched_at=t_open))
         mem_session.add(Odds(game_id=11, market="player_points", player_id=1, line=20.5, side="under",

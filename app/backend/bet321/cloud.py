@@ -6,10 +6,10 @@ En cada pasada:
   (semana y mes) y limpieza del foro de fútbol;
 - el resumen de cada jornada en #historial en cuanto acaba (1 h después de su último partido);
 - en cuanto debería haber acabado el partido de algún pick pendiente: sus resultados (ESPN) y liquidar;
-- si un grupo de partidos empieza en la próxima hora: actualización completa de cuotas (OddsPapi, The Odds API,
-  Winamax) y bajas;
+- si un grupo de partidos empieza en la próxima hora: actualización completa de cuotas (The Odds API y las casas
+  gratis) y bajas;
 - si no: Winamax, LeoVegas, Paf, Kirolbet, DAZN Bet y bajas, que son gratis, para ver antes los cambios de cuota;
-- siempre: confirmar con OddsPapi los picks de sus casas si su descarga es vieja, retirar (tachar) los picks que han perdido valor, picks nuevos, las ✅ que guardó el Worker de Cloudflare y el panel de balance de cada persona.
+- siempre: retirar (tachar) los picks que han perdido valor, picks nuevos, las ✅ que guardó el Worker de Cloudflare y el panel de balance de cada persona.
 Las marcas "cloud:..." en alerts_sent evitan repetir una tarea si GitHub lanza dos pasadas seguidas.
 """
 
@@ -36,22 +36,6 @@ BEFORE = timedelta(hours=2)  # si hoy se juega por la tarde, esas dos cosas se h
 MORNING = time(5, 0)  # hora de Madrid: el fútbol de ayer ya acabó; antes del primer resumen diario de la semana
 AHEAD = timedelta(minutes=5)  # se actualiza en una pasada de los 5 min antes de la franja (una sola: cloud:slot)
 LATE = timedelta(minutes=15)  # o en la primera después, si GitHub se retrasó
-ODDSPAPI_TURNS = ["betway.es", "bwin.es"]  # se turnan la segunda casa de OddsPapi (Bet365 va siempre)
-# casas de prueba (solo referencia): 1 petición al día rotando para ver en cuál salen más picks antes de abrir cuenta
-ODDSPAPI_TRIAL = ["888sport.es", "codere.es", "pokerstars.es"]
-# prueba del usuario (07-09/12): sin Bet365, 2 casas por franja rotando entre estas 5 (mismo gasto)
-ODDSPAPI_TEST = ["betway.es", "bwin.es", "888sport.es", "codere.es", "pokerstars.es"]
-ODDSPAPI_TEST_UNTIL = datetime(2026, 12, 10).date()
-
-
-def _oddspapi_books(day, slots: int, trial_done: bool) -> list[str]:
-    """Casas de OddsPapi para una franja; slots = franjas ya hechas (para turnarlas)."""
-    if day < ODDSPAPI_TEST_UNTIL:
-        return [ODDSPAPI_TEST[(2 * slots + i) % len(ODDSPAPI_TEST)] for i in range(2)]
-    books = ["bet365.es", ODDSPAPI_TURNS[slots % 2]]
-    if not trial_done:
-        books.append(ODDSPAPI_TRIAL[day.toordinal() % len(ODDSPAPI_TRIAL)])
-    return books
 
 
 # conexiones cortas: Neon corta una conexión que se queda abierta sin hacer nada mientras se sincroniza (1/12)
@@ -155,18 +139,6 @@ def prune_odds(now: datetime) -> int:
         with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
             c.exec_driver_sql("VACUUM")  # que el archivo encoja de verdad
     return n
-
-
-def report_status() -> bool:
-    """Pasa al Worker las peticiones de OddsPAPI del mes para su panel de estado (GET /account no gasta cuota)."""
-    from bet321.collectors import oddspapi
-
-    try:
-        used, limit = oddspapi.account()
-    except Exception:  # sin el dato, el panel sigue enseñando la pasada
-        log.exception("OddsPapi account failed")
-        return False
-    return worker.status({"used": used, "limit": limit})
 
 
 def morning(now: datetime) -> None:
@@ -309,13 +281,6 @@ def tick(now: datetime | None = None) -> list[str]:
            and not _done(f"cloud:slot:{at.isoformat()}")]  # fmt: skip
     if due:
         sports = set().union(*(sp for _, sp in due))
-        with SessionLocal() as s:
-            slots = s.scalar(select(func.count()).select_from(AlertSent).where(AlertSent.key.like("cloud:slot:%")))
-        trial_key = f"cloud:trial:{madrid.date()}"
-        books = _oddspapi_books(madrid.date(), slots, _done(trial_key))
-        if any(b in ODDSPAPI_TRIAL for b in books):
-            _mark(trial_key)
-        sch._step(sch.oddspapi.run_scheduled, books)
         for sport in sorted(sports):
             sch._step(sch.odds.run_scheduled, sport)
         for at, _ in due:
@@ -339,7 +304,7 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(x_replies.send_out)  # y si es baja alguien que ya tuiteamos, se dice en X citando el tuit
     sch._step(x_answers.send)  # otra vez, por si ha mandado un tuit mientras tanto
     sch._step(x_replies.send_guide)  # 📋 y la guía diaria para responder en X
-    sch._step(alerts.safe_send_alerts)  # picks nuevos en cada pasada (los de Bet365, Betway o bwin, confirmados con OddsPapi)
+    sch._step(alerts.safe_send_alerts)  # picks nuevos en cada pasada
     sch._step(buffer.publish, now)  # tuits con Buffer: resumen, picks y cómo acaban los de la tarde (sin BUFFER_API_KEY, nada)
     sch._step(buffer.week_report, now)  # los lunes, cómo fue la semana en X
     sch._step(tg_channel.publish, now)  # Telegram gratis: a las 10:00 los resultados de ayer y a las 14:00 el pick del día
@@ -360,7 +325,6 @@ def tick(now: datetime | None = None) -> list[str]:
     sch._step(images.fill_football_photos)  # fotos de futbolistas para la web, 12 por pasada
     sch._step(combos.settle, now)  # combinadas publicadas: ✅/❌ y balance de las fun bets
     sch._step(alerts.clean_channels, now)  # fuera de los canales los avisos de partidos ya empezados y lo viejo
-    sch._step(report_status)  # el panel de estado del Worker enseña las peticiones de OddsPAPI que quedan
     return did + ["Winamax", "LeoVegas y Paf", "bajas", "picks", "✅", "limpieza"]
 
 

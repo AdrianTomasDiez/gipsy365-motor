@@ -46,31 +46,31 @@ def data(session):
             for book, sides in prices.items() for side, price in sides.items()
         )
 
-    odds(nba, "h2h", {"Bet365": {"home": 1.50, "away": 2.60}}, at=OLD)  # foto vieja, se ignora
-    # línea que Bet365 ya no ofrece en su última descarga de totals: no debe aparecer
-    odds(nba, "totals", {"Bet365": {"over": 3.00, "under": 3.00}}, line=230.5, at=OLD)
+    odds(nba, "h2h", {"Kirolbet": {"home": 1.50, "away": 2.60}}, at=OLD)  # foto vieja, se ignora
+    # línea que Kirolbet ya no ofrece en su última descarga de totals: no debe aparecer
+    odds(nba, "totals", {"Kirolbet": {"over": 3.00, "under": 3.00}}, line=230.5, at=OLD)
     # las casas internacionales (Pinnacle, Winamax (FR)) solo cuentan para la cuota justa: nunca se muestran
-    odds(nba, "h2h", {"Bet365": {"home": 1.60, "away": 2.40}, "Winamax": {"home": 1.55, "away": 2.50},
-                      "Betway": {"home": 1.62, "away": 2.35}, "Pinnacle": {"home": 1.70, "away": 2.30}})
+    odds(nba, "h2h", {"Kirolbet": {"home": 1.60, "away": 2.40}, "Winamax": {"home": 1.55, "away": 2.50},
+                      "Paf": {"home": 1.62, "away": 2.35}, "Pinnacle": {"home": 1.70, "away": 2.30}})
     # hándicap visitante solo en casas internacionales: el lado sale sin mejor cuota
-    odds(nba, "spreads", {"Bet365": {"home": 1.91}, "Pinnacle": {"home": 1.90, "away": 1.95},
+    odds(nba, "spreads", {"Kirolbet": {"home": 1.91}, "Pinnacle": {"home": 1.90, "away": 1.95},
                           "Winamax (FR)": {"home": 1.92, "away": 1.88}}, line=-4.5)
-    # arbitraje: más a 2.10 en Bet365 y menos a 2.05 en Winamax (con Winamax (FR) a 2.30 sería mayor)
-    odds(nba, "totals", {"Bet365": {"over": 2.10, "under": 1.70}, "Winamax": {"over": 1.80, "under": 2.05},
-                         "Betway": {"over": 1.90, "under": 1.90}, "Winamax (FR)": {"over": 2.30, "under": 1.60}},
+    # arbitraje: más a 2.10 en Kirolbet y menos a 2.05 en Winamax (con Winamax (FR) a 2.30 sería mayor)
+    odds(nba, "totals", {"Kirolbet": {"over": 2.10, "under": 1.70}, "Winamax": {"over": 1.80, "under": 2.05},
+                         "Paf": {"over": 1.90, "under": 1.90}, "Winamax (FR)": {"over": 2.30, "under": 1.60}},
          line=220.5)
-    odds(nba, "player_threes", {"Bet365": {"over": 1.85, "under": 1.95}, "Winamax": {"over": 1.80, "under": 2.00},
-                                "Betway": {"over": 1.90, "under": 1.90}, "Pinnacle": {"over": 2.10, "under": 1.75}},
+    odds(nba, "player_threes", {"Kirolbet": {"over": 1.85, "under": 1.95}, "Winamax": {"over": 1.80, "under": 2.00},
+                                "Paf": {"over": 1.90, "under": 1.90}, "Pinnacle": {"over": 2.10, "under": 1.75}},
          line=2.5, player=maxey)
-    odds(nba, "player_threes", {"Bet365": {"over": 2.60, "under": 1.45}}, line=3.5, player=maxey)
-    odds(football, "h2h", {"Bet365": {"home": 2.00, "draw": 3.50, "away": 3.80},
+    odds(nba, "player_threes", {"Kirolbet": {"over": 2.60, "under": 1.45}}, line=3.5, player=maxey)
+    odds(football, "h2h", {"Kirolbet": {"home": 2.00, "draw": 3.50, "away": 3.80},
                            "Winamax": {"home": 2.10, "draw": 3.40, "away": 3.60},
-                           "Betway": {"home": 2.05, "away": 3.70},  # sin empate: no cuenta para la justa
+                           "Paf": {"home": 2.05, "away": 3.70},  # sin empate: no cuenta para la justa
                            "Pinnacle": {"home": 2.20, "draw": 3.60, "away": 3.90}})
     odds(live, "h2h", {"Pinnacle": {"home": 2.00, "away": 1.90}})  # solo internacional: sin mejor cuota
     # partidos fuera de la ventana con valor y arbitraje evidentes: no deben salir
     for g in (past, final):
-        odds(g, "h2h", {"Bet365": {"home": 3.0, "away": 3.0}, "Winamax": {"home": 1.5, "away": 2.5}})
+        odds(g, "h2h", {"Kirolbet": {"home": 3.0, "away": 3.0}, "Winamax": {"home": 1.5, "away": 2.5}})
     session.commit()
     return {"nba": nba.id, "football": football.id, "live": live.id, "far": far.id, "past": past.id,
             "final": final.id, "maxey": maxey.id, "free_agent": free_agent.id}
@@ -93,19 +93,19 @@ def test_game_odds_comparator(client, data):
     assert h2h["arbitrage"] is None
     home, away = h2h["sides"]
     assert (home["side"], home["label"], away["label"]) == ("home", "Philadelphia 76ers", "Boston Celtics")
-    # solo la última foto (Bet365 a 1.60, no a 1.50) y solo casas españolas (sin Pinnacle a 1.70)
-    assert {p["bookmaker"]: p["price"] for p in home["prices"]} == {"Bet365": 1.60, "Winamax": 1.55, "Betway": 1.62}
+    # solo la última foto (Kirolbet a 1.60, no a 1.50) y solo casas españolas (sin Pinnacle a 1.70)
+    assert {p["bookmaker"]: p["price"] for p in home["prices"]} == {"Kirolbet": 1.60, "Winamax": 1.55, "Paf": 1.62}
     assert [p["price"] for p in home["prices"]] == [1.62, 1.60, 1.55]
     fair = _mean_devig([{"home": 1.60, "away": 2.40}, {"home": 1.55, "away": 2.50}, {"home": 1.62, "away": 2.35},
                         {"home": 1.70, "away": 2.30}], "home")
     assert home["fair_prob"] == pytest.approx(fair)
     assert home["fair_price"] == pytest.approx(1 / fair)
-    assert home["best"] == {"bookmaker": "Betway", "price": 1.62, "ev": pytest.approx(fair * 1.62 - 1)}
+    assert home["best"] == {"bookmaker": "Paf", "price": 1.62, "ev": pytest.approx(fair * 1.62 - 1)}
 
     spreads = body["markets"][1]
     assert spreads["n_books"] == 2 and spreads["arbitrage"] is None
     sp_home, sp_away = spreads["sides"]
-    assert (sp_home["label"], sp_home["best"]["bookmaker"], len(sp_home["prices"])) == ("PHI -4.5", "Bet365", 1)
+    assert (sp_home["label"], sp_home["best"]["bookmaker"], len(sp_home["prices"])) == ("PHI -4.5", "Kirolbet", 1)
     assert (sp_away["label"], sp_away["best"], sp_away["prices"]) == ("BOS +4.5", None, [])
     assert sp_away["fair_price"] == pytest.approx(1 / _mean_devig(
         [{"home": 1.90, "away": 1.95}, {"home": 1.92, "away": 1.88}], "away"))
@@ -115,7 +115,7 @@ def test_game_odds_comparator(client, data):
     arb = totals["arbitrage"]
     assert arb["profit"] == pytest.approx(1 / (1 / 2.10 + 1 / 2.05) - 1)
     assert [(leg["side"], leg["bookmaker"], leg["price"]) for leg in arb["legs"]] == [
-        ("over", "Bet365", 2.10), ("under", "Winamax", 2.05)]
+        ("over", "Kirolbet", 2.10), ("under", "Winamax", 2.05)]
     assert sum(leg["stake_pct"] for leg in arb["legs"]) == pytest.approx(1)
 
     single_book = body["markets"][4]
@@ -126,7 +126,7 @@ def test_game_odds_comparator(client, data):
 
 def test_football_three_way(client, data):
     h2h, = client.get(f"/api/games/{data['football']}/odds").json()["markets"]
-    assert h2h["n_books"] == 3  # Bet365, Winamax y Pinnacle tienen los tres lados
+    assert h2h["n_books"] == 3  # Kirolbet, Winamax y Pinnacle tienen los tres lados
     assert [(s["side"], s["label"]) for s in h2h["sides"]] == [
         ("home", "Real Madrid"), ("draw", "Empate"), ("away", "FC Barcelona")]
     assert sum(s["fair_prob"] for s in h2h["sides"]) == pytest.approx(1)
@@ -138,11 +138,11 @@ def test_game_odds_all_books(client, data):
     markets = client.get(f"/api/games/{data['nba']}/odds", params={"all_books": True}).json()["markets"]
     h2h, spreads, totals = markets[:3]
     # todas las casas en prices, pero best y el arbitraje siguen siendo solo de casas españolas
-    assert [p["bookmaker"] for p in h2h["sides"][0]["prices"]] == ["Pinnacle", "Betway", "Bet365", "Winamax"]
-    assert h2h["sides"][0]["best"]["bookmaker"] == "Betway"
+    assert [p["bookmaker"] for p in h2h["sides"][0]["prices"]] == ["Pinnacle", "Paf", "Kirolbet", "Winamax"]
+    assert h2h["sides"][0]["best"]["bookmaker"] == "Paf"
     assert [p["bookmaker"] for p in spreads["sides"][1]["prices"]] == ["Pinnacle", "Winamax (FR)"]
     assert spreads["sides"][1]["best"] is None
-    assert [leg["bookmaker"] for leg in totals["arbitrage"]["legs"]] == ["Bet365", "Winamax"]
+    assert [leg["bookmaker"] for leg in totals["arbitrage"]["legs"]] == ["Kirolbet", "Winamax"]
 
 
 def test_game_without_odds_and_404(client, data):
@@ -179,15 +179,15 @@ def test_arbitrage_endpoint(client, data):
 
 
 def test_stale_books_are_not_compared(client, data, session):
-    # Bet365 descargado 30 min antes con la línea en otro sitio: mezclado con Winamax daría una surebet falsa
-    for book, (over, under), at in (("Bet365", (2.30, 1.60), NEW - timedelta(minutes=30)),
+    # Kirolbet descargado 30 min antes con la línea en otro sitio: mezclado con Winamax daría una surebet falsa
+    for book, (over, under), at in (("Kirolbet", (2.30, 1.60), NEW - timedelta(minutes=30)),
                                     ("Winamax", (1.60, 2.30), NEW)):
         session.add_all(Odds(game_id=data["football"], market="totals", line=2.5, side=side, bookmaker=book,
                              price=price, fetched_at=at) for side, price in (("over", over), ("under", under)))
     session.commit()
     assert client.get("/api/arbitrage", params={"sport": "football"}).json() == []
     bets = client.get("/api/value-bets", params={"min_ev": -1, "sport": "football"}).json()
-    assert not [b for b in bets if b["market"] == "totals" and b["bookmaker"] == "Bet365"]
+    assert not [b for b in bets if b["market"] == "totals" and b["bookmaker"] == "Kirolbet"]
 
 
 def test_player_props(client, data):
@@ -198,7 +198,7 @@ def test_player_props(client, data):
     assert body["props"] == [{
         "stat": "fg3m", "market": "player_threes", "line": 2.5, "n_books": 4,
         "fair_prob_over": pytest.approx(_mean_devig(pairs, "over")),
-        "best_over": {"bookmaker": "Betway", "price": 1.90},  # no Pinnacle a 2.10
+        "best_over": {"bookmaker": "Paf", "price": 1.90},  # no Pinnacle a 2.10
         "best_under": {"bookmaker": "Winamax", "price": 2.00},
     }]
     assert client.get(f"/api/players/{data['free_agent']}/props").json() == {"game_id": None, "props": []}
@@ -210,10 +210,10 @@ def test_games_list(client, data):
     assert [g["id"] for g in games] == [data["live"], data["nba"], data["football"]]
     nba = games[1]
     assert nba["odds_count"] == 31  # 8 h2h + 5 spreads + 8 totals + 10 props, sin la foto vieja
-    assert nba["best_h2h"] == {"home": {"bookmaker": "Betway", "price": 1.62},  # no Pinnacle a 1.70
+    assert nba["best_h2h"] == {"home": {"bookmaker": "Paf", "price": 1.62},  # no Pinnacle a 1.70
                                "away": {"bookmaker": "Winamax", "price": 2.50}}
     assert games[0]["best_h2h"] is None and games[0]["odds_count"] == 2  # solo Pinnacle
-    assert games[2]["best_h2h"]["draw"] == {"bookmaker": "Bet365", "price": 3.50}
+    assert games[2]["best_h2h"]["draw"] == {"bookmaker": "Kirolbet", "price": 3.50}
 
     week = client.get("/api/games", params={"sport": "nba", "days": 7}).json()
     assert [g["id"] for g in week] == [data["live"], data["nba"], data["far"]]
@@ -230,7 +230,7 @@ def test_football_player_props_use_football_stats(client, session):
              away_team_id=bar.id, status="scheduled")
     session.add_all([vini, g])
     session.flush()
-    session.add_all(Odds(game_id=g.id, market=m, player_id=vini.id, line=0.5, side=side, bookmaker="Bet365",
+    session.add_all(Odds(game_id=g.id, market=m, player_id=vini.id, line=0.5, side=side, bookmaker="Kirolbet",
                          price=2.0, fetched_at=NEW)
                     for m in ("player_assists", "player_cards", "player_threes") for side in ("over", "under"))
     session.commit()
@@ -251,14 +251,14 @@ def test_player_props_tie_picks_the_main_line(client, session):
     session.add_all([p, g])
     session.flush()
     session.add_all(Odds(game_id=g.id, market="player_goals", player_id=p.id, line=line, side="over",
-                         bookmaker="Betway", price=price, fetched_at=NEW) for line, price in ((2.5, 7.0), (1.5, 2.75)))
+                         bookmaker="Paf", price=price, fetched_at=NEW) for line, price in ((2.5, 7.0), (1.5, 2.75)))
     session.commit()
     assert [x["line"] for x in client.get(f"/api/players/{p.id}/props").json()["props"]] == [1.5]
 
 
 def test_2up_uses_the_1x2_fair_price_and_never_arbitrage(client, data, session):
-    # 2Up de bwin: sin consenso propio; la cuota justa sale del 1X2 del mismo partido (Bet365, Winamax, Pinnacle)
-    session.add_all(Odds(game_id=data["football"], market="h2h_2up", line=None, side=side, bookmaker="bwin",
+    # 2Up de bwin: sin consenso propio; la cuota justa sale del 1X2 del mismo partido (Kirolbet, Winamax, Pinnacle)
+    session.add_all(Odds(game_id=data["football"], market="h2h_2up", line=None, side=side, bookmaker="LeoVegas",
                          price=price, fetched_at=NEW) for side, price in (("home", 2.60), ("draw", 3.30), ("away", 9.0)))
     session.commit()
     markets = client.get(f"/api/games/{data['football']}/odds").json()["markets"]
@@ -269,12 +269,12 @@ def test_2up_uses_the_1x2_fair_price_and_never_arbitrage(client, data, session):
     assert {s["side"]: s["fair_prob"] for s in two_up["sides"]} == h2h_fair
     bets = client.get("/api/value-bets", params={"min_ev": 0, "sport": "football"}).json()
     home = next(b for b in bets if b["market"] == "h2h_2up" and b["side"] == "home")
-    assert home["bookmaker"] == "bwin" and home["ev"] == pytest.approx(h2h_fair["home"] * 2.60 - 1)
+    assert home["bookmaker"] == "LeoVegas" and home["ev"] == pytest.approx(h2h_fair["home"] * 2.60 - 1)
     assert not [a for a in client.get("/api/arbitrage").json() if a["market"] == "h2h_2up"]
 
 
 def test_2up_without_a_fresh_1x2_has_no_fair_price(client, data, session):
-    session.add_all(Odds(game_id=data["football"], market="h2h_2up", line=None, side=side, bookmaker="bwin",
+    session.add_all(Odds(game_id=data["football"], market="h2h_2up", line=None, side=side, bookmaker="LeoVegas",
                          price=2.6, fetched_at=NEW + timedelta(minutes=30)) for side in ("home", "draw", "away"))
     session.commit()
     two_up = client.get(f"/api/games/{data['football']}/odds").json()["markets"][1]

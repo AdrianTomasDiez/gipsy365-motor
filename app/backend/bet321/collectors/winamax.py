@@ -14,9 +14,9 @@ import httpx
 from sqlalchemy import select
 
 from bet321.collectors.odds import _name_key, store_odds_snapshot
-from bet321.collectors.oddspapi import same_team
+from bet321.collectors.names import same_team
 from bet321.db import Base, SessionLocal, engine
-from bet321.models import Game, Odds, Player, Team
+from bet321.models import Game, Player, Team
 from bet321.players_api import _fold
 
 log = logging.getLogger(__name__)
@@ -154,7 +154,7 @@ def upcoming(states: list[dict], now: datetime) -> dict[int, dict]:
 
 
 def link(s, matches: dict[int, dict]) -> dict[int, Game]:
-    """matchId -> Game existente con los mismos equipos a ±12 h (como en OddsPapi)."""
+    """matchId -> Game existente con los mismos equipos a ±12 h."""
     teams = {t.id: t.name for t in s.scalars(select(Team))}
     linked = {}
     for m in matches.values():

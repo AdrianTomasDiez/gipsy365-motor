@@ -1,4 +1,3 @@
-import itertools
 from datetime import date, datetime, time, timedelta
 
 from bet321 import scheduler
@@ -52,38 +51,23 @@ def test_merge_close_keeps_the_earlier_slot():
 def test_refresh_slot_continues_when_a_source_fails(monkeypatch):
     calls = []
 
-    def boom(books):
-        calls.append("oddspapi")
+    def boom(sport):
+        calls.append(sport)
         raise RuntimeError("down")
 
-    monkeypatch.setattr(scheduler.oddspapi, "run_scheduled", boom)
-    monkeypatch.setattr(scheduler.odds, "run_scheduled", lambda sport: calls.append(sport))
+    monkeypatch.setattr(scheduler.odds, "run_scheduled", boom)
     monkeypatch.setattr(scheduler, "_winamax", lambda full: calls.append(f"winamax {full}"))
     monkeypatch.setattr(scheduler.espn, "sync_injuries", lambda: calls.append("injuries"))
     monkeypatch.setattr(scheduler.rss, "sync_news", lambda: calls.append("news"))
     monkeypatch.setattr(scheduler, "safe_send_alerts", lambda: calls.append("alerts"))
     scheduler.refresh_slot({UCL, NBA})
-    assert calls == ["oddspapi", NBA, UCL, "winamax True", "injuries", "news", "alerts"]
+    assert calls == [NBA, UCL, "winamax True", "injuries", "news", "alerts"]
 
 
 def test_cluster_is_measured_from_its_first_kickoff():
     day = date(2026, 11, 29)
     slots = plan_slots([(NBA, at(day, h)) for h in ("21:00", "21:30", "22:00", "23:00")], day)
     assert times(slots) == ["10:05", "20:15", "22:15"]
-
-
-def test_bet365_always_and_betway_bwin_take_turns(monkeypatch):
-    calls = []
-    monkeypatch.setattr(scheduler.oddspapi, "run_scheduled", calls.append)
-    monkeypatch.setattr(scheduler.odds, "run_scheduled", lambda sport: None)
-    monkeypatch.setattr(scheduler, "_winamax", lambda full: None)
-    monkeypatch.setattr(scheduler.espn, "sync_injuries", lambda: None)
-    monkeypatch.setattr(scheduler.rss, "sync_news", lambda: None)
-    monkeypatch.setattr(scheduler, "safe_send_alerts", lambda: None)
-    monkeypatch.setattr(scheduler, "ODDSPAPI_TURNS", itertools.cycle(["betway.es", "bwin.es"]))
-    for _ in range(3):
-        scheduler.refresh_slot(set())
-    assert calls == [["bet365.es", "betway.es"], ["bet365.es", "bwin.es"], ["bet365.es", "betway.es"]]
 
 
 def test_new_injury_rereads_winamax_at_most_every_30_min(monkeypatch):

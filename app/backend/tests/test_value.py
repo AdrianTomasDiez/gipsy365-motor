@@ -72,28 +72,28 @@ def test_poisson_over():
 
 
 def test_analyze_group():
-    books = {"Bet365": {"over": 2.10, "under": 1.70}, "Winamax": {"over": 1.80, "under": 2.05}}
+    books = {"Kirolbet": {"over": 2.10, "under": 1.70}, "Winamax": {"over": 1.80, "under": 2.05}}
     group = analyze_group("totals", books, {"over": "Más de 2.5", "under": "Menos de 2.5"})
     assert group["n_books"] == 2
     over, under = group["sides"]
-    assert over["best"]["bookmaker"] == "Bet365"
-    assert [p["bookmaker"] for p in over["prices"]] == ["Bet365", "Winamax"]
+    assert over["best"]["bookmaker"] == "Kirolbet"
+    assert [p["bookmaker"] for p in over["prices"]] == ["Kirolbet", "Winamax"]
     assert over["fair_price"] == pytest.approx(1 / over["fair_prob"])
     assert over["best"]["ev"] == pytest.approx(over["fair_prob"] * 2.10 - 1)
-    assert [leg["bookmaker"] for leg in group["arbitrage"]["legs"]] == ["Bet365", "Winamax"]
+    assert [leg["bookmaker"] for leg in group["arbitrage"]["legs"]] == ["Kirolbet", "Winamax"]
 
-    single = analyze_group("totals", {"Bet365": books["Bet365"]}, {"over": "", "under": ""})
+    single = analyze_group("totals", {"Kirolbet": books["Kirolbet"]}, {"over": "", "under": ""})
     assert single["sides"][0]["fair_prob"] is None
     assert single["sides"][0]["best"]["ev"] is None
 
 
 def test_analyze_group_spanish_books_only():
-    books = {"Bet365": {"over": 2.10}, "Pinnacle": {"over": 2.30, "under": 2.20},
+    books = {"Kirolbet": {"over": 2.10}, "Pinnacle": {"over": 2.30, "under": 2.20},
              "Winamax (FR)": {"over": 1.90, "under": 1.95}}
     group = analyze_group("totals", books, {"over": "o", "under": "u"}, SPANISH_BOOKS)
     assert group["n_books"] == 2  # la justa sale de Pinnacle y Winamax (FR)
     over, under = group["sides"]
-    assert [p["bookmaker"] for p in over["prices"]] == ["Bet365"] and over["best"]["price"] == 2.10
+    assert [p["bookmaker"] for p in over["prices"]] == ["Kirolbet"] and over["best"]["price"] == 2.10
     assert over["best"]["ev"] == pytest.approx(over["fair_prob"] * 2.10 - 1)
     assert (under["side"], under["best"], under["prices"]) == ("under", None, [])
     assert under["fair_price"] == pytest.approx(1 / under["fair_prob"])
@@ -102,7 +102,7 @@ def test_analyze_group_spanish_books_only():
 
     shown = analyze_group("totals", books, {"over": "o", "under": "u"}, SPANISH_BOOKS, show_all=True)
     assert [p["bookmaker"] for p in shown["sides"][1]["prices"]] == ["Pinnacle", "Winamax (FR)"]
-    assert shown["sides"][0]["best"]["bookmaker"] == "Bet365" and shown["sides"][1]["best"] is None
+    assert shown["sides"][0]["best"]["bookmaker"] == "Kirolbet" and shown["sides"][1]["best"] is None
     assert shown["arbitrage"] is None
 
 

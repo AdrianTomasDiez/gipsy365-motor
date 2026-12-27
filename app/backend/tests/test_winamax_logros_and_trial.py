@@ -1,15 +1,8 @@
-from datetime import UTC, datetime, timedelta
 
-from bet321.collectors.oddspapi import BOOKS
 from bet321.collectors.winamax import _match_football_player, _tokens, bet_rows
-from bet321 import cloud
 
 
-def test_oddspapi_has_trial_books_and_football_matching():
-    for slug, name in [("888sport.es", "888sport"), ("codere.es", "Codere"), ("pokerstars.es", "PokerStars")]:
-        assert BOOKS[slug] == name
-    assert set(cloud.ODDSPAPI_TRIAL) == {"888sport.es", "codere.es", "pokerstars.es"}
-
+def test_football_matching():
     roster = [
         (1, _tokens("Dani Ceballos")),
         (2, _tokens("Djené")),

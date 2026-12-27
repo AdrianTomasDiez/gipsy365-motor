@@ -34,8 +34,6 @@ jobs:
       MODE: ${{ inputs.mode }}  # por variable y no en el comando: nada de lo que llegue se ejecuta como shell
       COMBO: ${{ inputs.combo }}  # igual que MODE: por variable; bet321.combos lo valida
       ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
-      ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
-      MOVIODDS_KEYS: ${{ secrets.MOVIODDS_KEYS }}
       DISCORD_WEBHOOK_PICKS_NBA: ${{ secrets.DISCORD_WEBHOOK_PICKS_NBA }}
       DISCORD_WEBHOOK_HISTORY: ${{ secrets.DISCORD_WEBHOOK_HISTORY }}
       DISCORD_WEBHOOK_BALANCE: ${{ secrets.DISCORD_WEBHOOK_BALANCE }}

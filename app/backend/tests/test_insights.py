@@ -38,7 +38,7 @@ MARKET = {"market": "player_points", "player": {"id": 5, "name": "P"}, "line": 8
 
 
 def _side(price, side="over"):
-    best = {"bookmaker": "Bet365", "price": price}
+    best = {"bookmaker": "Kirolbet", "price": price}
     return {"side": side, "label": "Más de 8.5", "best": best, "sharp_prob": 0.6,
             "prices": [best, {"bookmaker": "Paf", "price": round(price - 0.05, 2)}]}
 
@@ -107,7 +107,7 @@ NAMES = {1: "Local", 2: "Visitante", 50: "Otro"}
 def test_team_pick_win_when_home_wins_and_away_loses():
     games = {1: _team_games([(2, 0)] * 18 + [(0, 1)] * 2), 2: _team_games([(0, 2)] * 17 + [(1, 0)] * 3, home=False)}
     market = {"market": "h2h", "player": None, "line": None}
-    side = {"side": "home", "label": "Local", "best": {"bookmaker": "Bet365", "price": 1.80}, "sharp_prob": 0.6}
+    side = {"side": "home", "label": "Local", "best": {"bookmaker": "Kirolbet", "price": 1.80}, "sharp_prob": 0.6}
     pick = picks.team_pick(FGAME, market, side, games, NAMES, NAMES, "2025-26")
     assert pick["title"] == "Local – Visitante" and pick["player"] is None and pick["edge"] > 0.08
     assert pick["insights"][0] == "Local ha ganado sus 10 últimos partidos."
@@ -126,7 +126,7 @@ def test_team_pick_win_when_home_wins_and_away_loses():
 def test_team_pick_totals_needs_both_teams():
     games = {1: _team_games([(3, 1)] * 20), 2: _team_games([(1, 0)] * 20, home=False)}  # 4 goles frente a 1
     market = {"market": "totals", "player": None, "line": 2.5}
-    side = {"side": "over", "label": "Más de 2.5", "best": {"bookmaker": "Bet365", "price": 1.90}}
+    side = {"side": "over", "label": "Más de 2.5", "best": {"bookmaker": "Kirolbet", "price": 1.90}}
     assert picks.team_pick(FGAME, market, side, games, NAMES, NAMES, "2025-26") is None
 
 
@@ -169,7 +169,7 @@ def test_nba_underdog_spread_and_market_guard():
     # el visitante pierde por poco (1-3 puntos) casi siempre; el local gana por poco
     games = {1: _team_games([(101, 99)] * 20), 2: _team_games([(100, 102)] * 20, home=False)}
     market = {"market": "spreads", "player": None, "line": -4.5}  # línea del local: visitante +4,5
-    side = {"side": "away", "label": "VIS +4.5", "best": {"bookmaker": "Betway", "price": 2.0}, "sharp_prob": 0.6}
+    side = {"side": "away", "label": "VIS +4.5", "best": {"bookmaker": "Paf", "price": 2.0}, "sharp_prob": 0.6}
     pick = picks.team_pick(nba, market, side, games, NAMES, NAMES, "2025-26")
     assert pick and pick["insights"][0] == "Visitante habría cubierto el +4,5 en sus 10 últimos partidos."
     assert pick["bet_line"] == -4.5 and pick["bet_side"] == "away"
@@ -183,7 +183,7 @@ def test_team_goals_pick_and_settlement():
     # el local marca 2 casi siempre en casa y el visitante encaja 2 casi siempre fuera
     games = {1: _team_games([(2, 0)] * 20), 2: _team_games([(0, 2)] * 20, home=False)}
     market = {"market": "team_totals_home", "player": None, "line": 1.5}
-    side = {"side": "over", "label": "LOC más de 1.5", "best": {"bookmaker": "Bet365", "price": 1.80}, "sharp_prob": 0.6}
+    side = {"side": "over", "label": "LOC más de 1.5", "best": {"bookmaker": "Kirolbet", "price": 1.80}, "sharp_prob": 0.6}
     pick = picks.team_pick(FGAME, market, side, games, NAMES, NAMES, "2025-26")
     assert pick["insights"][0] == "Local ha marcado más de 1,5 goles en sus 10 últimos partidos (2 de media)."
     assert any(s.startswith("Visitante ha encajado más de 1,5 goles") for s in pick["insights"])
@@ -196,7 +196,7 @@ def test_team_insight_cards_for_every_upcoming_game(monkeypatch):
     from types import SimpleNamespace
 
     game = {**FGAME, "start_time": (datetime.now(UTC) + timedelta(hours=5)).isoformat()}
-    side = lambda s, label, price: {"side": s, "label": label, "best": {"bookmaker": "Bet365", "price": price}, "prices": []}  # noqa: E731
+    side = lambda s, label, price: {"side": s, "label": label, "best": {"bookmaker": "Kirolbet", "price": price}, "prices": []}  # noqa: E731
     markets = [
         (game, {"market": "totals", "player": None, "line": 2.5, "sides": [side("over", "Más de 2.5", 1.9), side("under", "Menos de 2.5", 1.9)]}),
         (game, {"market": "totals", "player": None, "line": 3.5, "sides": [side("over", "Más de 3.5", 2.6), side("under", "Menos de 3.5", 1.5)]}),  # alternativa: fuera
@@ -286,9 +286,9 @@ def test_projection_moves_with_minutes_rival_and_absences():
 
 def test_projected_pick_needs_price_and_projection_on_the_same_side():
     a = {"market": "player_points", "market_prob": 0.52, "proj_prob": 0.6, "bookmaker": "Paf", "price": 1.9,
-         "books": [{"bookmaker": "Paf", "price": 1.9}, {"bookmaker": "Bet365", "price": 2.0}]}
+         "books": [{"bookmaker": "Paf", "price": 1.9}, {"bookmaker": "Kirolbet", "price": 2.0}]}
     p = picks._projected(a, 20)
-    assert (p["bookmaker"], p["price"], p["prob"]) == ("Bet365", 2.0, 0.6)  # la que más paga, no la más fresca
+    assert (p["bookmaker"], p["price"], p["prob"]) == ("Kirolbet", 2.0, 0.6)  # la que más paga, no la más fresca
     assert p["prudent_ev"] == pytest.approx(0.04) and p["score"] == pytest.approx(0.08)
     assert picks._projected(a | {"proj_prob": 0.5}, 20) is None  # la proyección va al otro lado
     assert picks._projected(a | {"market_prob": 0.49}, 20) is None  # no paga más que la cuota justa
@@ -296,12 +296,12 @@ def test_projected_pick_needs_price_and_projection_on_the_same_side():
 
 
 def test_secret_versions_compete_with_the_published_rule():
-    a = {"game": {"sport": "nba", "start_time": "2099-01-01T00:00:00+00:00"}, "market": "player_points", "side": "under", "price": 2.0, "bookmaker": "Bet365", "prob": 0.7,
+    a = {"game": {"sport": "nba", "start_time": "2099-01-01T00:00:00+00:00"}, "market": "player_points", "side": "under", "price": 2.0, "bookmaker": "Una lenta", "prob": 0.7,
          "rates": [("L5", 4, 5), ("L10", 6, 10), ("L20", 12, 20)], "now20": 0.6, "missing": 0.0, "market_prob": 0.5,
-         "proj_prob": 0.53, "books": [{"bookmaker": "Bet365", "price": 2.2}, {"bookmaker": "Paf", "price": 2.02}]}
+         "proj_prob": 0.53, "books": [{"bookmaker": "Una lenta", "price": 2.2}, {"bookmaker": "Paf", "price": 2.02}]}
     v = picks.versions(a, 20)
     assert set(v) == {"unidades", "clv"}  # 12 de 20: la publicada pide 14
-    assert (v["unidades"]["bookmaker"], v["clv"]["bookmaker"], v["clv"]["price"]) == ("Bet365", "Paf", 2.02)  # clv: casa rápida
+    assert (v["unidades"]["bookmaker"], v["clv"]["bookmaker"], v["clv"]["price"]) == ("Una lenta", "Paf", 2.02)  # clv: casa rápida
     streak = a | {"rates": [("L5", 4, 5), ("L20", 14, 20)], "now20": 0.7, "proj_prob": 0.56}
     assert set(picks.versions(streak, 20)) == {"publicada", "minutos", "bajas", "unidades", "clv"}
     assert set(picks.versions(streak | {"missing": 0.3}, 20)) == {"publicada", "minutos", "clv"}  # la de las bajas sigue en secreto

@@ -1,12 +1,9 @@
 """Mejoras del 03/12: Pinnacle como cuota justa, casas de cada minuto, mercados en pausa, cuotas viejas, unidades
 según el CLV y la página de salud."""
 
-from datetime import UTC, datetime, timedelta
 
 from bet321 import picks, tracking
 from bet321.analysis.value import analyze_group
-from bet321.models import Odds
-from bet321.notify import alerts
 from tests.test_tracking import _log, _setup
 
 
@@ -29,31 +26,6 @@ def test_prefer_fresh_book_if_it_pays_almost_the_same():
     assert picks.prefer_fresh(side)["best"]["bookmaker"] == "Winamax"
     side["prices"][1]["price"] = 1.90  # menos del 97 %: manda la mejor
     assert picks.prefer_fresh(side)["best"]["bookmaker"] == "Bet365"
-
-
-def test_stale_bwin_and_betway_are_not_sent(session):
-    _setup(session)
-    now = datetime(2026, 12, 3, 20, 0, tzinfo=UTC)
-    session.add(Odds(game_id=1, market="player_points", bookmaker="bwin", side="over", price=2.0,
-                     fetched_at=now - timedelta(minutes=30)))
-    session.add(Odds(game_id=1, market="player_points", bookmaker="Betway", side="over", price=2.0,
-                     fetched_at=now - timedelta(minutes=5)))
-    session.commit()
-    found = {"PICKS_NBA": [("a", 0.1, {"bookmaker": "bwin"}), ("b", 0.1, {"bookmaker": "Betway"}),
-                           ("c", 0.1, {"bookmaker": "Winamax"})]}
-    assert alerts._stale(session, found, now) == {"a"}
-
-
-def test_stale_bet365_pick_waits_but_value_alert_does_not(session):
-    # un pick de Bet365 que no se pudo reconfirmar no sale con la cuota vieja; el aviso de value lo filtra MoviOdds
-    _setup(session)
-    now = datetime(2026, 12, 3, 20, 0, tzinfo=UTC)
-    session.add(Odds(game_id=1, market="player_points", bookmaker="Bet365", side="over", price=2.0,
-                     fetched_at=now - timedelta(hours=3)))
-    session.commit()
-    found = {"PICKS_NBA": [("p", 0.1, {"bookmaker": "Bet365"})], "NBA_VALUE": [("v", 0.1, {"bookmaker": "Bet365"})]}
-    assert alerts._stale(session, found, now) == {"p"}
-    assert alerts._stale(session, found, now - timedelta(hours=2, minutes=55)) == set()  # recién bajada: sale
 
 
 def test_units_capped_and_halved_with_negative_clv(session, monkeypatch):

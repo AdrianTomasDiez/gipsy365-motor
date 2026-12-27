@@ -44,14 +44,14 @@ def _game(gid=1, sport="nba", league="nba"):
             "away": {"id": gid * 10 + 2, "name": "Miami Heat", "short_name": "MIA"}}
 
 
-def _bet(ev, book="Bet365", price=2.0, n=5, gid=1, sport="nba", side="home", player=None):
+def _bet(ev, book="Kirolbet", price=2.0, n=5, gid=1, sport="nba", side="home", player=None):
     return {"game": _game(gid, sport, "nba" if sport == "nba" else "laliga"),
             "market": "player_threes" if player else "h2h", "player": player, "line": 2.5 if player else None,
             "side": side, "label": "Boston Celtics", "bookmaker": book, "price": price,
             "fair_price": price / (1 + ev), "ev": ev, "n_books": n}
 
 
-def _arb(profit, books=("Bet365", "Winamax"), gid=1):
+def _arb(profit, books=("Kirolbet", "Winamax"), gid=1):
     return {"game": _game(gid), "market": "totals", "player": None, "line": 220.5, "profit": profit,
             "legs": [{"side": s, "label": lbl, "bookmaker": b, "price": 2.05, "stake_pct": 0.5}
                      for s, lbl, b in zip(("over", "under"), ("Más de 220.5", "Menos de 220.5"), books)]}
@@ -73,22 +73,22 @@ def test_selection_thresholds(feed):
         _bet(0.05, book="Pinnacle", side="away"),                  # casa sin licencia en España
         _bet(0.05, book="Winamax (FR)", side="draw"),              # nombre exacto: la francesa no cuenta
         _bet(0.049, side="draw"),                                  # por debajo del 5 %
-        _bet(0.05, book="Betway", n=4),                            # pocas casas
-        _bet(0.05, book="Bet365", price=10.5),                    # probabilidad ~10 %: muy poco probable
-        _bet(0.05, book="Betway", price=2.66, gid=7),              # justa 2.53 → 39.5 %: no llega al 40 %
-        _bet(0.05, book="Betway", price=2.55, gid=8),              # justa 2.43 → 41.2 %: sí
+        _bet(0.05, book="Paf", n=4),                            # pocas casas
+        _bet(0.05, book="Kirolbet", price=10.5),                    # probabilidad ~10 %: muy poco probable
+        _bet(0.05, book="Paf", price=2.66, gid=7),              # justa 2.53 → 39.5 %: no llega al 40 %
+        _bet(0.05, book="Paf", price=2.55, gid=8),              # justa 2.43 → 41.2 %: sí
         _bet(0.30, book="Winamax", gid=3),                         # error de cuota (≥ 25 %): ya no sale
-        _bet(0.25, book="Bet365", gid=4),                          # ni como value
-        _bet(0.40, book="Bet365", gid=5, price=11),                # error pero probabilidad < 40 %
-        _bet(0.40, book="Betway", gid=6, n=4),                     # error pero pocas casas
+        _bet(0.25, book="Kirolbet", gid=4),                          # ni como value
+        _bet(0.40, book="Kirolbet", gid=5, price=11),                # error pero probabilidad < 40 %
+        _bet(0.40, book="Paf", gid=6, n=4),                     # error pero pocas casas
         _bet(0.30, book="Pinnacle", gid=9),                        # error en una casa no española: no sirve
         _bet(0.30, book="Winamax (FR)", gid=10),
     ]  # fmt: skip
     # surebets: solo desde el 25 % (las de los superaumentos), y con las dos patas en casas españolas
-    feed["arbs"] = [_arb(0.25), _arb(0.30, ("Bet365", "Betfair Exchange"), 2), _arb(0.40, ("Matchbook", "Bet365"), 3),
-                    _arb(0.20, gid=4), _arb(0.30, ("Bet365", "Winamax (FR)"), 5), _arb(0.30, ("Pinnacle", "Betway"), 6)]
+    feed["arbs"] = [_arb(0.25), _arb(0.30, ("Kirolbet", "Betfair Exchange"), 2), _arb(0.40, ("Matchbook", "Kirolbet"), 3),
+                    _arb(0.20, gid=4), _arb(0.30, ("Kirolbet", "Winamax (FR)"), 5), _arb(0.30, ("Pinnacle", "Paf"), 6)]
     assert alerts.send_alerts(dry_run=True) == {
-        "NBA_VALUE": ["value:1:h2h:None:None:home:Bet365", "value:8:h2h:None:None:home:Betway"],
+        "NBA_VALUE": ["value:1:h2h:None:None:home:Kirolbet", "value:8:h2h:None:None:home:Paf"],
         "FOOTBALL_VALUE": ["value:2:h2h:None:None:home:Winamax"],
         "SUREBETS": ["surebet:1:totals:None:220.5"],
     }
@@ -107,7 +107,7 @@ def test_dedupe_and_failure(feed, posts, session):
     assert session.scalars(select(AlertSent)).all() == []  # Discord falló: se reintenta la próxima vez
 
     posts.status = 204
-    assert alerts.send_alerts() == {"NBA_VALUE": ["value:1:player_threes:7:2.5:home:Bet365"]}
+    assert alerts.send_alerts() == {"NBA_VALUE": ["value:1:player_threes:7:2.5:home:Kirolbet"]}
     assert session.scalar(select(AlertSent.channel)) == "NBA_VALUE"
     n = len(posts)
     assert alerts.send_alerts() == {} and len(posts) == n
@@ -195,12 +195,12 @@ def test_embeds():
     assert value["color"] == 0x22C55E and value["title"] == "💎 Apuesta de valor · Jayson Tatum"
     assert value["url"] == "http://localhost:5173/?view=games&game=1"
     assert value["footer"]["text"] == "+18 · La ludopatía es un riesgo del juego · juegoseguro.es"
-    assert value["description"].startswith("**+2,5 triples Jayson Tatum @ 2,00 (Bet365)**")
+    assert value["description"].startswith("**+2,5 triples Jayson Tatum @ 2,00 (Kirolbet)**")
     assert "52,5%" in value["description"] and "Ventaja: **+5,0%**" in value["description"]
     ts = int((NOW + timedelta(days=1)).timestamp())
     assert {f["name"]: f["value"] for f in value["fields"]} == {
         "Partido": "Boston Celtics – Miami Heat · NBA", "Inicio": f"<t:{ts}:f> (<t:{ts}:R>)",
-        "Mercado": "Triples de Jayson Tatum", "Selección": "Boston Celtics", "Casa": "Bet365",
+        "Mercado": "Triples de Jayson Tatum", "Selección": "Boston Celtics", "Casa": "Kirolbet",
         "Cuota": "2,00", "Cuota justa": "1,90", "Prob. casa": "50,0%", "Prob. consenso": "52,5%",
         "Ventaja (EV)": "+5,0%", "Casas": "5"}  # fmt: skip
 
@@ -213,13 +213,13 @@ def test_embeds():
     assert sure["footer"] == discord.FOOTER
     fields = {f["name"]: f["value"] for f in sure["fields"]}
     assert fields["Mercado"] == "Más/menos"
-    assert fields["Más de 220.5"] == "Bet365 @ 2.05\nApostar 50.00 €"
+    assert fields["Más de 220.5"] == "Kirolbet @ 2.05\nApostar 50.00 €"
     assert fields["Retorno garantizado (100 €)"] == "102.50 €"
 
 
 @pytest.fixture
 def real_odds(session):
-    """Bet365 paga 2.20 al local y las demás 2.00/2.00: valor (~7.8 %) y surebet con Winamax (~4.8 %), salvo en el
+    """Kirolbet paga 2.20 al local y las demás 2.00/2.00: valor (~7.8 %) y surebet con Winamax (~4.8 %), salvo en el
     empezado. Las internacionales solo entran en la cuota justa."""
     bos = Team(sport="nba", league="nba", name="Boston Celtics", short_name="BOS")
     mia = Team(sport="nba", league="nba", name="Miami Heat", short_name="MIA")
@@ -229,7 +229,7 @@ def real_odds(session):
                   status="scheduled") for delta in (timedelta(days=1), timedelta(hours=-1))]
     session.add_all(games)
     session.flush()
-    books = {"Bet365": (2.20, 1.80), **{b: (2.00, 2.00) for b in ("Winamax", "Pinnacle", "Unibet (NL)", "1xBet")}}
+    books = {"Kirolbet": (2.20, 1.80), **{b: (2.00, 2.00) for b in ("Winamax", "Pinnacle", "Unibet (NL)", "1xBet")}}
     session.add_all(Odds(game_id=g.id, market="h2h", side=side, bookmaker=book, price=price, fetched_at=NOW)
                     for g in games for book, prices in books.items() for side, price in zip(("home", "away"), prices))
     session.commit()
@@ -238,7 +238,7 @@ def real_odds(session):
 
 def test_real_feed_and_started_games_excluded(real_odds):
     assert alerts.send_alerts(dry_run=True) == {
-        "NBA_VALUE": [f"value:{real_odds}:h2h:None:None:home:Bet365"],
+        "NBA_VALUE": [f"value:{real_odds}:h2h:None:None:home:Kirolbet"],
     }  # la surebet del 4,8 % ya no llega al 25 %
 
 
@@ -269,7 +269,7 @@ def _picks(n, start=1):
         p["player"] = {**p["player"], "id": i}
         p["edge"] = 0.1 + i / 100
         p["bet_side"], p["bet_line"] = "over", 8.5
-        p["alternatives"] = [{"bookmaker": "Bet365", "price": 1.87}]
+        p["alternatives"] = [{"bookmaker": "Kirolbet", "price": 1.87}]
         out.append(p)
     return out
 
@@ -300,7 +300,7 @@ def test_picks_go_to_their_channel_with_card_stake_and_daily_limit(feed, posts, 
     assert "10 de sus últimos 10 partidos" in embed["description"]
     fields = {f["name"]: f["value"] for f in embed["fields"]}
     # Kelly 1/4 con la prob. encogida al mercado da 2,5 u; juega back-to-back: 2 u
-    assert fields["Stake recomendado"] == "**2 u**" and fields["También en"] == "1.87 en Bet365"  # solo unidades
+    assert fields["Stake recomendado"] == "**2 u**" and fields["También en"] == "1.87 en Kirolbet"  # solo unidades
     assert embed["description"].startswith("**+8,5 puntos Derik Queen @ 1,92 (Winamax) · 2 u**")  # para copiar
     logs = session.scalars(select(PickLog)).all()
     assert len(logs) == 5 and logs[0].units == 2.0 and logs[0].side == "over"  # los euros, al marcar cada uno
@@ -343,45 +343,6 @@ def test_forum_title_keeps_dots_in_names():
     pick = {"game": {}, "player": {"name": "Kelly Oubre Jr."}, "market": "player_points", "side": "over", "line": 13.5,
             "price": 2.6, "bookmaker": "LeoVegas", "units": 1.5}
     assert discord.pick_title(pick) == "+13,5 puntos Kelly Oubre Jr. · 2,60 LeoVegas · 1,5 u"
-
-
-def test_oddspapi_picks_are_confirmed_once_before_sending(feed, posts, session, monkeypatch):
-    from bet321.collectors import oddspapi
-
-    synced = []
-    monkeypatch.setenv("ODDSPAPI_KEY", "test")
-    monkeypatch.setattr(oddspapi, "account", lambda: (0, 250))
-    monkeypatch.setattr(oddspapi, "budget_ok", lambda *a: True)  # el ritmo del mes depende de la fecha: test aparte
-    monkeypatch.setattr(oddspapi, "sync_book", lambda slug: synced.append(slug) or {})
-    found = {"PICKS_NBA": [("pick:1:1", 0.1, {"bookmaker": "Winamax"}), ("pick:1:2", 0.1, {"bookmaker": "Winamax"})]}
-    assert alerts._confirm(session, found, set()) is False and synced == []  # Winamax: cada 15 min, no hace falta
-    found = {"PICKS_NBA": [(k, e, {"bookmaker": "Bet365"}) for k, e, _ in found["PICKS_NBA"]]}
-    assert alerts._confirm(session, found, set()) is True and synced == ["bet365.es"]  # una petición para los dos
-    seen = set(session.scalars(select(AlertSent.key)))
-    assert alerts._confirm(session, found, seen) is False and synced == ["bet365.es"]  # cada pick, una sola vez
-    assert posts == []  # confirmar no manda nada
-
-
-def test_bet365_moved_on_moviodds_is_not_sent(feed, posts, session, monkeypatch):
-    # bet365.es se bajó hace 1 h; MoviOdds dice que Bet365 movió el ganador y el prop de Tatum después: no salen
-    session.add_all([Team(id=1, sport="nba", league="nba", name="A", short_name="A"),
-                     Team(id=2, sport="nba", league="nba", name="B", short_name="B")])
-    session.flush()
-    session.add(Game(id=1, sport="nba", league="nba", start_time=NOW.replace(tzinfo=None), home_team_id=1, away_team_id=2, status="scheduled"))
-    session.flush()
-    session.add(Odds(game_id=1, market="h2h", side="home", bookmaker="Bet365", price=2.0,
-                     fetched_at=(NOW - timedelta(hours=1)).replace(tzinfo=None)))
-    session.commit()
-    feed["bets"] = [_bet(0.05), _bet(0.05, player={"id": 7, "name": "Jayson Tatum"}), _bet(0.05, book="Winamax", gid=2)]
-    ts = lambda h: (NOW - timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%S.123456789Z")
-    quotes = [{"group_name": "Game", "line": "To Win", "ts": ts(0.5)}, {"group_name": "Threes Made", "line": "Jayson Tatum", "ts": ts(0.2)}]
-    match = {"home": "BOS Celtics", "away": "MIA Heat", "kickoff_utc": ts(-24), "quotes": quotes}
-    monkeypatch.setattr(alerts.moviodds, "snapshot", lambda: [match])
-    monkeypatch.setattr(alerts, "_confirm", lambda *a, **k: False)
-    assert alerts.send_alerts() == {"NBA_VALUE": ["value:2:h2h:None:None:home:Winamax"]}  # los dos de Bet365, movidos
-
-    quotes[0]["ts"] = ts(2)  # el ganador no se ha movido desde nuestra descarga: ya sale; el prop de Tatum, no
-    assert alerts.send_alerts() == {"NBA_VALUE": ["value:1:h2h:None:None:home:Bet365"]}
 
 
 def test_books_report_down_and_back(session, posts, monkeypatch):

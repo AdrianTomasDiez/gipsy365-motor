@@ -231,7 +231,6 @@ def lost_value(session: Session, now: datetime) -> list[tuple[PickLog, float]]:
 
 
 GONE_BOOKS = ("Winamax", "LeoVegas", "Paf")  # cada descarga trae la página entera: si falta la línea, la han quitado
-# shortcut: Bet365, Betway y bwin (OddsPapi) no entran: una descarga suya puede no traer todos los mercados
 GONE_AFTER = timedelta(minutes=25)  # que falte en dos pasadas seguidas: Winamax suspende las props un rato a veces
 
 

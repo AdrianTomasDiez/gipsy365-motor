@@ -13,7 +13,7 @@ def test_tick_runs_morning_and_each_slot_once(monkeypatch):
     monkeypatch.setattr(cloud, "_slots", lambda now: [(slot, {"basketball_nba"}), (NOW + timedelta(hours=5), {"x"})])
     did = cloud.tick(NOW)
     assert did[0] == "mañana" and did[1].startswith("franja") and "settle_and_report" in calls
-    assert calls.count("run_scheduled") == 2  # OddsPapi + The Odds API (una liga): solo la franja próxima
+    assert calls.count("run_scheduled") == 1  # The Odds API (una liga): solo la franja próxima
     calls.clear()
     did = cloud.tick(NOW + timedelta(minutes=5))  # GitHub repite la pasada: ni mañana ni franja otra vez
     assert did[0] == "Winamax" and "settle_and_report" not in calls and "run_scheduled" not in calls
@@ -58,16 +58,7 @@ def test_each_pass_feeds_the_status_panel(monkeypatch):
     monkeypatch.setattr(cloud.sch, "_step", lambda fn, *a: calls.append(fn.__name__))
     monkeypatch.setattr(cloud, "_slots", lambda now: [])
     cloud.tick(NOW + timedelta(minutes=15))
-    assert "clean_channels" in calls and "report_status" in calls
-
-
-def test_report_status_pushes_the_odds_api_usage(monkeypatch):
-    from bet321.collectors import oddspapi
-
-    sent = []
-    monkeypatch.setattr(oddspapi, "account", lambda: (71, 250))
-    monkeypatch.setattr(cloud.worker, "status", lambda odds: sent.append(odds) or True)
-    assert cloud.report_status() is True and sent == [{"used": 71, "limit": 250}]
+    assert "clean_channels" in calls
 
 
 def test_settles_as_soon_as_a_pick_game_should_be_over(session, monkeypatch):
@@ -169,15 +160,6 @@ def test_closing_lines_asks_pinnacle_once_before_each_nba_game_with_picks(sessio
     assert cloud.closing_lines(NOW) == 1
     assert calls == [(1, "player_assists,player_points")]  # un crédito por mercado
     assert cloud.closing_lines(NOW) == 0  # una vez por partido
-
-
-def test_oddspapi_books_test_window_skips_bet365():
-    day = datetime(2026, 12, 8).date()
-    seen = {b for n in range(5) for b in cloud._oddspapi_books(day, n, False)}
-    assert seen == set(cloud.ODDSPAPI_TEST)  # en 5 franjas pasan las 5 casas
-    after = datetime(2026, 12, 10).date()
-    assert cloud._oddspapi_books(after, 1, True) == ["bet365.es", "bwin.es"]
-    assert len(cloud._oddspapi_books(after, 0, False)) == 3
 
 
 def test_repair_unmarks_the_picks_with_the_old_bad_min_price(session):

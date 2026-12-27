@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from bet321 import board_api, odds_api, tracking
 from bet321.collectors import espn_football, espn_nba, winamax
-from bet321.collectors.oddspapi import same_team
+from bet321.collectors.names import same_team
 from bet321.db import SessionLocal
 from bet321.models import AlertSent, Game, Player, Team
 from bet321.notify import alerts, discord, worker

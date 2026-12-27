@@ -14,9 +14,9 @@ import httpx
 from sqlalchemy import select
 
 from bet321.collectors.odds import _name_key, store_odds_snapshot
-from bet321.collectors.oddspapi import same_team
+from bet321.collectors.names import same_team
 from bet321.db import SessionLocal
-from bet321.models import Game, Odds, Player, Team
+from bet321.models import Game, Player, Team
 
 log = logging.getLogger(__name__)
 

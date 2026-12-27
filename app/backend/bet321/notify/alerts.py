@@ -10,7 +10,6 @@ from sqlalchemy.orm import aliased
 
 from bet321.analysis.value import SPANISH_BOOKS
 from bet321 import links
-from bet321.collectors import moviodds
 from bet321.db import Base, SessionLocal, engine
 from bet321.models import AlertSent, Game, Injury, Odds, OwnBet, PickLog, Player, Team
 from bet321.notify import card, discord, images, telegram, worker
@@ -283,13 +282,13 @@ def no_vip_notice(now: datetime | None = None) -> int:
     return sent
 
 
-def _send_vip(session, found_now: dict, seen: set[str], moved: set[str], used: dict, dry_run: bool, ready=None) -> set[str]:
+def _send_vip(session, found_now: dict, seen: set[str], used: dict, dry_run: bool, ready=None) -> set[str]:
     """Reserva y envía los picks VIP a Telegram VIP (tarjeta dorada), Telegram público (teaser) y #vip-privado en Discord."""
     vip_keys: set[str] = set()
     now = datetime.now(UTC)
     vip_url = _webhook("VIP_PRIVATE")
     for channel in PICK_CHANNELS.values():
-        items = [i for i in found_now.get(channel, []) if i[0] not in seen and i[0] not in moved]
+        items = [i for i in found_now.get(channel, []) if i[0] not in seen]
         for key, _, pick in select_vip(session, items, seen, ready):
             pick["units"] = tracking.pick_units(s := session, pick)
             day = matchday(pick["game"]["start_time"])
@@ -353,15 +352,9 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
     with SessionLocal() as s:
         seen = set(s.scalars(select(AlertSent.key)))
         found_now = candidates(s)
-        moved = set() if dry_run else _moved(s, found_now)
-        if not dry_run and _confirm(s, found_now, seen, moved=moved):  # cuotas de OddsPapi recién pedidas: buscar otra vez
-            found_now = candidates(s)
-            moved = _moved(s, found_now)
-        if not dry_run:
-            moved |= _stale(s, found_now)
         used = _units_by_matchday(s)
         ready = vip_ready(s)
-        vip_keys = _send_vip(s, found_now, seen, moved, used, dry_run, ready)
+        vip_keys = _send_vip(s, found_now, seen, used, dry_run, ready)
         if dry_run and vip_keys:
             result["VIP_PRIVATE"] = sorted(vip_keys)
 
@@ -373,7 +366,7 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
             return f"vip:{sport}:{day}" not in seen and not ready(sport, day)
 
         for channel, items in found_now.items():
-            items = sorted((i for i in items if i[0] not in seen and i[0] not in moved and i[0] not in vip_keys
+            items = sorted((i for i in items if i[0] not in seen and i[0] not in vip_keys
                             and not held(channel, i[2])), key=lambda i: -i[1])  # fmt: skip
             if channel in PICK_CHANNELS.values():  # los de más ventaja hasta el tope de unidades de la jornada
                 shown = []
@@ -1431,72 +1424,6 @@ def send_balance(now: datetime | None = None) -> bool:
                 _store(s, who["channel"], [key])
                 sent = True
     return sent
-
-
-CONFIRM_AFTER = timedelta(minutes=10)  # igual que STALE_AFTER: lo que se confirma es lo que si no, no saldría
-STALE_AFTER = timedelta(minutes=10)
-STALE_BOOKS = ("bwin", "Betway")  # solo por OddsPapi y sin alarma de MoviOdds: una cuota vieja ya puede no estar
-# un pick tampoco sale con una cuota vieja de Bet365 (MoviOdds no ve todos sus mercados): si no se pudo reconfirmar
-# (sin peticiones o fallo de OddsPapi), espera a la próxima descarga
-PICK_STALE_BOOKS = (*STALE_BOOKS, "Bet365")
-CONFIRM_SLACK = -10  # solo si vamos 10 peticiones por debajo del ritmo del mes: las franjas de partidos van antes
-
-
-def _moved(s, found: dict) -> set[str]:
-    """Claves de los avisos y picks de Bet365 (NBA) cuyo mercado ha movido Bet365 (según MoviOdds) después de nuestra
-    última descarga de bet365.es: su cuota ya no es la de la casa. Una petición a MoviOdds, solo si hay alguno."""
-    items = [(key, item) for channel, rows in found.items() if channel != "SUREBETS" for key, _, item in rows
-             if item.get("bookmaker") == "Bet365" and item["game"]["sport"] == "nba"]  # fmt: skip
-    last = items and s.scalar(select(func.max(Odds.fetched_at)).where(Odds.bookmaker == "Bet365"))
-    if not last or not (matches := moviodds.snapshot()):
-        return set()
-    last = last.replace(tzinfo=UTC)
-    return {key for key, item in items if (t := moviodds.last_change(matches, item)) and t > last}
-
-
-def _stale(s, found: dict, now: datetime | None = None) -> set[str]:
-    """Claves de los avisos y picks de bwin o Betway (y picks de Bet365) cuya última descarga de esa casa tiene más de
-    10 min."""
-    now = now or datetime.now(UTC)
-    last = {}
-    for book in PICK_STALE_BOOKS:
-        t = s.scalar(select(func.max(Odds.fetched_at)).where(Odds.bookmaker == book))
-        last[book] = t and t.replace(tzinfo=UTC)
-    picks_ = set(PICK_CHANNELS.values())
-    return {key for channel, rows in found.items() if channel != "SUREBETS" for key, _, item in rows
-            if item.get("bookmaker") in (PICK_STALE_BOOKS if channel in picks_ else STALE_BOOKS)
-            and (last[item["bookmaker"]] is None or now - last[item["bookmaker"]] > STALE_AFTER)}
-
-
-def _confirm(s, found: dict, seen: set[str], now: datetime | None = None, moved: set[str] = frozenset()) -> bool:
-    """Antes de mandar un pick de una casa de OddsPapi (Bet365, Betway, bwin: solo se descargan antes de cada grupo de
-    partidos), vuelve a pedir esa casa si su última descarga tiene más de 30 min: así el pick sale con la cuota de
-    ahora, o no sale si ya no tiene valor. También si MoviOdds dice que Bet365 lo ha movido (`moved`). Una vez por pick
-    y dentro del ritmo del mes. True si se pidió alguna."""
-    from bet321.collectors import oddspapi  # perezoso: solo hace falta aquí
-
-    now = now or datetime.now(UTC)
-    slugs = {book: slug for slug, book in oddspapi.BOOKS.items()}
-    todo = {}
-    for channel in PICK_CHANNELS.values():
-        for key, _, pick in found.get(channel, []):
-            book = pick["bookmaker"]
-            if book in slugs and key not in seen and f"confirm:{key}" not in seen:
-                last = s.scalar(select(func.max(Odds.fetched_at)).where(Odds.bookmaker == book))
-                if last is None or now - last.replace(tzinfo=UTC) > CONFIRM_AFTER or key in moved:
-                    todo.setdefault(slugs[book], []).append(key)
-    if not todo or not os.environ.get("ODDSPAPI_KEY"):
-        return False
-    _store(s, "CONFIRM", [f"confirm:{k}" for keys in todo.values() for k in keys])  # antes: un fallo no se repite
-    done = False
-    for slug in todo:
-        try:
-            if oddspapi.budget_ok(*oddspapi.account(), now, CONFIRM_SLACK):
-                oddspapi.sync_book(slug)
-                done = True
-        except Exception:  # sin confirmar, el pick sale con la cuota que había
-            log.exception("OddsPapi confirm failed for %s", slug)
-    return done
 
 
 def safe_send_alerts() -> dict[str, list[str]]:

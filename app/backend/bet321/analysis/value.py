@@ -5,7 +5,8 @@ from collections.abc import Collection
 # shortcut: LeoVegas y Paf son la misma plataforma (Kambi) y casi siempre dan la misma cuota: cuentan doble en el
 # consenso de la cuota justa; si se nota, contar solo una de las dos al calcularlo
 SHARP = "Pinnacle"  # la casa de referencia: margen bajo y no limita a los que ganan; su cuota justa es la mejor estimación
-SPANISH_BOOKS = ("Bet365", "Betway", "Winamax", "Betfair Sportsbook", "bwin", "LeoVegas", "Paf", "Kirolbet")
+# 27/12: fuera Bet365, Betway, bwin y Betfair: solo llegaban por una API con 250 peticiones al mes (1-3 cuotas al día)
+SPANISH_BOOKS = ("Winamax", "LeoVegas", "Paf", "Kirolbet")
 
 # Los exchanges cobran comisión sobre la ganancia neta; sin descontarla parecen tener valor siempre.
 # shortcut: comisiones estándar aproximadas, comprobar las de la cuenta real del usuario
