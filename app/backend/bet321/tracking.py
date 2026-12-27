@@ -909,7 +909,7 @@ def summary(session: Session, since: datetime | None = None, user: str | None = 
     return {
         "user": user, "name": BETTORS[user]["name"] if user else None, "euros": euros,
         "picks": len(logs), "won": sum(lg.result == "win" for lg in decided), "lost": sum(lg.result == "loss" for lg in decided),
-        "expected": sum(lg.prob for lg in decided), "profit": profit_eur, "units": units, "roi": roi,
+        "profit": profit_eur, "units": units, "roi": roi,
         "bank": bank(session, user) if user else None, "start": BETTORS[user]["bank"] if user else None, "unit": unit(session, datetime.now(UTC), user) if user else None,
         "settled_total": session.scalar(select(func.count()).where(PickLog.result.is_not(None))), "pending": pending,
         "clv": sum(clvs) / len(clvs) if clvs else None, "clv_n": len(clvs), "clv_beat": sum(c > 0 for c in clvs),

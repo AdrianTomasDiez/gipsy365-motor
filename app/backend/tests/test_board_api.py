@@ -192,3 +192,18 @@ def test_live_keeps_the_picks_of_started_games(client, session):
     assert luka["espn"] == {"event": "401", "player": "77"} and luka["stat"] == "pts" and luka["label"] == "Más de 29.5"
     assert luka["result"] is None and total["result"] == "win"
     assert total["espn"]["bet"] == {"market": "totals", "side": "over", "line": 29.5}
+
+
+def test_bankroll_brings_every_pick_so_the_chart_ends_at_the_total(client, session):
+    from bet321.models import Game, PickLog, Team
+
+    now = datetime.now(UTC).replace(tzinfo=None)
+    session.add_all([Team(id=i, sport="nba", league="nba", name=f"T{i}", short_name=f"T{i}") for i in (1, 2)])
+    session.flush()
+    session.add(Game(id=1, sport="nba", league="nba", start_time=now, home_team_id=1, away_team_id=2, status="final"))
+    session.flush()
+    session.add_all([PickLog(key=f"k{i}", game_id=1, side="over", sport="nba", title=f"P{i}", market="x", bookmaker="Paf", price=2.0, prob=0.5, units=1.0, stake=0.0,
+                             result="win", sent_at=now, settled_at=now) for i in range(201)])  # fmt: skip
+    session.commit()
+    body = client.get("/api/bankroll").json()
+    assert len(body["picks"]) == body["system"]["picks"] == 201

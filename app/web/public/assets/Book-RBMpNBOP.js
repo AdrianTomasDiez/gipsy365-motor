@@ -1,0 +1,1 @@
+import{on as e,st as t}from"./index-Coykmtao.js";var n=e();function r({name:e}){return t(e)?(0,n.jsx)(`span`,{className:`font-semibold text-amber-300`,title:`Una de tus casas`,children:e}):(0,n.jsxs)(`span`,{className:`text-neutral-500`,children:[e,` (referencia)`]})}export{r as t};

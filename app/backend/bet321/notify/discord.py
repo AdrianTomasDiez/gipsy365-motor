@@ -351,8 +351,7 @@ def balance_embed(mine: dict, system: dict, title: str) -> dict:
     """mine: las apuestas de una persona (euros si los lleva; si no, unidades); system: todos los picks (unidades)."""
     decided = system["won"] + system["lost"]
     hit = f"{system['won'] / decided:.0%}" if decided else "—"
-    expected = f"{system['expected'] / decided:.0%}" if decided else "—"
-    phase = f"Kelly 1/4 sobre la prob. encogida al mercado: 0,5–3 u (1 u = 1 % de la banca) · {system['settled_total']} picks liquidados"
+    phase = f"1 u en cada pick (1 u = 1 % de la banca) · {system['settled_total']} picks liquidados"
     result = (f"{_eur(mine['profit'], True)} ({_u(mine['units'])}) · ROI {mine['roi']:+.1%}" if mine["euros"]
               else f"{_u(mine['units'])} · ROI {mine['roi']:+.1%}")
     fields = [
@@ -365,7 +364,7 @@ def balance_embed(mine: dict, system: dict, title: str) -> dict:
                    {"name": "Unidad esta semana", "value": _eur(mine["unit"]), "inline": True}]
     fields += [
         {"name": "Todos los picks (el sistema)", "value": (
-            f"{system['won']}-{system['lost']} · acierto {hit} (esperado {expected}) · {_u(system['units'])} si los hubieras apostado todos"),
+            f"{system['won']}-{system['lost']} · acierto {hit} · {_u(system['units'])} si los hubieras apostado todos"),
          "inline": False},
         {"name": "Línea de cierre (CLV)", "value": (
             f"{system['clv']:+.1%} de media · {system['clv_beat']} de {system['clv_n']} picks batieron al cierre"

@@ -477,7 +477,7 @@ def render_balance(mine: dict, system: dict, title: str) -> bytes:
         ("Unidades", _signed(system["units"])),
         ("Batieron al cierre", f"{system['clv_beat']} de {system['clv_n']}" if system["clv_n"] else "-"),
     ])  # fmt: skip
-    plan = "1 u = 1 % de la banca del lunes · Kelly 1/4 · tope 10 % al día" if mine["euros"] else "Solo unidades · 1 u = 1 % de tu banca"
+    plan = "1 u en cada pick · 1 u = 1 % de la banca del lunes" if mine["euros"] else "1 u en cada pick · 1 u = 1 % de tu banca"
     _text(img, (M, 588), plan, _font(26, 500), DIM)
     _footer(img)
     return _png(img)

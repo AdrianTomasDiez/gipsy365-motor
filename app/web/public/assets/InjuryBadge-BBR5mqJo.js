@@ -1,0 +1,1 @@
+import{_t as e,on as t,pt as n}from"./index-Coykmtao.js";var r=t();function i({playerId:t}){let i=n().data?.byPlayer.get(t);return i?(0,r.jsx)(`span`,{title:i.comment??void 0,className:`ml-1.5 inline-block rounded px-1.5 py-0.5 align-middle text-xs font-medium ${e(i.status)}`,children:i.status_es}):null}export{i as t};

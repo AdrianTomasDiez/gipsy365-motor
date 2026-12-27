@@ -250,7 +250,7 @@ def live(session: SessionDep):
 def bankroll(session: SessionDep):
     """Banca, balance y el historial de picks enviados (los más nuevos primero)."""
     owner = tracking.OWNER  # la web es la del dueño: su banca y sus apuestas
-    logs = list(session.scalars(select(PickLog).order_by(PickLog.sent_at.desc()).limit(200)))
+    logs = list(session.scalars(select(PickLog).order_by(PickLog.sent_at.desc())))  # todos: la gráfica tiene que acabar en el total de unidades
     mine = {lg.id: bet for bet, lg in session.execute(tracking._bets(session, owner))}
     bank, series = tracking.START_BANK, [{"date": None, "bank": tracking.START_BANK}]
     for lg in sorted((lg for lg in logs if lg.settled_at and lg.id in mine), key=lambda lg: lg.settled_at):
