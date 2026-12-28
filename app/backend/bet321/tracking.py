@@ -925,40 +925,6 @@ def units_profit(lg: PickLog) -> float:
 GAME_LENGTH = {"nba": timedelta(hours=2, minutes=30), "football": timedelta(hours=1, minutes=55)}  # inicio -> final, aprox.
 
 
-def end_day(sport: str, start: datetime):
-    """Día (hora de Madrid) en que acaba el partido: un NBA de las 22:00 cuenta para el día siguiente."""
-    return (start.replace(tzinfo=UTC) + GAME_LENGTH.get(sport, timedelta(hours=2))).astimezone(MADRID).date()
-
-
-def record(session: Session, since: datetime | None = None) -> dict:
-    """Historial de la herramienta con TODOS los picks (apostados o no), en unidades.
-
-    acierto, cuota media y el acierto necesario para no perder con ella, ROI en unidades, % de picks que
-    batieron al cierre (CLV) y unidades por día (hora de Madrid) para el calendario.
-    """
-    query = select(PickLog, Game.start_time).join(Game, Game.id == PickLog.game_id).where(PickLog.result.is_not(None))
-    if since is not None:
-        query = query.where(PickLog.settled_at >= _naive(since))
-    rows = session.execute(query).all()
-    logs = [lg for lg, _ in rows]
-    decided = [lg for lg in logs if lg.result in ("win", "loss")]
-    won = sum(lg.result == "win" for lg in decided)
-    staked = sum(lg.units for lg in decided)
-    profit = sum(units_profit(lg) for lg in logs)
-    avg_price = sum(lg.price for lg in decided) / len(decided) if decided else None
-    clvs = [lg.clv for lg in logs if lg.clv is not None]
-    days: dict = {}
-    for lg, start in rows:
-        day = end_day(lg.sport, start)
-        days[day] = days.get(day, 0.0) + units_profit(lg)
-    return {
-        "picks": len(logs), "won": won, "lost": len(decided) - won, "hit": won / len(decided) if decided else None,
-        "avg_price": avg_price, "breakeven": 1 / avg_price if avg_price else None, "units": profit,
-        "roi": profit / staked if staked else None, "clv_beat": sum(c > 0 for c in clvs) / len(clvs) if clvs else None,
-        "days": days,
-    }  # fmt: skip
-
-
 if __name__ == "__main__":
     # Corregir la cuota real de una apuesta: uv run python -m bet321.tracking "Sengun" 1.85 [--persona nombre]
     import argparse

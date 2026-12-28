@@ -163,10 +163,13 @@ def test_summary_waits_for_the_night_to_end_and_says_what_was_not_tweeted(sessio
     monkeypatch.setattr(writer, "opening", lambda *a: "Un rebote. Nos faltó un rebote." if a[-1] == writer.NIGHT else "")
     night = [SimpleNamespace(id=i, vip=i == 9) for i in range(1, 10)]  # 8 gratis y uno del VIP
     monkeypatch.setattr(alerts, "_period_logs", lambda s, a, b: night)
-    monkeypatch.setattr(alerts, "history_tweet", lambda s, done, now: ("18/12", "📊 Resumen\n\n✅ 5\n\n#NBA #apuestas", [("resumen.png", b"P"), ("calendario.png", b"C")]))
-    assert buffer.publish(TEN) == 0  # aún no hay resumen en #historial
+    monkeypatch.setattr(alerts, "history_tweet", lambda s, done, day: ("📊 Resumen\n\n✅ 5\n\n#NBA #apuestas", [("resumen.png", b"P"), ("calendario.png", b"C")]))
+    over = []
+    monkeypatch.setattr(alerts, "jornada_over", lambda s, day, now: over.append(day) or len(over) > 1)
+    assert buffer.publish(TEN) == 0  # la jornada no ha acabado
+    assert str(over[0]) == "2026-12-17"  # a las 10:00 del 18, la de ayer
     session.add_all([AlertSent(key=k, channel="x", sent_at=DAY) for k in
-                     ("history:18/12:99", "buffer:racha:10:2026-12-17", "buffer:racha:10:2026-12-17:2", "buffer:racha:11:2026-12-17:5")])  # fmt: skip
+                     ("buffer:racha:10:2026-12-17", "buffer:racha:10:2026-12-17:2", "buffer:racha:11:2026-12-17:5")])  # fmt: skip
     session.commit()
     assert buffer.publish(TEN) == 1
     rest = "\n\n✅ 5\n\n👀 Aquí viste 2. Había 6 gratis más en gipsy365.com y en Telegram\n\n#NBA #apuestas"

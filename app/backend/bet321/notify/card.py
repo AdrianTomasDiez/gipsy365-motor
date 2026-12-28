@@ -406,12 +406,12 @@ def _mark(img, cx: float, cy: float, result: str | None, r: int = 14):
 
 
 def render_summary(day_label: str, rows: list[tuple[str, str, float, float, float]]) -> bytes:
-    """Resumen del día para X (1200x675): el total en grande, aciertos y fallos, y cada pick con su cuota y su resultado.
+    """Resumen de la jornada para X (1200x675): el total en grande, aciertos y fallos, y cada pick con su cuota y su resultado.
 
     rows: (resultado, apuesta, cuota, unidades, beneficio en unidades).
     """
     img, _ = _canvas()
-    _header(img, f"Resumen del {day_label}")
+    _header(img, f"Jornada del {day_label}")
     total = sum(r[4] for r in rows)
     won, lost = sum(r[0] == "win" for r in rows), sum(r[0] == "loss" for r in rows)
     staked = sum(r[3] for r in rows if r[0] in ("win", "loss"))

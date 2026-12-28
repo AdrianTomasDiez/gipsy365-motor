@@ -613,42 +613,34 @@ def _drop_star(session, lg: PickLog) -> None:
             session.commit()
 
 
-def history_tweet(session, done: list, now: datetime) -> tuple[str, str, list[tuple[str, bytes]]]:
-    """Resumen de unos picks liquidados: el día («18/12»), el texto para X y sus imágenes (resumen y calendario del mes)."""
-    now = now.astimezone(MADRID)
-    first = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    month = tracking.record(session, first)
-    starts = dict(session.execute(select(Game.id, Game.start_time).where(Game.id.in_({lg.game_id for lg in done}))).all())
-    ends = sorted({tracking.end_day(lg.sport, starts[lg.game_id]) for lg in done})
-    label = f"{ends[0]:%d/%m}" + (f"–{ends[-1]:%d/%m}" if len(ends) > 1 else "")
-    tweet = discord.tweet_text(done, label)
-    images = []
+def history_tweet(session, done: list, day: date) -> tuple[str, list[tuple[str, bytes]]]:
+    """Resumen de los picks de una jornada: el texto para X y sus imágenes (resumen y calendario del mes hasta ese día)."""
+    label, images = f"{day:%d/%m}", []
     try:
-        rows = [(lg.result, lg.bet or lg.title, lg.price, lg.units, tracking.units_profit(lg))
-                for lg in sorted(done, key=lambda lg: starts[lg.game_id])]  # fmt: skip
+        rows = [(lg.result, lg.bet or lg.title, lg.price, lg.units, tracking.units_profit(lg)) for lg in done]
         images.append(("resumen.png", card.render_summary(label, rows)))
-        days = {d.day: u for d, u in month["days"].items() if (d.year, d.month) == (now.year, now.month)}
-        images.append(("calendario.png", card.render_calendar(now.year, now.month, days, month["units"], "Historial Gipsy365")))
     except Exception:  # sin imágenes el texto sigue valiendo
         log.exception("History images failed")
-    return label, tweet, images
+    first = day.replace(day=1)
+    images += period_calendar(session, _period_logs(session, first, day), first, "Historial Gipsy365")
+    return discord.tweet_text(done, label), images
 
 
-def post_history(session, done: list, now: datetime | None = None) -> bool:
-    """Canal de historial: texto listo para X (copiable) con la imagen del resumen y el calendario del mes.
-
-    Cada pick cuenta para el día en que acabó su partido.
-    """
+def post_history(session, done: list, day: date) -> bool:
+    """Canal de historial: texto listo para X (copiable) con la imagen del resumen y el calendario del mes. Un mensaje por
+    jornada: si ya estaba (se ha liquidado otro pick después), se corrige en su sitio, sin volver a salir abajo."""
     if not done or not (url := _webhook("HISTORY")):
         return False
-    label, tweet, images = history_tweet(session, done, now or datetime.now(UTC))
-    if not (mid := discord.send_files(url, f"```\n{tweet}\n```", images)):
+    tweet, images = history_tweet(session, done, day)
+    prefix, content = f"history:{day:%d/%m}:", f"```\n{tweet}\n```"
+    old = session.scalar(select(AlertSent.key).where(AlertSent.key.like(f"{prefix}%")))
+    if old and (edited := discord.edit_files(url, old.rsplit(":", 1)[-1], content, images)) is not None:
+        return edited
+    if not (mid := discord.send_files(url, content, images)):
         return False
-    # un mensaje por día: el resumen de ese mismo día que ya estaba (con los números de antes) se borra
-    for old in list(session.scalars(select(AlertSent.key).where(AlertSent.key.like(f"history:{label}:%")))):
-        if discord.delete_message(url, old.rsplit(":", 1)[-1]):
-            session.execute(delete(AlertSent).where(AlertSent.key == old))
-    _store(session, "HISTORY", [f"history:{label}:{mid}"])
+    if old:  # el de antes ya no existía en el canal
+        session.execute(delete(AlertSent).where(AlertSent.key == old))
+    _store(session, "HISTORY", [f"{prefix}{mid}"])
     return True  # en Telegram, los resultados salen a las 10:00 (tg_channel)
 
 
@@ -734,14 +726,28 @@ def just_closed(day: date) -> tuple[date, date, str] | None:
     return start, end, f"Semana del {start:%d/%m} al {end:%d/%m}"
 
 
+def _between(start: date, end: date) -> tuple:
+    """Condiciones para los partidos de las jornadas de `start` a `end`: cada una, de las 8:00 de Madrid a las 8:00 del día
+    siguiente (matchday), que es el día entero de la NBA en Estados Unidos."""
+    lo, hi = (datetime.combine(d, time(8), MADRID) for d in (start, end + timedelta(days=1)))
+    return Game.start_time >= tracking._naive(lo), Game.start_time < tracking._naive(hi)
+
+
 def _period_logs(session, start: date, end: date) -> list[PickLog]:
-    """Picks liquidados cuyo partido acabó entre `start` y `end` (hora de Madrid), por orden de inicio."""
-    since = datetime.combine(start - timedelta(days=1), time(), UTC)
-    until = datetime.combine(end + timedelta(days=2), time(), UTC)
-    rows = session.execute(select(PickLog, Game.start_time).join(Game, Game.id == PickLog.game_id).where(
-        PickLog.result.is_not(None), Game.start_time >= tracking._naive(since), Game.start_time < tracking._naive(until)
-    ).order_by(Game.start_time)).all()  # fmt: skip
-    return [lg for lg, st in rows if start <= tracking.end_day(lg.sport, st) <= end]
+    """Picks liquidados de las jornadas de `start` a `end`, por orden de inicio."""
+    return list(session.scalars(select(PickLog).join(Game, Game.id == PickLog.game_id).where(
+        PickLog.result.is_not(None), *_between(start, end)).order_by(Game.start_time, PickLog.id)))  # fmt: skip
+
+
+def jornada_over(session, day: date, now: datetime) -> bool:
+    """¿Ha acabado la jornada entera? 1 h después del último partido de sus deportes (con pick o sin él: aún podría salir
+    alguno) y con todo liquidado, o 12 h después aunque quede alguno colgado. Sin picks, sí."""
+    picks = session.execute(select(PickLog.sport, PickLog.result).join(Game, Game.id == PickLog.game_id).where(*_between(day, day))).all()
+    if not picks:
+        return True
+    games = session.execute(select(Game.sport, Game.start_time).where(Game.sport.in_({sp for sp, _ in picks}), *_between(day, day)))
+    end = max(start.replace(tzinfo=UTC) + tracking.GAME_LENGTH.get(sp, timedelta(hours=2)) for sp, start in games)
+    return now >= end + (JORNADA_MARGIN if all(result for _, result in picks) else JORNADA_STUCK)
 
 
 def _is_inside(key: str, start: date, end: date) -> bool:
@@ -755,7 +761,7 @@ def period_calendar(session, logs: list[PickLog], start: date, title: str) -> li
     days = defaultdict(float)
     starts = dict(session.execute(select(Game.id, Game.start_time).where(Game.id.in_({lg.game_id for lg in logs}))).all())
     for lg in logs:
-        days[tracking.end_day(lg.sport, starts[lg.game_id]).day] += tracking.units_profit(lg)
+        days[matchday(starts[lg.game_id]).day] += tracking.units_profit(lg)
     try:
         return [("calendario.png", card.render_calendar(start.year, start.month, dict(days), sum(days.values()), title))]
     except Exception:
@@ -767,12 +773,14 @@ def close_history(now: datetime | None = None) -> int:
     """📊 historial: al acabar una semana (días 1-7, 8-14 y 15-21) sus resúmenes diarios se cambian por uno semanal, y
     al acabar el mes, todo el mes (diarios y semanales) por uno mensual. Como se publica antes que los diarios
     siguientes, el canal queda: cierres de meses, cierres de semanas del mes y los días de la semana en curso.
+    Se cierra a las 8:00, cuando ya ha acabado la madrugada de la última jornada.
 
     shortcut: un pick liquidado después de cerrar su semana no sale en el semanal; sí en el mensual.
     """
     if not (url := _webhook("HISTORY")):
         return 0
-    today = (now or datetime.now(UTC)).astimezone(MADRID).date()
+    now = now or datetime.now(UTC)
+    today = matchday(now)
     first = today.replace(day=1)
     prev = (first - timedelta(days=1)).replace(day=1)
     todo = [(f"history-month:{prev:%Y-%m}", prev, first - timedelta(days=1), f"{MONTHS_ES[prev.month - 1]} {prev.year}")]
@@ -784,7 +792,7 @@ def close_history(now: datetime | None = None) -> int:
     done = 0
     with SessionLocal() as s:
         for key, start, end, title in todo:
-            if s.scalar(select(AlertSent.id).where(AlertSent.key.like(f"{key}:%"))):
+            if s.scalar(select(AlertSent.id).where(AlertSent.key.like(f"{key}:%"))) or not jornada_over(s, end, now):
                 continue
             mid = "-"  # tramo sin picks: no se publica nada, pero queda cerrado
             if logs := _period_logs(s, start, end):
@@ -1405,32 +1413,24 @@ JORNADA_STUCK = timedelta(hours=12)  # un pick sin stats puede tardar 48 h en li
 
 
 def post_daily_history(now: datetime | None = None) -> bool:
-    """#historial en cuanto acaba una jornada de un deporte: 1 h después de su último partido con pick, con todo
-    liquidado (o 12 h después aunque quede alguno colgado). Sale el resumen de cada día (en que acabaron los partidos)
-    de esa jornada; si ese día ya tenía resumen, se cambia por uno con todo (post_history borra el de antes). Así la
-    NBA de madrugada sale hacia las 6:00 y el fútbol hacia medianoche. Los días de una semana o un mes ya cerrados no
-    salen: ya están en su cierre (close_history)."""
+    """#historial en cuanto acaba cada jornada (jornada_over): un solo resumen con todos sus picks, los de la tarde y los de la
+    madrugada. Si luego se liquida otro, ese mensaje se corrige. Las jornadas de una semana o un mes ya cerrados no salen: ya
+    están en su cierre (close_history).
+
+    28/12: antes miraba los partidos de las últimas 72 h; al ir saliendo de esa ventana, la jornada de hacía 3 días parecía
+    otra (menos picks) y su resumen se volvía a publicar.
+    """
     now = now or datetime.now(UTC)
-    opened = open_from(now.astimezone(MADRID).date())
-    posted = False
+    today = matchday(now)
+    day, posted = open_from(today), False
     with SessionLocal() as s:
-        rows = s.execute(select(PickLog, Game.start_time).join(Game, Game.id == PickLog.game_id)
-                         .where(Game.start_time > tracking._naive(now - timedelta(days=3)))).all()  # fmt: skip
-        jornadas = defaultdict(list)
-        for lg, start in rows:
-            jornadas[(lg.sport, matchday(start))].append((lg, start))
-        for (sport, day), picks in sorted(jornadas.items()):
-            end = max(start.replace(tzinfo=UTC) for _, start in picks) + tracking.GAME_LENGTH.get(sport, timedelta(hours=2))
-            settled = [(lg, start) for lg, start in picks if lg.result is not None]
-            if not settled or now < end + (JORNADA_MARGIN if len(settled) == len(picks) else JORNADA_STUCK):
-                continue
-            key = f"jornada:{sport}:{day}:{len(settled)}"  # si luego se liquida otro, sale otra vez con él
-            if s.scalar(select(AlertSent.id).where(AlertSent.key == key)):
-                continue
-            days = sorted({d for lg, start in settled if (d := tracking.end_day(sport, start)) >= opened})
-            if all([post_history(s, _period_logs(s, d, d), now) for d in days]):
+        while day <= today:
+            logs = _period_logs(s, day, day)
+            key = f"jornada:{day}:{len(logs)}"  # si luego se liquida otro, se repasa
+            if logs and not s.scalar(select(AlertSent.id).where(AlertSent.key == key)) and jornada_over(s, day, now) and post_history(s, logs, day):
                 _store(s, "HISTORY", [key])
                 posted = True
+            day += timedelta(days=1)
     return posted
 
 

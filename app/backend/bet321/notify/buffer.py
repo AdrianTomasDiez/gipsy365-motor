@@ -135,12 +135,10 @@ def quote(name: str, text: str) -> bool:
 
 
 def summary(s, now: datetime):
-    day = now.astimezone(alerts.MADRID).date()
-    if not s.scalar(select(AlertSent.id).where(AlertSent.key.like(f"history:{day:%d/%m}:%"))):
+    day = now.astimezone(alerts.MADRID).date() - timedelta(days=1)  # la jornada de ayer entera: la tarde y la madrugada
+    if not (done := alerts._period_logs(s, day, day)) or not alerts.jornada_over(s, day, now):
         return None  # la jornada no ha acabado o no hubo picks
-    if not (done := alerts._period_logs(s, day, day)):
-        return None
-    _, text, images = alerts.history_tweet(s, done, now)
+    text, images = alerts.history_tweet(s, done, day)
     here = {int(k.rsplit(":", 1)[1]) for k in s.scalars(select(AlertSent.key).where(or_(AlertSent.key.like("buffer:racha:%:%:%"), AlertSent.key.like("buffer:lista:%"))))}
     free = [lg for lg in done if not lg.vip]
     seen = sum(lg.id in here for lg in free)

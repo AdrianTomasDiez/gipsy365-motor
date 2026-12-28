@@ -189,23 +189,9 @@ def test_each_person_reaction_counts_only_for_them_and_freezes_at_kickoff(sessio
     assert tracking.bank(session) == 100.0
 
 
-def test_tool_record_in_units(session):
-    _setup(session, score=(110, 100))
-    session.add(PlayerGameStats(player_id=1, game_id=1, team_id=1, stats={"pts": 12}))
-    _log(session, units=2.0)                    # gana: +2 · 0,92
-    # pierde: −1. Retirado (bajó la cuota) y aun así cuenta: desde que lo descubrimos, el pick es de la herramienta
-    _log(session, key="pick:1:2", units=1.0, line=20.5, withdrawn_at=NOW)
-    tracking.settle(session, NOW)
-    r = tracking.record(session)
-    assert (r["won"], r["lost"], r["hit"]) == (1, 1, 0.5)
-    assert r["units"] == pytest.approx(2 * 0.92 - 1) and r["roi"] == pytest.approx((2 * 0.92 - 1) / 3)
-    assert r["avg_price"] == pytest.approx(1.92) and r["breakeven"] == pytest.approx(1 / 1.92)
-    assert list(r["days"].values()) == [pytest.approx(0.84)]
-
-
 def test_history_channel_after_settlement(session, monkeypatch):
     sent = []
-    monkeypatch.setattr(alerts, "open_from", lambda day: day.min)  # sin semanas cerradas: vale cualquier día
+    monkeypatch.setattr(alerts, "open_from", lambda day: day - timedelta(days=5))  # sin semanas cerradas
     monkeypatch.setattr(alerts.discord, "send", lambda *a, **k: 1)
     monkeypatch.setattr(alerts.discord, "send_one", lambda *a, **k: ("c", "m"))
     monkeypatch.setattr(alerts.discord, "send_files", lambda url, content, images: sent.append((url, content, images)) or True)
@@ -220,16 +206,9 @@ def test_history_channel_after_settlement(session, monkeypatch):
     assert alerts.post_daily_history() is True
     ((url, content, images),) = sent
     assert url.endswith("history") and [name for name, _ in images] == ["resumen.png", "calendario.png"]
-    assert content.startswith("```\n📊 Resumen Gipsy365 · ") and content.endswith("\n```")
-    assert "✅ 1 acierto · ❌ 0 fallos" in content and "💰 +1,38 u (+13,8 €) hoy" in content
+    assert content.startswith("```\n📊 Resumen Gipsy365 · Jornada ") and content.endswith("\n```")
+    assert "✅ 1 acierto · ❌ 0 fallos" in content and "💰 +1,38 u (+13,8 €)" in content
     assert discord.tweet_len(content) <= discord.TWEET_MAX + 8  # + las comillas del bloque de código
-
-
-def test_pick_counts_for_the_day_its_game_ends():
-    late = datetime(2026, 11, 29, 21, 30, tzinfo=UTC)  # 22:30 en Madrid: acaba pasada la medianoche
-    assert str(tracking.end_day("nba", late)) == "2026-11-30"
-    assert str(tracking.end_day("football", late)) == "2026-11-30"
-    assert str(tracking.end_day("football", datetime(2026, 11, 29, 19, 0, tzinfo=UTC))) == "2026-11-29"
 
 
 def test_reactions_frozen_by_the_worker_count_after_kickoff(session):
@@ -364,7 +343,7 @@ def test_kambi_pick_tells_the_worker_its_offer(session):
 
 def test_history_posts_one_daily_summary_per_day(session, monkeypatch):
     sent = []
-    monkeypatch.setattr(alerts, "open_from", lambda day: day.min)  # sin semanas cerradas: vale cualquier día
+    monkeypatch.setattr(alerts, "open_from", lambda day: day - timedelta(days=5))  # sin semanas cerradas
     monkeypatch.setattr(alerts.discord, "send_files", lambda url, content, images: sent.append(content) or True)
     monkeypatch.setattr(alerts.card, "render_calendar", lambda *a: b"CAL")
     monkeypatch.setattr(alerts.card, "render_summary", lambda *a: b"SUM")
@@ -452,7 +431,6 @@ def test_paf_in_fresh_books_and_raw_prudent_prob_and_pinnacle_clv(session):
 
 def test_history_waits_for_the_whole_jornada(session, monkeypatch):
     sent = []
-    monkeypatch.setattr(alerts, "open_from", lambda day: day.min)
     monkeypatch.setattr(alerts.discord, "send_files", lambda url, content, images: sent.append(content) or "m")
     monkeypatch.setattr(alerts.card, "render_calendar", lambda *a: b"CAL")
     monkeypatch.setattr(alerts.card, "render_summary", lambda *a: b"SUM")
@@ -471,6 +449,54 @@ def test_history_waits_for_the_whole_jornada(session, monkeypatch):
     assert alerts.post_daily_history(last_end + timedelta(hours=1)) is True and len(sent) == 1
     assert "❌ 1 fallo" in sent[0] and "✅ 1 acierto" in sent[0]
     assert alerts.post_daily_history(last_end + timedelta(hours=2)) is False  # una vez por jornada
+
+
+def test_history_is_one_message_per_nba_day_and_never_comes_back(session, monkeypatch):
+    # 28/12: la jornada del 26 (tarde y madrugada en España) salía partida en dos días y volvía a publicarse 3 días después
+    sent, edited = [], []
+    monkeypatch.setattr(alerts.discord, "send_files", lambda url, content, images: sent.append(content) or f"m{len(sent)}")
+    monkeypatch.setattr(alerts.discord, "edit_files", lambda url, mid, content, images: edited.append((mid, content)) or True)
+    monkeypatch.setattr(alerts.card, "render_calendar", lambda *a: b"CAL")
+    monkeypatch.setattr(alerts.card, "render_summary", lambda *a: b"SUM")
+    monkeypatch.setenv("DISCORD_WEBHOOK_HISTORY", "https://discord.test/history")
+    _setup(session, score=(110, 100), start=datetime(2026, 12, 26, 18, tzinfo=UTC))  # 19:00 en Madrid
+    for id_, start in ((2, datetime(2026, 12, 26, 22)), (3, datetime(2026, 12, 27, 3, 30)), (4, datetime(2026, 12, 27, 18))):
+        session.add(Game(id=id_, sport="nba", league="nba", start_time=start.replace(tzinfo=UTC), home_team_id=1, away_team_id=2, status="final"))
+    for game in (1, 2, 3):
+        _log(session, key=f"pick:{game}:1", game_id=game, result="win", settled_at=NOW)
+    stuck = _log(session, key="pick:3:2", game_id=3)  # sin estadísticas: se liquida al día siguiente
+    at, last = datetime(2026, 12, 26, 18, tzinfo=UTC), datetime(2026, 12, 31, tzinfo=UTC)
+    while at < last:  # una pasada cada media hora durante cuatro días
+        if at == datetime(2026, 12, 28, 6, tzinfo=UTC):
+            stuck.result = "loss"
+            session.commit()
+        alerts.post_daily_history(at)
+        at += timedelta(minutes=30)
+    assert len(sent) == 1 and "Jornada 26/12" in sent[0] and "✅ 3 aciertos · ❌ 0 fallos" in sent[0]
+    ((mid, content),) = edited  # el que faltaba corrige el mismo mensaje
+    assert mid == "m1" and "✅ 3 aciertos · ❌ 1 fallo" in content
+
+
+def test_history_waits_for_nba_games_without_a_pick(session):
+    first = datetime(2026, 12, 26, 18, tzinfo=UTC)
+    _setup(session, score=(110, 100), start=first)
+    session.add(Game(id=2, sport="nba", league="nba", start_time=first + timedelta(hours=9), home_team_id=1, away_team_id=2, status="scheduled"))
+    _log(session, result="win", settled_at=NOW)
+    day = alerts.matchday(first)
+    assert not alerts.jornada_over(session, day, first + timedelta(hours=5))  # aún puede salir un pick del de la madrugada
+    assert alerts.jornada_over(session, day, first + timedelta(hours=12, minutes=30))
+
+
+def test_the_month_closes_with_its_last_night(session, monkeypatch):
+    sent = []
+    monkeypatch.setattr(alerts.discord, "send_files", lambda url, content, files: sent.append(content) or "m")
+    monkeypatch.setattr(alerts.card, "render_calendar", lambda *a: b"CAL")
+    monkeypatch.setenv("DISCORD_WEBHOOK_HISTORY", "https://discord.test/history")
+    _setup(session, score=(110, 100), start=datetime(2027, 1, 1, 1, tzinfo=UTC))  # 2:00 del 1 de enero: jornada del 31
+    _log(session, result="win", settled_at=NOW)
+    alerts._store(session, "HISTORY", ["history-month:2026-11:-", *(f"history-week:2026-12:{k}:-" for k in (1, 2, 3))])
+    assert alerts.close_history(datetime(2027, 1, 1, 6, tzinfo=UTC)) == 0  # 7:00: sigue siendo la jornada del 31
+    assert alerts.close_history(datetime(2027, 1, 1, 7, 5, tzinfo=UTC)) == 1 and "Diciembre 2026" in sent[0] and "✅ 1 acierto" in sent[0]
 
 
 def test_night_messages_are_silent():

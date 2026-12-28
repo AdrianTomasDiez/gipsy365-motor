@@ -308,7 +308,7 @@ def tweet_text(logs: list, day_label: str) -> str:
 
     won, lost = sum(lg.result == "win" for lg in logs), sum(lg.result == "loss" for lg in logs)
     day = sum(units_profit(lg) for lg in logs)
-    lines = [f"📊 Resumen Gipsy365 · {day_label}", "", score(won, lost), f"💰 {_ue(day)} hoy"]
+    lines = [f"📊 Resumen Gipsy365 · Jornada {day_label}", "", score(won, lost), f"💰 {_ue(day)}"]
     if best := max((lg for lg in logs if lg.result == "win"), key=units_profit, default=None):
         price = f"{best.price:.2f}".replace(".", ",")
         lines.append(f"🔥 {best.bet or best.title} @ {price} ({_u(units_profit(best))})")
@@ -431,6 +431,21 @@ def send_files(url: str, content: str, images: list[tuple[str, bytes]]) -> str |
     files = {f"files[{i}]": (name, data, "image/png") for i, (name, data) in enumerate(images)}
     r = _post_raw(url + "?wait=true", {"content": content}, files or None)
     return str(r.json()["id"]) if r is not None and r.is_success else None
+
+
+def edit_files(url: str, message_id: str, content: str, images: list[tuple[str, bytes]]) -> bool | None:
+    """Cambia el texto y las imágenes de un mensaje de send_files. None si ya no existe."""
+    payload = {"content": content, "attachments": [{"id": i, "filename": name} for i, (name, _) in enumerate(images)]}
+    files = {f"files[{i}]": (name, data, "image/png") for i, (name, data) in enumerate(images)}
+    kwargs = {"data": {"payload_json": json.dumps(payload)}, "files": files} if files else {"json": payload}
+    try:
+        r = httpx.patch(f"{url}/messages/{message_id}", timeout=15, **kwargs)
+    except httpx.HTTPError as e:
+        log.warning("Discord edit failed: %s", type(e).__name__)
+        return False
+    if r.is_error:
+        log.warning("Discord edit HTTP %s", r.status_code)
+    return None if r.status_code == 404 else r.is_success
 
 
 def send_one(url: str, embed: dict, image: bytes | None = None, thread_name: str | None = None,

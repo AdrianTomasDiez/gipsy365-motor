@@ -2,9 +2,9 @@
 
 Uso: python -m bet321.cloud tick
 En cada pasada:
-- la primera después de las 5:00 (hora de Madrid): resultados y calendario (ESPN), liquidar, cierres del historial
-  (semana y mes) y limpieza del foro de fútbol;
-- el resumen de cada jornada en #historial en cuanto acaba (1 h después de su último partido);
+- la primera después de las 5:00 (hora de Madrid): resultados y calendario (ESPN) y liquidar;
+- el resumen de cada jornada en #historial en cuanto acaba (1 h después de su último partido) y, desde las 8:00, el
+  cierre de la semana o del mes que acabó con ella;
 - en cuanto debería haber acabado el partido de algún pick pendiente: sus resultados (ESPN) y liquidar;
 - si un grupo de partidos empieza en la próxima hora: actualización completa de cuotas (The Odds API y las casas
   gratis) y bajas;
@@ -146,7 +146,6 @@ def morning(now: datetime) -> None:
     sch._step(espn_nba.sync_rosters)
     sch._step(espn_football.sync_recent)
     sch._step(alerts.settle_and_report)
-    sch._step(alerts.close_history, now)  # antes que los diarios: el cierre se queda arriba del canal
     sch._step(prune_odds, now)
 
 
@@ -270,6 +269,7 @@ def tick(now: datetime | None = None) -> list[str]:
         did.append("mañana")
     elif settle_now(now):
         did.append("liquidar")
+    sch._step(alerts.close_history, now)  # antes que los diarios: el cierre se queda arriba del canal
     sch._step(alerts.post_daily_history, now)  # el resumen de cada jornada, en cuanto acaba
     if not _done(clean := f"cloud:forum-nba:{madrid.date()}") and _is_time(madrid, NBA_CLEAN):
         sch._step(alerts.clean_forum, now, "nba")
@@ -342,6 +342,22 @@ def fix_clv_1612() -> None:
         s.commit()
 
 
+REGROUPED = datetime(2026, 12, 28)  # UTC
+
+
+def regroup_history() -> None:
+    """Una vez (28/12): fuera de #historial los resúmenes agrupados por el día en que acababa cada partido (partían las jornadas
+    en dos); la misma pasada los publica otra vez por jornadas enteras. shortcut: borrar tras la primera pasada."""
+    if not (url := alerts._webhook("HISTORY")):
+        return
+    with SessionLocal() as s:
+        for key in list(s.scalars(select(AlertSent.key).where(AlertSent.key.like("history%"), AlertSent.sent_at < REGROUPED))):
+            mid = key.rsplit(":", 1)[-1]
+            if mid == "-" or alerts.discord.delete_message(url, mid):
+                s.execute(delete(AlertSent).where(AlertSent.key == key))
+                s.commit()
+
+
 WEB_EVERY = timedelta(minutes=5)  # 17/12 (antes 15): desde el 24/12 la sube otro trabajo, a la vez que la pasada siguiente
 
 
@@ -370,6 +386,7 @@ if __name__ == "__main__":
     Base.metadata.create_all(engine)
     add_missing_columns()
     fix_clv_1612()
+    regroup_history()
     if command == "combo":
         print("Combinada:", combos.publish(os.environ.get("COMBO", "")))
     elif command == "settle":
