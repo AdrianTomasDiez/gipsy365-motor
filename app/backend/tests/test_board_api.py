@@ -207,3 +207,24 @@ def test_bankroll_brings_every_pick_so_the_chart_ends_at_the_total(client, sessi
     session.commit()
     body = client.get("/api/bankroll").json()
     assert len(body["picks"]) == body["system"]["picks"] == 201
+
+
+def test_bankroll_says_the_nba_day_the_game_and_the_team_of_each_pick(client, session):
+    from bet321.models import Game, PickLog, Player, PlayerGameStats, Team
+
+    session.add_all([Team(id=i, sport="nba", league="nba", name=f"T{i}", short_name=f"T{i}") for i in (1, 2, 3)])
+    session.flush()
+    session.add(Player(id=5, team_id=3, name="Traspasado"))  # ahora está en otro equipo
+    session.add(Game(id=1, sport="nba", league="nba", start_time=datetime(2026, 12, 27, 1), home_team_id=1, away_team_id=2, status="final",
+                     home_score=110, away_score=100, external_ids={"espn": "401"}))  # 2:00 del 27 en Madrid: jornada del 26
+    session.flush()
+    session.add(PlayerGameStats(player_id=5, game_id=1, team_id=2, stats={"pts": 12}))
+    pick = {"game_id": 1, "sport": "nba", "bookmaker": "Paf", "price": 2.0, "prob": 0.5, "units": 1.0, "stake": 0.0, "sent_at": datetime(2026, 12, 26, 18)}
+    session.add_all([PickLog(key="a", player_id=5, market="player_points", side="over", line=8.5, title="Traspasado · Más de 8.5", **pick),
+                     PickLog(key="b", market="spreads", side="home", line=-3.5, title="T1 – T2 · T1 -3.5", **pick),
+                     PickLog(key="c", market="totals", side="over", line=200.5, title="T1 – T2 · Más de 200.5", **pick)])  # fmt: skip
+    session.commit()
+    a, b, c = sorted(client.get("/api/bankroll").json()["picks"], key=lambda p: p["id"])
+    assert a["day"] == "2026-12-26" and a["player"] == {"id": 5, "name": "Traspasado"} and a["label"] == "Más de 8.5"
+    assert (a["team"], b["team"], c["team"]) == (2, 1, None)  # el del partido, el de la apuesta y los dos
+    assert a["game"]["score"] == [110, 100] and a["game"]["espn"] == "401" and b["player"] is None

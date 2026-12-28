@@ -105,7 +105,7 @@ def _public(url: str, body):
             "series": [],
             "picks": [
                 (p | {"stake": None, "profit": None, "placed": None})
-                | ({"title": "Pick VIP (pendiente)", "bookmaker": "VIP"} if p.get("vip") and p.get("result") is None else {})
+                | ({"title": "Pick VIP (pendiente)", "bookmaker": "VIP"} | dict.fromkeys(("game", "player", "team", "label", "market")) if _vip_pending(p) else {})
                 for p in body["picks"]
             ],
         }

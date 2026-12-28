@@ -13,7 +13,8 @@ from sqlalchemy import select
 from bet321 import links, odds_api, tracking
 from bet321.analysis.value import SPANISH_BOOKS
 from bet321.db import SessionLocal
-from bet321.models import Game, PickLog, Player, Team
+from bet321.models import Game, PickLog, Player, PlayerGameStats, Team
+from bet321.notify.alerts import matchday
 from bet321.notify.images import nba_photo_url, team_logo_url
 from bet321.picks import _prop_rows, find_team_picks, prop_rows, stars_missing, team_insight_cards
 from bet321.players_api import SessionDep
@@ -247,12 +248,35 @@ def live(session: SessionDep):
     return {"games": list(games.values()), "picks": out}
 
 
+def _archive(session, logs: list[PickLog]) -> dict[int, dict]:
+    """Lo que necesita el historial de la web para agrupar cada pick y abrir su ficha: la jornada (la misma de los resúmenes de Discord
+    y X), el partido con su marcador, el jugador y su equipo en ese partido (null: la apuesta es de los dos)."""
+    games = {g.id: (g, h, a) for g, h, a in session.execute(odds_api._games_query().join(PickLog, PickLog.game_id == Game.id).distinct())}
+    players = {p.id: p for p in session.scalars(select(Player).join(PickLog, PickLog.player_id == Player.id).distinct())}
+    played = {(p, g): t for p, g, t in session.execute(select(PlayerGameStats.player_id, PlayerGameStats.game_id, PlayerGameStats.team_id).join(
+        PickLog, (PickLog.player_id == PlayerGameStats.player_id) & (PickLog.game_id == PlayerGameStats.game_id)))}  # fmt: skip
+    out = {}
+    for lg in logs:
+        g, home, away = games[lg.game_id]
+        player = players.get(lg.player_id)
+        side = {"home": home.id, "away": away.id}.get(lg.side)
+        team = played.get((lg.player_id, lg.game_id), player.team_id) if player else side  # si no jugó, su equipo de ahora
+        out[lg.id] = {
+            "day": matchday(g.start_time).isoformat(), "market": lg.market, "label": player and lg.title.partition(" · ")[2] or None,
+            "player": player and {"id": player.id, "name": player.name}, "team": team if team in (home.id, away.id) else None,
+            "game": _game(odds_api._game(g, home, away)) | {"score": None if g.home_score is None else [g.home_score, g.away_score],
+                                                            "espn": (g.external_ids or {}).get("espn")},
+        }  # fmt: skip
+    return out
+
+
 @router.get("/bankroll")
 def bankroll(session: SessionDep):
     """Banca, balance y el historial de picks enviados (los más nuevos primero)."""
     owner = tracking.OWNER  # la web es la del dueño: su banca y sus apuestas
     logs = list(session.scalars(select(PickLog).order_by(PickLog.sent_at.desc())))  # todos: la gráfica tiene que acabar en el total de unidades
     mine = {lg.id: bet for bet, lg in session.execute(tracking._bets(session, owner))}
+    archive = _archive(session, logs)
     bank, series = tracking.START_BANK, [{"date": None, "bank": tracking.START_BANK}]
     for lg in sorted((lg for lg in logs if lg.settled_at and lg.id in mine), key=lambda lg: lg.settled_at):
         bank += tracking.euros_profit(mine[lg.id], lg)
@@ -265,7 +289,7 @@ def bankroll(session: SessionDep):
                    "stake": mine[lg.id].stake if lg.id in mine else 0.0, "result": lg.result, "value": lg.value,
                    "profit": tracking.euros_profit(mine[lg.id], lg) if lg.id in mine and lg.result else None,
                    "close_price": lg.close_price, "clv": lg.clv, "placed": lg.id in mine,
-                   "vip": bool(lg.vip)} for lg in logs],  # fmt: skip
+                   "vip": bool(lg.vip)} | archive[lg.id] for lg in logs],  # fmt: skip
     }
 
 

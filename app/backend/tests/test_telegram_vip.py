@@ -214,11 +214,13 @@ def test_web_export_censors_vip():
         "start": 100,
         "series": [],
         "picks": [
-            {"id": 1, "title": "LeBron +20.5", "bookmaker": "Bet365", "result": None, "vip": True, "stake": 5, "profit": None, "placed": True},
+            {"id": 1, "title": "LeBron +20.5", "bookmaker": "Bet365", "result": None, "vip": True, "stake": 5, "profit": None, "placed": True,
+             "day": "2026-12-27", "game": {"id": 7}, "player": {"id": 1, "name": "LeBron James"}, "team": 3, "label": "Más de 20.5", "market": "player_points"},
             {"id": 2, "title": "Curry +25.5", "bookmaker": "Bet365", "result": "win", "vip": True, "stake": 5, "profit": 5, "placed": True},
         ],
     })
-    assert "LeBron" not in bank["picks"][0]["title"]
+    assert "LeBron" not in str(bank["picks"][0])  # ni en el título ni en los datos para agrupar el historial
+    assert all(bank["picks"][0][k] is None for k in ("game", "player", "team", "label", "market")) and bank["picks"][0]["day"] == "2026-12-27"
     assert bank["picks"][1]["title"] == "Curry +25.5"
 
 
