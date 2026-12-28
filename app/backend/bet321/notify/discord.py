@@ -387,6 +387,7 @@ def surebet_embed(arb: dict) -> dict:
     return embed
 
 
+GUILD_ID = "1576278777183604877"
 SILENT = 1 << 12  # SUPPRESS_NOTIFICATIONS: el mensaje sale, pero el móvil no suena
 
 
@@ -500,6 +501,24 @@ def _bot(method: str, path: str, body: dict | None = None, files: dict | None = 
     if r.is_error:
         log.warning("Discord bot HTTP %s on %s", r.status_code, method)
     return r
+
+
+def private_chat(user: str) -> str | None:
+    """Ruta de los mensajes privados del bot con esa persona (si el chat ya existe, Discord devuelve el mismo)."""
+    r = _bot("POST", "/users/@me/channels", {"recipient_id": user})
+    return f"/channels/{r.json()['id']}/messages" if r is not None and r.is_success else None
+
+
+def tell_new_picks(user: str, posts: list[tuple[dict, tuple[str, str]]]) -> bool:
+    """Un solo mensaje privado, que suena, con todos los picks (pick, (canal, mensaje)) de la pasada. 28/12: salen varios en el
+    mismo minuto y el móvil solo avisaba de uno. Las apuestas van en el texto, que es lo que enseña la notificación."""
+    if not posts or not (chat := private_chat(user)):
+        return False
+    title = "1 pick nuevo" if len(posts) == 1 else f"{len(posts)} picks nuevos"
+    lines = [f"• [{pick_title(p)}](https://discord.com/channels/{GUILD_ID}/{channel}/{message})" for p, (channel, message) in posts]
+    r = _bot("POST", chat, {"content": f"🔔 **{title}:** {' · '.join(bet_text(p) for p, _ in posts)}"[:2000],
+                            "embeds": [{"description": "\n".join(lines)[:4096], "color": PICK}]})
+    return r is not None and r.is_success
 
 
 def post_in_thread(channel_id: str, text: str) -> bool:

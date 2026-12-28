@@ -305,6 +305,7 @@ def _send_vip(session, found_now: dict, seen: set[str], used: dict, dry_run: boo
                 vip_png = _image(s, channel, pick, vip=True)
                 where = discord.send_one(vip_url, discord.pick_embed(item_url) | {"title": f"★ VIP · {discord.bet_text(pick)}"}, vip_png, loud=True)
                 if where:
+                    pick["post"] = where
                     discord.react(*where)
             else:
                 vip_png = _image(s, channel, pick, vip=True)
@@ -402,6 +403,7 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
                         break  # el resto se reintenta en la próxima ejecución
                     discord.send_one(url, discord.pick_details_embed(pick), thread_id=where[0])
                     discord.react(*where)
+                    pick["post"] = where
                     tracking.log(s, key, pick, now, where)
                     pick["log_id"] = s.scalar(select(PickLog.id).where(PickLog.key == key))  # para #tweets
                     result[channel].append(key)
@@ -428,6 +430,10 @@ def send_alerts(dry_run: bool = False, found: dict | None = None) -> dict[str, l
                     marks.append(f"valmsg:{where[1]}:{item['price']}:{item['fair_price']}:{key}")
                     tracking.log_value(s, key, item, now)  # para medir si el value gana (value_log)
             _store(s, channel, result[channel] + marks)
+        # pop: los mismos picks pueden volver en otra vuelta de la pasada (picks.share_rows). También va el VIP
+        posts = [(i[2], where) for items in found_now.values() for i in items if (where := i[2].pop("post", None))]
+        if posts and tracking.OWNER:
+            discord.tell_new_picks(tracking.OWNER, posts)
         if not dry_run and sent_picks:
             _post_star(s, sent_picks)
             post_tweets(s, sent_picks)

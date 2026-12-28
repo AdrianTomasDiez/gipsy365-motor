@@ -111,10 +111,8 @@ def send(now: datetime | None = None) -> int:
     now = now or datetime.now(UTC)
     if not tracking.OWNER or not os.environ.get("GEMINI_API_KEY"):
         return 0
-    r = discord._bot("POST", "/users/@me/channels", {"recipient_id": tracking.OWNER})  # si ya existe, devuelve el mismo
-    if r is None or not r.is_success:
+    if not (chat := discord.private_chat(tracking.OWNER)):
         return 0
-    chat = f"/channels/{r.json()['id']}/messages"
 
     def say(text: str, buttons: list[dict] = ()) -> bool:
         body = {"content": text, "allowed_mentions": {"parse": []}} | ({"components": [{"type": 1, "components": buttons}]} if buttons else {})

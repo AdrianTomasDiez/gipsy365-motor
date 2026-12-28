@@ -310,6 +310,29 @@ def test_picks_go_to_their_channel_with_card_stake_and_daily_limit(feed, posts, 
     assert "PICKS_NBA" not in alerts.send_alerts()
 
 
+def test_all_the_picks_of_a_run_go_in_one_private_message(feed, posts, session, monkeypatch):
+    sent = []
+
+    def bot(method, path, body=None, files=None):
+        if path == "/users/@me/channels":
+            return httpx.Response(200, json={"id": "77"})
+        if path == "/channels/77/messages":
+            sent.append(body)
+        return httpx.Response(200, json={"id": "1"})
+
+    monkeypatch.setattr(discord, "_bot", bot)
+    monkeypatch.setattr(tracking, "OWNER", "9")
+    feed["picks"] = _picks(3)
+    alerts.send_alerts(dry_run=True)
+    assert not sent
+    n = len(alerts.send_alerts()["PICKS_NBA"])
+    assert n == 3 and len(sent) == 1 and "flags" not in sent[0]  # uno para todos, y suena
+    assert sent[0]["content"].startswith("🔔 **3 picks nuevos:** +8,5 puntos Derik Queen · ")
+    assert sent[0]["embeds"][0]["description"].count(f"https://discord.com/channels/{discord.GUILD_ID}/c1/") == 3
+    alerts.send_alerts()
+    assert len(sent) == 1  # sin picks nuevos no hay aviso
+
+
 def test_matchday_counts_the_nba_small_hours_as_the_night_before():
     from datetime import date
 
