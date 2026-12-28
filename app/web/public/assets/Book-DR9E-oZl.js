@@ -1,1 +1,0 @@
-import{cn as e,ct as t}from"./index-BKv5sJoW.js";var n=e();function r({name:e}){return t(e)?(0,n.jsx)(`span`,{className:`font-semibold text-amber-300`,title:`Una de tus casas`,children:e}):(0,n.jsxs)(`span`,{className:`text-neutral-500`,children:[e,` (referencia)`]})}export{r as t};

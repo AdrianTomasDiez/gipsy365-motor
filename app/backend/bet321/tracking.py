@@ -844,7 +844,7 @@ def top_record(session: Session) -> dict[str, dict]:
         decided = [lg for lg in logs if lg.result in ("win", "loss")]
         won = sum(lg.result == "win" for lg in decided)
         units = sum(lg.price - 1 if lg.result == "win" else -1.0 if lg.result == "loss" else 0.0 for lg in logs)
-        clvs = [lg.clv for lg in logs if lg.clv is not None]
+        clvs = [x for lg in logs if (x := lg.price_clv) is not None]
         out[sport] = {"n": len(logs), "won": won, "lost": len(decided) - won, "units": round(units, 2),
                       "roi": units / len(decided) if decided else None, "clv": _mean(clvs)}
     return out
@@ -871,7 +871,7 @@ def value_record(session: Session) -> dict:
     decided = [lg for lg in logs if lg.result in ("win", "loss")]
     won = sum(lg.result == "win" for lg in decided)
     units = sum(units_profit(lg) for lg in logs)
-    clvs = [lg.clv for lg in logs if lg.clv is not None]
+    clvs = [x for lg in logs if (x := lg.price_clv) is not None]
     return {"n": len(logs), "won": won, "lost": len(decided) - won, "units": round(units, 2),
             "roi": units / len(decided) if decided else None, "clv": _mean(clvs), "clv_n": len(clvs),
             "beat": sum(c > 0 for c in clvs)}
@@ -903,7 +903,7 @@ def summary(session: Session, since: datetime | None = None, user: str | None = 
     decided = [lg for lg in logs if lg.result in ("win", "loss")]
     units = sum(units_profit(lg) for lg in logs)
     staked_u = sum(lg.units for lg in decided)
-    clvs = [lg.clv for lg in logs if lg.clv is not None]
+    clvs = [x for lg in logs if (x := lg.price_clv) is not None]
     roi = (profit_eur / staked_eur if staked_eur else 0.0) if euros else (units / staked_u if staked_u else 0.0)
     return {
         "user": user, "name": BETTORS[user]["name"] if user else None, "euros": euros,
@@ -949,7 +949,7 @@ ALERT_CLV, ALERT_LAST = -0.02, 30  # aviso en #estado si el CLV medio de los úl
 
 
 def _health_row(name: str, logs: list[PickLog]) -> dict:
-    clvs = [lg.clv for lg in logs if lg.clv is not None]
+    clvs = [x for lg in logs if (x := lg.price_clv) is not None]
     return {"name": name, "picks": len(logs), "clv_n": len(clvs), "clv": _mean(clvs), "beat": sum(c > 0 for c in clvs),
             "units": round(sum(units_profit(lg) for lg in logs), 2)}
 
@@ -957,7 +957,7 @@ def _health_row(name: str, logs: list[PickLog]) -> dict:
 def health(session: Session) -> dict:
     """CLV y unidades de los picks liquidados: total, últimos 30 con CLV, por casa, por mercado y por unidades."""
     logs = list(session.scalars(select(PickLog).where(PickLog.result.is_not(None)).order_by(PickLog.sent_at)))
-    last = [lg for lg in logs if lg.clv is not None][-ALERT_LAST:]
+    last = [lg for lg in logs if lg.price_clv is not None][-ALERT_LAST:]
 
     def by(key) -> list[dict]:
         groups = defaultdict(list)

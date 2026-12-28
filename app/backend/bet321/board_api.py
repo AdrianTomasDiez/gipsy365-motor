@@ -288,7 +288,7 @@ def bankroll(session: SessionDep):
                    "bookmaker": lg.bookmaker, "price": lg.price, "prob": lg.prob, "units": lg.units,
                    "stake": mine[lg.id].stake if lg.id in mine else 0.0, "result": lg.result, "value": lg.value,
                    "profit": tracking.euros_profit(mine[lg.id], lg) if lg.id in mine and lg.result else None,
-                   "close_price": lg.close_price, "clv": lg.clv, "placed": lg.id in mine,
+                   "close_price": lg.close_price, "clv": lg.price_clv, "placed": lg.id in mine,
                    "vip": bool(lg.vip)} | archive[lg.id] for lg in logs],  # fmt: skip
     }
 

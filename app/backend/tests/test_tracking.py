@@ -378,8 +378,8 @@ def test_history_closes_weeks_and_months(session, monkeypatch):
     _setup(session, score=(110, 100), start=datetime(2026, 11, 20, 20, tzinfo=UTC))  # acaba el 20/11 en Madrid
     session.add(Game(id=2, sport="nba", league="nba", start_time=datetime(2026, 12, 3, 19, tzinfo=UTC), home_team_id=1,
                      away_team_id=2, status="final", home_score=100, away_score=90))
-    _log(session, result="win", settled_at=NOW, price=2.1, units=2.0, clv=0.04, bet="Más de 8,5 P")
-    _log(session, key="pick:1:2", result="win", settled_at=NOW, clv=-0.02)
+    _log(session, result="win", settled_at=NOW, price=2.1, units=2.0, close_price=2.0, bet="Más de 8,5 P")
+    _log(session, key="pick:1:2", result="win", settled_at=NOW, close_price=1.96)
     _log(session, key="pick:1:3", result="loss", settled_at=NOW)
     _log(session, key="pick:2:1", game_id=2, result="win", settled_at=NOW)
     alerts._store(session, "HISTORY", ["history:20/11:d1", "history-week:2026-11:3:w3", "history:03/12:d2"])
@@ -387,7 +387,7 @@ def test_history_closes_weeks_and_months(session, monkeypatch):
     assert alerts.close_history(datetime(2026, 12, 4, 9, tzinfo=UTC)) == 1  # el 04/12 se cierra noviembre
     (month,) = sent
     assert "Noviembre 2026" in month and "✅ 2 aciertos · ❌ 1 fallo (67%)" in month and "+2,12 u (+21,2 €)" in month
-    assert "Cuota media 1,98" in month and "CLV +1,0% · 1 de 2" in month and "Mejor: Más de 8,5 P @ 2,10 (+2,20 u)" in month
+    assert "Cuota media 1,98" in month and "CLV +1,5% · 1 de 2" in month and "Mejor: Más de 8,5 P @ 2,10 (+2,20 u)" in month
     assert "Mejor racha: 2 aciertos seguidos" in month
     assert sorted(deleted) == ["d1", "w3"]  # el diario de diciembre se queda
     assert alerts.close_history(datetime(2026, 12, 4, 9, tzinfo=UTC)) == 0  # ya cerrado
@@ -962,3 +962,12 @@ def test_withdrawn_vip_is_told_in_telegram(session, monkeypatch):
     monkeypatch.setattr(telegram, "edit_message", lambda chat, mid, text, **kw: edited.append((chat, mid)) or True)
     alerts._tell_vip(session, session.scalar(select(PickLog).where(PickLog.vip)), "✅ **Vuelve a valer**")
     assert edited == [("vip", 7)] and len(sent) == 1  # el mismo mensaje, corregido
+
+
+def test_shown_clv_is_our_price_against_the_closing_price():
+    """28/12: Schröder a 1,83 que cierra a 1,74 es CLV positivo, diga lo que diga la probabilidad sin margen."""
+    def clv(price, close):
+        return PickLog(price=price, close_price=close, clv=-0.02).price_clv
+
+    assert (clv(1.83, 1.74), clv(1.85, 1.83), clv(2.0, 1.5)) == (0.0517, 0.0109, 0.3333)
+    assert clv(1.8, 2.0) == -0.1 and clv(1.8, 1.8) == 0 and clv(1.8, None) is None

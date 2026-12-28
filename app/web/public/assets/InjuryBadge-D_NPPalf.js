@@ -1,0 +1,1 @@
+import{cn as e,mt as t,vt as n}from"./index-BynaRKbw.js";var r=e();function i({playerId:e}){let i=t().data?.byPlayer.get(e);return i?(0,r.jsx)(`span`,{title:i.comment??void 0,className:`ml-1.5 inline-block rounded px-1.5 py-0.5 align-middle text-xs font-medium ${n(i.status)}`,children:i.status_es}):null}export{i as t};

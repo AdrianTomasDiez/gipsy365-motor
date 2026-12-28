@@ -35,7 +35,7 @@ def test_units_capped_and_halved_with_negative_clv(session, monkeypatch):
     monkeypatch.setattr(tracking, "FLAT_UNITS", None)
     assert tracking.pick_units(session, pick) == tracking.CAP_UNITS  # Kelly diría 3 u: tope de 1,5 u
     for i in range(tracking.CLV_MIN_N):
-        _log(session, key=f"k{i}", market="player_points", bookmaker="Bet365", clv=-0.05, result="loss")
+        _log(session, key=f"k{i}", market="player_points", bookmaker="Bet365", clv=-0.05, close_price=1.9, result="loss")
     assert tracking.units_for(pick, tracking.KELLY_STAKE / 2) < tracking.units_for(pick)
     assert tracking.pick_units(session, pick) == tracking.units_for(pick, tracking.KELLY_STAKE / 2, tracking.CAP_UNITS)
     h = tracking.health(session)

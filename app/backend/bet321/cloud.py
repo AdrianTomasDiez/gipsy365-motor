@@ -328,36 +328,6 @@ def tick(now: datetime | None = None) -> list[str]:
     return did + ["Winamax", "LeoVegas y Paf", "bajas", "picks", "✅", "limpieza"]
 
 
-def fix_clv_1612() -> None:
-    """Una vez (marca en alerts_sent): fuera el CLV medido con la cuota a secas y, para los picks sin probabilidad
-    justa, recalcularlo con las líneas cercanas (tracking._other_line). shortcut: borrar tras la primera pasada."""
-    with SessionLocal() as s:
-        if s.scalar(select(AlertSent.id).where(AlertSent.key == "cloud:fix-clv-1612")):
-            return
-        for table in (PickLog, ValueLog):
-            s.execute(update(table).where(table.close_prob.is_(None), table.clv.is_not(None)).values(clv=None))
-        for lg in s.scalars(select(PickLog).where(PickLog.result.is_not(None), PickLog.close_prob.is_(None))):
-            tracking._set_clv(s, lg, s.get(Game, lg.game_id))
-        s.add(AlertSent(key="cloud:fix-clv-1612", channel="cloud", sent_at=datetime.now(UTC)))
-        s.commit()
-
-
-REGROUPED = datetime(2026, 12, 28)  # UTC
-
-
-def regroup_history() -> None:
-    """Una vez (28/12): fuera de #historial los resúmenes agrupados por el día en que acababa cada partido (partían las jornadas
-    en dos); la misma pasada los publica otra vez por jornadas enteras. shortcut: borrar tras la primera pasada."""
-    if not (url := alerts._webhook("HISTORY")):
-        return
-    with SessionLocal() as s:
-        for key in list(s.scalars(select(AlertSent.key).where(AlertSent.key.like("history%"), AlertSent.sent_at < REGROUPED))):
-            mid = key.rsplit(":", 1)[-1]
-            if mid == "-" or alerts.discord.delete_message(url, mid):
-                s.execute(delete(AlertSent).where(AlertSent.key == key))
-                s.commit()
-
-
 WEB_EVERY = timedelta(minutes=5)  # 17/12 (antes 15): desde el 24/12 la sube otro trabajo, a la vez que la pasada siguiente
 
 
@@ -385,8 +355,6 @@ if __name__ == "__main__":
     command = parser.parse_args().command
     Base.metadata.create_all(engine)
     add_missing_columns()
-    fix_clv_1612()
-    regroup_history()
     if command == "combo":
         print("Combinada:", combos.publish(os.environ.get("COMBO", "")))
     elif command == "settle":

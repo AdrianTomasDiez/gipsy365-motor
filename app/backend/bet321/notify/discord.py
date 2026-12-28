@@ -333,7 +333,7 @@ def period_text(logs: list, title: str) -> str:
              f"💰 {_ue(units)}" + (f" · ROI {units / staked:+.1%}".replace(".", ",") if staked else "")]  # fmt: skip
     if decided:
         lines.append(f"🎯 Cuota media {sum(lg.price for lg in decided) / len(decided):.2f}".replace(".", ","))
-    if clvs := [lg.clv for lg in logs if lg.clv is not None]:
+    if clvs := [x for lg in logs if (x := lg.price_clv) is not None]:
         lines.append(f"📈 CLV {sum(clvs) / len(clvs):+.1%} · {sum(c > 0 for c in clvs)} de {len(clvs)} batieron al cierre".replace(".", ","))
     if best := max((lg for lg in decided if lg.result == "win"), key=units_profit, default=None):
         price = f"{best.price:.2f}".replace(".", ",")

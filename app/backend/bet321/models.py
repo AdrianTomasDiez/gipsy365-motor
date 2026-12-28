@@ -107,7 +107,15 @@ class AlertSent(Base):
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
-class PickLog(Base):
+class _Closing:
+    @property
+    def price_clv(self) -> float | None:
+        """El CLV que se enseña: nuestra cuota contra la de cierre de la misma casa (1,83 que cierra a 1,74 = +5,2 %).
+        La columna `clv` es otra medida, más dura (el cierre sin el margen de la casa): solo decide cuánto apostar."""
+        return round(self.price / self.close_price - 1, 4) if self.close_price else None
+
+
+class PickLog(_Closing, Base):
     """Cada pick enviado a Discord, con la apuesta recomendada y, al acabar el partido, su resultado."""
 
     __tablename__ = "pick_log"
@@ -137,7 +145,7 @@ class PickLog(Base):
     # línea de cierre: última cuota antes del inicio en la misma casa y probabilidad justa (consenso sin margen)
     close_price: Mapped[float | None]
     close_prob: Mapped[float | None]
-    clv: Mapped[float | None]  # EV de nuestra cuota con la probabilidad del cierre: > 0 = batimos al mercado
+    clv: Mapped[float | None]  # interno: EV de nuestra cuota con la probabilidad del cierre (tracking.pick_units); el que se enseña es price_clv
     min_price: Mapped[float | None]  # por debajo de esta cuota el pick ya no tiene valor (EV < 0 con la prob. conservadora)
     # mensaje de Discord del pick: el usuario reacciona con ✅ si lo apuesta (antes del inicio)
     channel_id: Mapped[str | None]
@@ -149,7 +157,7 @@ class PickLog(Base):
     vip: Mapped[bool | None] = mapped_column(default=False)  # True = enviado en exclusiva a Gipsy365 VIP
 
 
-class ValueLog(Base):
+class ValueLog(_Closing, Base):
     """Cada aviso de 💰 value enviado, para medir si ganan (a 1 u fija, sin stake ni ✅). Mismos nombres que PickLog
     para que tracking.closing y el liquidado sirvan para los dos."""
 
