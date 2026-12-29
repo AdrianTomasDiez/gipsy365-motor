@@ -339,6 +339,12 @@ def test_new_secret_versions_start_12_hours_before_the_game():
     assert set(picks.versions(a | {"market_prob": 0.5, "price": 1.95}, 20)) == {"receta", "valor2"}
     assert set(picks.versions(a | {"market_prob": 0.5, "price": 2.02}, 20)) == {"receta", "valor", "valor2"}
     assert "valor2" not in picks.versions(a | {"market_prob": 0.5, "price": 1.95, "side": "over"}, 20)
+    # "sintope": cualquier cuota, en la casa que más paga, si da un 2 % más que la justa
+    high = a | {"side": "over", "price": 8.0, "market_prob": 0.12, "rates": [("L5", 0, 5), ("L10", 1, 10), ("L20", 2, 20)],
+                "books": [{"bookmaker": "Paf", "price": 8.0}, {"bookmaker": "Kirolbet", "price": 9.0}]}  # fmt: skip
+    v = picks.versions(high, 20)
+    assert set(v) == {"sintope"} and (v["sintope"]["bookmaker"], v["sintope"]["price"]) == ("Kirolbet", 9.0)
+    assert picks.versions(high | {"market_prob": 0.11}, 20) == {}
 
 
 def test_star_out_needs_a_recent_scorer_and_a_big_gap():

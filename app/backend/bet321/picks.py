@@ -540,7 +540,7 @@ def shadow_football(session: Session) -> list[dict]:
 
 # 12/12, el usuario: además de lo que se publica, apuntar en secreto todo lo que se parezca a un pick (cuotas, rachas y
 # mercados más amplios) para probar reglas nuevas más adelante (p. ej. otra cuota mínima). Nunca se envían
-TEST_MIN_PRICE, TEST_MAX_PRICE, TEST_L20 = 1.40, 3.00, 0.5
+TEST_MIN_PRICE, TEST_MAX_PRICE, TEST_L20 = 1.40, math.inf, 0.5  # 29/12: sin cuota máxima (antes 3,00), a petición del usuario
 
 
 def _projected(a: dict, n_games: int) -> dict | None:
@@ -579,6 +579,9 @@ CLV_MIN_PRICE, CLV_MAX_PRICE, CLV_LEAD = 1.50, 3.00, 0.025
 # "regreso" (28/12): lo contrario: sus números venían altos porque faltaba gente que ya ha vuelto. Del 5 al 27/12, con las
 # bajas que ya se sabían: 216 "menos de" con el 57 % y +9 % por unidad (el resto de "menos de", −3,5 %)
 BACK_SHARE = -1.0
+# "sintope" (29/12, el usuario: «para los estudios, no limites la cuota e intenta conseguir el mejor EV posible»): la casa que
+# más paga da al menos un 2 % más que la cuota justa, sin cuota máxima ni racha; por jugador, la de más ventaja
+SINTOPE_EV = 0.02
 # "equipo": en cada partido, la apuesta de equipo que más gusta a nuestras estadísticas, sin los filtros de los picks.
 # Decidir con unos 100 picks de cada una en tracking.study_record
 NEW_BEFORE = timedelta(hours=12)
@@ -627,6 +630,9 @@ def versions(a: dict, n_games: int) -> dict[str, dict]:
             out["clv"] = a | fresh | {"prob": a["proj_prob"], "score": edge, "prudent_ev": edge}
     if datetime.fromisoformat(a["game"]["start_time"]) - datetime.now(UTC) > NEW_BEFORE:
         return out
+    top = max(a["books"], key=lambda b: b["price"], default=None)
+    if fair and top and (ev := top["price"] * fair - 1) >= SINTOPE_EV:
+        out["sintope"] = a | top | {"prob": fair, "score": ev, "prudent_ev": ev}
     edge = a["price"] * fair - 1 if fair else None
     if _recipe(a, n_games):  # "receta": la que se publica, contando también cuando falta la estrella
         out["receta" if a["side"] == "under" else "masde"] = a | {"score": rank(a), "prudent_ev": edge}
