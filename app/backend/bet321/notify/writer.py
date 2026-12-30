@@ -60,10 +60,11 @@ EL TONO (inventado: no uses sus frases ni su estructura)
 «El martes se fue al banquillo con cara de no volver a hablar con nadie. Hoy juega otra vez y yo me fío.»
 «Hay noches que se eligen solas. Esta no. Me ha costado media siesta.»"""
 LONG = """
-- El tuit es LARGO. En `frase` va el principio, y en `cuerpo`, de 3 a 5 frases que siguen esa misma historia, de 50 a 150 letras cada una. Entre todo, de 350 a 600 letras.
-- X lo corta a las 280 letras y quien quiera el final tiene que abrirlo. Por eso la primera deja algo sin resolver (qué hizo después, cómo acabó, por qué hoy sí) y se resuelve en las dos últimas. Tiene que merecer la pena: nada de dejar con las ganas a quien lo abre.
-- La última lleva a por qué nos gusta para el próximo partido, sin decir el pronóstico.
-- En `cuerpo` cabe un número por frase, en cifras. No pidas que abran, comenten ni compartan."""
+- El tuit es LARGO y va en tres partes. X enseña las primeras 280 letras y esconde el resto detrás de «Mostrar más»: lo que se ve tiene que picar la curiosidad, y lo que la resuelve tiene que quedar escondido.
+- `frase`: el principio. `cuerpo`: de 2 a 4 frases que siguen esa misma historia y suben la tensión SIN contar cómo acabó; la última deja el desenlace a punto («Y lo que hizo fue…»). Entre `frase` y `cuerpo`, de 290 a 450 letras.
+- `remate`: eso que faltaba, lo más interesante de la historia, y por qué nos cuadra para el próximo partido, sin decir el pronóstico. Ni `frase` ni `cuerpo` pueden adelantarlo. Tiene que merecer el clic.
+- Hablado, como se lo contarías a un colega, sin repetir una idea con otras palabras.
+- En `cuerpo` y `remate` cabe un número por frase, en cifras. No pidas que abran, comenten ni compartan."""
 NIGHT = VOICE + """
 Escribe CUATRO principios de tuit distintos sobre cómo nos fue anoche con los pronósticos de DATOS. Debajo irán ya puestos los aciertos, los fallos y el balance: no los repitas.
 Cuenta la noche por un solo pronóstico: el que se escapó por uno, el que nadie veía, en el que más nos equivocamos. Si fue mala, se dice sin excusas y con gracia; si fue buena, sin chulería.
@@ -134,11 +135,11 @@ def opening(facts: list[str], before: list[str] = (), total: bool = False, room:
         if time.monotonic() > end:
             break
         try:
-            item = {"frase": {"type": "STRING"}} | ({"cuerpo": {"type": "ARRAY", "items": {"type": "STRING"}}} if long else {})
-            lines = [[t.strip() for t in (x["frase"], *x.get("cuerpo", []))] for x in _ask(model, prompt, 1.0, item, 75 if long else 40)]
+            item = {"frase": {"type": "STRING"}} | ({"cuerpo": {"type": "ARRAY", "items": {"type": "STRING"}}, "remate": {"type": "STRING"}} if long else {})
+            lines = [[t.strip() for t in (x["frase"], *x.get("cuerpo", []), *([x["remate"]] if long else []))] for x in _ask(model, prompt, 1.0, item, 75 if long else 40)]
             good = ["\n\n".join(x) for x in lines if not any(wrong(t, data, total, room) for t in x)]
-            if long:
-                good = [x for x in good if CUT <= len(x) <= LONGEST]
+            if long:  # el remate (el último párrafo) empieza pasado el corte: si se ve sin abrir, no vale
+                good = [x for x in good if x.rfind("\n\n") + 2 >= CUT and len(x) <= LONGEST]
             if not good:
                 continue
             numbered = "\n".join(f"{i}. {x}".replace("\n\n", " ") for i, x in enumerate(good))

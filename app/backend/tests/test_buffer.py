@@ -138,9 +138,10 @@ def test_writer_only_lets_true_and_clean_lines_through(monkeypatch):
     said["numero"][1]["gancho"] = 6
     assert writer.opening([facts]) == ""  # cierta, pero sosa
     said["numero"] = [{"numero": 0, "cierta": True, "gancho": 9}]
-    said["frase"] = [{"frase": fine, "cuerpo": ["Y a casa a dormir, que mañana más."]}, {"frase": fine, "cuerpo": [f"Contra Philadelphia le salió casi todo, y esa es la parte que me gusta {w}." for w in ("mucho", "poco", "algo", "nunca")]}]
+    said["frase"] = [{"frase": fine, "cuerpo": [], "remate": "Y a casa a dormir, que mañana más."}, {"frase": fine, "remate": "Y ahí está lo bueno de la historia, ya veis.",
+                      "cuerpo": [f"Contra Philadelphia le salió casi todo, y esa es la parte que me gusta {w}." for w in ("mucho", "poco", "algo", "nunca")]}]
     text = writer.opening([facts], [], False, 170, writer.PICK, True)
-    assert len(text) >= 280 and text.count("\n\n") == 4  # la corta no llega al «Mostrar más»
+    assert text.index("Y ahí está lo bueno") >= 280 and text.count("\n\n") == 5  # con el remate a la vista no vale
 
 
 def test_silent_without_key(session, monkeypatch, out, picks):
